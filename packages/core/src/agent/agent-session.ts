@@ -16,6 +16,7 @@ import type {
   ToolResultMessage,
 } from "@mariozechner/pi-ai";
 import type { PipelineRunner } from "../pipeline/runner.js";
+import { chapterProductionFromDetails, type ChapterProductionProgress } from "../pipeline/chapter-production-progress.js";
 import {
   CreativeEpisodeStore,
   CreativeHarnessRuntime,
@@ -1304,6 +1305,7 @@ async function runAgentSessionUnlocked(
     cached!.currentEpisode = null;
   };
 
+  const chapterProgressByCall = new Map<string, ChapterProductionProgress>();
   const persistAgentEvent = async (event: AgentEvent): Promise<void> => {
     if (event.type === "turn_start") {
       piTurnIndex += 1;
@@ -1315,7 +1317,13 @@ async function runAgentSessionUnlocked(
     if (!role) return;
 
     if (assistantInvokesSkill(event.message)) skillTurnActive = true;
-    const persistedMessage = sanitizeSkillTurnMessage(event.message, skillTurnActive);
+    let persistedMessage = sanitizeSkillTurnMessage(event.message, skillTurnActive);
+    if (persistedMessage.role === "toolResult" && persistedMessage.isError) {
+      const chapterProduction = chapterProgressByCall.get(persistedMessage.toolCallId);
+      if (chapterProduction) {
+        persistedMessage = { ...persistedMessage, details: { ...persistedMessage.details, chapterProduction } };
+      }
+    }
     const controlMessage = role === "assistant"
       ? (event.message as AssistantMessage).content.some(part => part.type === "toolCall" && part.name === TURN_COMPLETION_TOOL)
       : role === "toolResult" && (event.message as ToolResultMessage).toolName === TURN_COMPLETION_TOOL;
@@ -1354,6 +1362,10 @@ async function runAgentSessionUnlocked(
 
   // ----- Subscribe to events (transcript persistence + SSE forwarding) -----
   const unsubscribe = agent.subscribe(async (event: AgentEvent) => {
+    if (event.type === "tool_execution_update" && event.toolName === "longform__write_chapters") {
+      const progress = chapterProductionFromDetails((event.partialResult as { details?: unknown } | undefined)?.details);
+      if (progress) chapterProgressByCall.set(event.toolCallId, progress);
+    }
     await persistAgentEvent(event);
     if ((event.type === "tool_execution_start" || event.type === "tool_execution_end" || event.type === "tool_execution_update")
       && event.toolName === TURN_COMPLETION_TOOL) return;

@@ -536,6 +536,25 @@ export function attachSessionStreamListeners({
     }
   });
 
+  streamEs.addEventListener("tool:progress", (event: MessageEvent) => {
+    try {
+      const data = event.data ? JSON.parse(event.data) : null;
+      if (!sessionMatchesEvent(sessionId, data) || typeof data?.id !== "string" || !data.details) return;
+      set((state) => ({
+        sessions: updateSession(state.sessions, sessionId, (runtime) => {
+          const messages = updateToolPartById(runtime.messages, data.id, (execution) => (
+            execution.status === "running" || execution.status === "processing"
+              ? { ...execution, details: data.details }
+              : execution
+          ));
+          return messages ? { messages } : {};
+        }),
+      }));
+    } catch {
+      // ignore
+    }
+  });
+
   streamEs.addEventListener("tool:end", (event: MessageEvent) => {
     try {
       const data = event.data ? JSON.parse(event.data) : null;

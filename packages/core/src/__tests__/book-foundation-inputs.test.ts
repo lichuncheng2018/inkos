@@ -9,6 +9,7 @@ import { ActionPayloadSchema } from "../interaction/action-envelope.js";
 import { createLLMClient } from "../llm/provider.js";
 import { BookConfigSchema, type BookConfig } from "../models/book.js";
 import { PipelineRunner, type InitBookOptions } from "../pipeline/runner.js";
+import { StateManager } from "../state/manager.js";
 
 function fakePipeline() {
   const initBook = vi.fn(async (_book: unknown, _options: InitBookOptions) => {});
@@ -98,29 +99,55 @@ describe("create_book foundation inputs", () => {
     expect(initBook).not.toHaveBeenCalled();
   });
 
-  it("hands the stated genre to the foundation and writes every book for 番茄小说", async () => {
+  it("defaults the platform but preserves an explicit platform from proposal or tool parameters", async () => {
     const { pipeline, initBook } = fakePipeline();
     const tool = createBookFoundationTool(pipeline, {
       actionPayload: { createBook: { title: "Story", genre: "玄幻修仙", platform: "起点中文网" } },
     });
 
-    expect(Object.keys(tool.parameters.properties)).not.toContain("platform");
+    expect(Object.keys(tool.parameters.properties)).toContain("platform");
     await tool.execute("create", { instruction: "完整简报", title: "Story", genre: " 玄幻修仙 " });
 
-    expect(initBook.mock.calls[0]![0]).toMatchObject({ genre: "玄幻修仙", platform: "番茄小说" });
+    expect(initBook.mock.calls[0]![0]).toMatchObject({ genre: "玄幻修仙", platform: "起点中文网" });
+
+    const direct = fakePipeline();
+    await createBookFoundationTool(direct.pipeline).execute("create", {
+      instruction: "完整简报", title: "Direct", genre: "悬疑", platform: "七猫中文网",
+    });
+    expect(direct.initBook.mock.calls[0]![0]).toMatchObject({ platform: "七猫中文网" });
+
+    const fallback = fakePipeline();
+    await createBookFoundationTool(fallback.pipeline).execute("create", { instruction: "完整简报", title: "Default", genre: "悬疑" });
+    expect(fallback.initBook.mock.calls[0]![0]).toMatchObject({ platform: "番茄小说" });
   });
 
-  it("reads an older book.json on another platform as 番茄小说", () => {
+  it("preserves an existing book platform and defaults only missing legacy values", () => {
     const book = BookConfigSchema.parse({
       id: "old", title: "Old", platform: "other", genre: "other", status: "active",
       targetChapters: 10, chapterWordCount: 3000, language: "zh",
       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
     });
 
-    expect(book.platform).toBe("番茄小说");
+    expect(book.platform).toBe("other");
+    expect(BookConfigSchema.parse({ ...book, platform: undefined }).platform).toBe("番茄小说");
+    expect(() => BookConfigSchema.parse({ ...book, platform: "   " })).toThrow();
   });
 
-  it("only offers a create_book confirmation that names the genre", async () => {
+  it("saves, reloads, and mirrors a specified platform to the Work manifest", async () => {
+    const root = await tempProject();
+    const now = "2026-01-01T00:00:00.000Z";
+    const state = new StateManager(root);
+    await state.saveBookConfig("platform-book", {
+      id: "platform-book", title: "Platform", platform: "起点中文网", genre: "玄幻", status: "outlining",
+      targetChapters: 20, chapterWordCount: 3000, language: "zh", createdAt: now, updatedAt: now,
+    });
+
+    expect((await state.loadBookConfig("platform-book")).platform).toBe("起点中文网");
+    const manifest = JSON.parse(await readFile(join(root, "works/platform-book/work.json"), "utf8"));
+    expect(manifest.metadata.platform).toBe("起点中文网");
+  });
+
+  it("offers a create_book confirmation that captures the genre and optional platform", async () => {
     const tool = createProposeActionTool("zh", { allowedActions: ["create_book"] });
     const proposal = { action: "create_book", title: "创建《Story》", summary: "建立长篇基础设定。", instruction: "完整简报" };
 
@@ -129,6 +156,8 @@ describe("create_book foundation inputs", () => {
       .rejects.toThrow("createBook.genre");
     const accepted = await tool.execute("propose", { ...proposal, createBook: { title: "Story", genre: "都市重生" } });
     expect(accepted.details).toMatchObject({ action: "create_book", actionPayload: { createBook: { title: "Story", genre: "都市重生" } } });
+    const withPlatform = await tool.execute("propose", { ...proposal, createBook: { title: "Story", genre: "都市重生", platform: "起点中文网" } });
+    expect(withPlatform.details).toMatchObject({ actionPayload: { createBook: { platform: "起点中文网" } } });
   });
 
   it("persists supplied control documents next to the verbatim brief", async () => {

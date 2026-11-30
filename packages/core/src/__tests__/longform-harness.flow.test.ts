@@ -57,10 +57,20 @@ describe("long-form harness mini-flow", () => {
     const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:'http://127.0.0.1:1/v1',apiFormat:'chat',stream:false,thinkingBudget:0,temperature:0});
     const pipeline=new PipelineRunner({projectRoot:root,client,model:'fixture'});
     const visibleAtCompletion:number[]=[];
-    await expect(pipeline.writeChapters(id,2,{startChapterNumber:1,onChapterComplete:()=>{
+    const updates = vi.fn((partial: { details?: { chapterProduction?: { completedCount: number } } }) => {
+      if (partial.details?.chapterProduction?.completedCount !== 1 || visibleAtCompletion.length) return;
       const work: Awaited<ReturnType<typeof loadWorkManifest>>=JSON.parse(readFileSync(join(root,'works',id,'work.json'),'utf8'));
       visibleAtCompletion.push(work.artifacts.filter(a=>a.kind==='chapter'&&a.currentRevisionId).length);
-    }})).rejects.toMatchObject({code:'MODEL_UNAVAILABLE'});
+    });
+    await expect(createWriteChaptersTool(pipeline,id).execute('batch',{
+      instruction:'',startChapterNumber:1,chapterCount:2,
+    },undefined,updates)).rejects.toMatchObject({code:'MODEL_UNAVAILABLE'});
+    expect(updates).toHaveBeenLastCalledWith(expect.objectContaining({ details: { chapterProduction: {
+      startChapterNumber:1,requestedCount:2,completedCount:1,chapters:[
+        {chapterNumber:1,stages:expect.objectContaining({review:'completed',cleanup:'unavailable',save:'completed'})},
+        {chapterNumber:2,stages:{prepare:'completed',draft:'running'}},
+      ],
+    } } }));
     const work=await loadWorkManifest(root,id);
     expect(visibleAtCompletion).toEqual([1]);
     expect(work.artifacts.filter(a=>a.kind==='chapter'&&a.currentRevisionId)).toHaveLength(1);

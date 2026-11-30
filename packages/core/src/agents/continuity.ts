@@ -1,6 +1,6 @@
 import { BaseAgent } from "./base.js";
-import type { ContextPackage } from "../models/input-governance.js";
-import { renderNarrativeSelectedContext } from "../utils/narrative-control.js";
+import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
+import { renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { numberReviewSource, type Observation } from "../models/observation.js";
 import {loadWorkManifest} from '../harness/work-store.js';
 import {readArtifactRevision} from '../harness/artifact-reader.js';
@@ -9,6 +9,7 @@ import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {changedSourceRegion} from '../utils/source-text.js';
 
 export const PROCEDURE_DISPLACES_SCENE = "procedure-displaces-scene";
+export const CHAPTER_PLAN_DEVIATION = "chapter-plan-deviation";
 
 export interface AuditResult {
   readonly observations: ReadonlyArray<Observation>;
@@ -36,6 +37,8 @@ export class ContinuityAuditor extends BaseAgent {
       readonly language: "zh" | "en";
       readonly contextPackage: ContextPackage;
       readonly temperature?: number;
+      readonly chapterMemo?: ChapterMemo;
+      readonly planOnly?: boolean;
     },
   ): Promise<AuditResult> {
     const isEnglish = options.language === "en";
@@ -45,16 +48,31 @@ export class ContinuityAuditor extends BaseAgent {
     const sceneReview = isEnglish
       ? `Read each exchange as a whole. If several lines or paragraphs enumerate procedures or background without changing anyone's choice, risk or next action, report a quality issue as ${PROCEDURE_DISPLACES_SCENE} and cite the continuous span in the current chapter. Identify the consequential fact or action to keep and what can be passed over. Do not flag a technical detail or figure that actually drives the decision.`
       : `把一场交涉连起来读。若连续多句或多段在逐项念流程、账目或设定，却没有改变谁的决定、风险或下一步行动，用 ${PROCEDURE_DISPLACES_SCENE} 报一条正文质量问题，引用当前章节里受影响的连续行。说清哪条事实或动作改变了局面、必须留下，哪些交代可以带过。不要因为出现技术细节或数字就报问题。`;
-    const systemPrompt = `${reviewProtocol}\n\n${sceneReview}`;
-    const governedContext = renderNarrativeSelectedContext(
-      options.contextPackage.selectedContext,
-      options.language,
-    );
-    const sources = new Map([["governed-context", governedContext], [`chapter-${chapterNumber}`, chapterContent]]);
-    const primarySourceId=`chapter-${chapterNumber}`;
+    const planSourceId = `chapter-${chapterNumber}-plan`;
+    const planReview = isEnglish
+      ? `Use ${planSourceId} as the approved scope of this chapter. Compare the draft against the memo's opening, required scenes, outcome and limits. Report ${CHAPTER_PLAN_DEVIATION} with assessment "issue" if it skips or replaces a required event or outcome, treats an unwritten prerequisite as already established, or adds a consequential plot event outside the assigned chapter scope. Foreshadowing, minor connective details and phrasing are allowed. Cite the applicable plan lines and the conflicting draft passage. When an event is missing, cite the nearest draft lines showing where it was skipped or replaced.`
+      : `以 ${planSourceId} 为本章已确定的范围，核对开场、必写场景、章末结果和限制。漏写或替换必写事件或结果、把未写前置情节当作已经发生、增加超出本章范围并改变剧情状态的重要事件时，用 ${CHAPTER_PLAN_DEVIATION} 报 issue。合理伏笔、衔接细节和措辞差异可以保留。引用对应章纲行和冲突正文；若是漏写，引用可见跳过或替代发生的相邻正文行。`;
+    const systemPrompt = [
+      reviewProtocol,
+      !options.planOnly && sceneReview,
+      options.chapterMemo && planReview,
+      options.planOnly && (isEnglish ? "Check only chapter plan compliance." : "此轮只核对正文是否符合章纲。"),
+    ].filter(Boolean).join("\n\n");
+    const primarySourceId = `chapter-${chapterNumber}`;
+    const sources = new Map([[primarySourceId, chapterContent]]);
+    if (options.chapterMemo) {
+      const memo = renderMemoAsNarrativeBlock(options.chapterMemo, options.language);
+      sources.set(planSourceId, [memo.task, memo.notes].filter(Boolean).join("\n\n"));
+    }
+    if (!options.planOnly) {
+      sources.set("governed-context", renderNarrativeSelectedContext(
+        options.contextPackage.selectedContext.filter((entry) => !options.chapterMemo || entry.source !== "runtime/chapter_memo"),
+        options.language,
+      ));
+    }
     let reviewedArtifact:AuditResult['reviewedArtifact'];
     let comparison:{scope:'episode_start'|'parent_revision';sourceId:string;before:{revisionId:string;checksum:string};after:{revisionId:string;checksum:string};changedRegion:ReturnType<typeof changedSourceRegion>}|undefined;
-    if(this.ctx.bookId){
+    if(this.ctx.bookId && !options.planOnly){
       let work;
       try{work=await loadWorkManifest(this.ctx.projectRoot,this.ctx.bookId);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
       const prefix=`source/chapters/${String(chapterNumber).padStart(4,'0')}_`;
@@ -94,6 +112,12 @@ export class ContinuityAuditor extends BaseAgent {
       },
       { temperature: options.temperature ?? 0.3, maxTokens: Math.min(4096, this.ctx.client.defaults.maxTokens),categoryRequired:!!comparison,
         validateObservations:observations=>{
+          for (const observation of observations.filter(item => item.code === CHAPTER_PLAN_DEVIATION && item.assessment === "issue")) {
+            const ids = new Set(observation.sourceRefs.map(ref => ref.sourceId));
+            if (!options.chapterMemo || !ids.has(planSourceId) || !ids.has(primarySourceId)) {
+              throw Object.assign(new Error("Chapter plan deviations require citations to both the chapter plan and draft."), { code: "CHAPTER_PLAN_EVIDENCE_REQUIRED" });
+            }
+          }
           for(const observation of observations.filter(item=>item.category==='scope'&&item.assessment==='issue')){
             const ids=new Set(observation.sourceRefs.map(ref=>ref.sourceId));
             if(!comparison||comparison.before.revisionId===comparison.after.revisionId||!ids.has(comparison.sourceId)||!ids.has(primarySourceId))throw Object.assign(new Error('A scope violation requires distinct verified before/current sources and citations to both.'),{code:'REVIEW_SCOPE_EVIDENCE_REQUIRED'});

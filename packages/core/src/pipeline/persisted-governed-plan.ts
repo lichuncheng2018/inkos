@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { z } from "zod";
 import type { PlanChapterOutput } from "../agents/planner.js";
@@ -20,6 +20,14 @@ const PersistedPlanSchema = z.object({
   plannerInputs: z.array(z.string()),
   readerReviewed: z.boolean().optional(),
 });
+
+const PLAN_AUTHORITIES = [
+  "brief.md",
+  "book_rules.md",
+  "book_rules.json",
+  "outline/story_frame.md",
+  "outline/volume_map.md",
+];
 
 function planPath(bookDir: string, chapterNumber: number): string {
   const runtimeDir = join(bookDir, "story", "runtime");
@@ -52,8 +60,12 @@ export async function loadPersistedPlan(
   chapterNumber: number,
 ): Promise<PlanChapterOutput | null> {
   let raw: string;
+  let planUpdatedAt: number;
+  const path = planPath(bookDir, chapterNumber);
   try {
-    raw = await readFile(planPath(bookDir, chapterNumber), "utf-8");
+    const planStat = await stat(path);
+    planUpdatedAt = planStat.mtimeMs;
+    raw = await readFile(path, "utf-8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -63,6 +75,18 @@ export async function loadPersistedPlan(
   if (persisted.memo.chapter !== chapterNumber || persisted.intent.chapter !== chapterNumber) {
     throw new Error(`Persisted plan chapter identity does not match chapter ${chapterNumber}.`);
   }
+
+  const controlSources = ["author_intent.md", "current_focus.md"]
+    .filter((source) => persisted.plannerInputs.includes(`story/${source}`));
+  const authorityTimes = await Promise.all([...PLAN_AUTHORITIES, ...controlSources].map(async (source) => {
+    try {
+      return (await stat(join(bookDir, "story", source))).mtimeMs;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+      throw error;
+    }
+  }));
+  if (authorityTimes.some((updatedAt) => updatedAt > planUpdatedAt)) return null;
 
   let intentMarkdown = persisted.memo.body;
   try {

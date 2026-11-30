@@ -20,6 +20,17 @@ describe("project settings form model", () => {
     expect(buildModelOverrides(drafts)).toEqual(overrides);
   });
 
+  it("preserves a writer effort override that inherits the active model", () => {
+    const overrides = { writer: { reasoningEffort: "xhigh" } };
+    expect(buildModelOverrides([overrideDraftFromConfig("writer", overrides.writer)])).toEqual(overrides);
+  });
+
+  it.each(["writer", "reviser"])("removes a cleared effort and keeps the %s model", (agent) => {
+    const row = overrideDraftFromConfig(agent, { model: "agent-model", reasoningEffort: "high" });
+    expect(row.reasoningEffort).toBe("high");
+    expect(buildModelOverrides([{ ...row, reasoningEffort: undefined }])).toEqual({ [agent]: "agent-model" });
+  });
+
   it("drops the old endpoint and credentials when an agent switches configured service", () => {
     const original = overrideDraftFromConfig("chapter-plan-reviewer", {
       model: "same-id", service: "custom:原账号", baseUrl: "https://old.example.com/v1",

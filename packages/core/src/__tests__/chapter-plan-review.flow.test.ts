@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { WriterAgent } from "../agents/writer.js";
+import { createWriteChaptersTool, resolveWriteNextToolParameters } from "../harness/tools/longform-production.js";
 import { createWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { loadPersistedPlan, savePersistedPlan } from "../pipeline/persisted-governed-plan.js";
 import { createLLMClient } from "../llm/provider.js";
@@ -79,8 +80,8 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
     await mkdir(runtimeDir, { recursive: true });
     const files = {
       "outline/story_frame.md": "# Story\nThe signature will matter.",
-      "outline/volume_map.md": "# Volume One\nMara looks for a receipt.",
-      "book_rules.md": "# Rules\nPreserve what has happened.",
+      "outline/volume_map.md": "# Volume One\nChapter 1: Mara finds the receipt.\nChapter 2: Mara returns the receipt.",
+      "book_rules.md": "# Rules\nOnly Mara can recognize the signature.",
       "book_rules.json": JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }),
       "author_intent.md": "# Author Intent\nPRIVATE_AUTHOR_DIRECTION",
       "texture_bank.md": "# Texture bank\n",
@@ -118,6 +119,12 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
     expect(observed[0]!.messages).toContain("shelves");
     expect(observed[0]!.messages).not.toMatch(/FUTURE_NOTE|PRIVATE_AUTHOR_DIRECTION|Keep Mara in the shop|Write chapter one\./);
     expect(planned).toHaveLength(cached ? 0 : wantsReorder ? 2 : 1);
+    if (!cached) {
+      expect(planned[0]!.messages).toContain("PRIVATE_AUTHOR_DIRECTION");
+      expect(planned[0]!.messages).toContain("Only Mara can recognize the signature.");
+      expect(planned[0]!.messages).toContain("Chapter 1: Mara finds the receipt.");
+      expect(planned[0]!.messages).toContain("Events assigned to other chapters inform continuity and foreshadowing only.");
+    }
     if (wantsReorder) {
       expect(planned[1]!.messages).toContain(openingChoice ? "Open on the action at line 4" : problem.summary);
       expect(planned[1]!.messages).toContain(instruction);
@@ -132,7 +139,8 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
     expect(stored?.readerReviewed).toBe(scenario === "reorder" || openingChoice || cached ? true : undefined);
     if (scenario === "reorder" || openingChoice || cached) {
       const requestCount = calls.length;
-      await expect(runner.writeChapters(id, 1, { startChapterNumber: 1 })).rejects.toThrow("Writing boundary reached");
+      const parameters = await resolveWriteNextToolParameters({ projectRoot: root, bookId: id, instruction: "写下一章" });
+      await expect(createWriteChaptersTool(runner, id).execute("write-next", parameters)).rejects.toThrow("Writing boundary reached");
       expect(calls).toHaveLength(requestCount);
     }
     expect(await readFile(join(bookDir, "chapters", "index.json"), "utf8")).toBe("[]");

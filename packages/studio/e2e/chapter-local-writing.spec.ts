@@ -139,6 +139,7 @@ test("does not carry a pending suggestion into another chapter", async ({ page }
 
 test("saves and removes the local-writing route in project settings", async ({ page }) => {
   await mockBook(page);
+  await page.addInitScript(() => localStorage.setItem("inkos:studio:theme", "dark"));
   let overrides: Record<string, string> = { reviser: "whole-chapter-model" };
   await page.route("**/api/v1/project/model-overrides", async (route) => {
     if (route.request().method() === "PUT") {
@@ -149,20 +150,25 @@ test("saves and removes the local-writing route in project settings", async ({ p
   });
   await page.goto("/#/settings");
   const routing = page.locator("section").filter({ has: page.getByRole("heading", { name: "Agent 模型路由" }) });
-  const routes = routing.getByRole("combobox", { name: "选择 Agent" });
+  const routes = routing.getByRole("listitem");
   await expect(routes).toHaveCount(1);
   await routing.getByRole("button", { name: "添加路由" }).click();
   const localRoute = routes.last();
-  await localRoute.selectOption({ label: "chapter-local-write（局部编写）" });
-  await localRoute.locator("..").getByPlaceholder("模型 ID").fill("local-editor-model");
+  const agent = localRoute.getByRole("combobox", { name: "选择 Agent" });
+  await expect(agent).toHaveCSS("color-scheme", "dark");
+  await expect(localRoute.getByRole("combobox", { name: "选择服务配置" })).toHaveCSS("color-scheme", "dark");
+  await agent.selectOption({ label: "chapter-local-write（局部编写）" });
+  await expect(localRoute.getByText("局部编写", { exact: true })).toBeVisible();
+  await expect(localRoute.getByText("chapter-local-write", { exact: true })).toBeVisible();
+  await localRoute.getByPlaceholder("模型 ID").fill("local-editor-model");
   const save = routing.getByRole("button", { name: "保存", exact: true }).last();
   await save.click();
   await expect.poll(() => overrides).toEqual({ reviser: "whole-chapter-model", "chapter-local-write": "local-editor-model" });
 
   await page.reload();
-  await expect(localRoute).toHaveValue("chapter-local-write");
-  await expect(localRoute.locator("..").getByPlaceholder("模型 ID")).toHaveValue("local-editor-model");
-  await localRoute.locator("..").getByRole("button", { name: "remove" }).click();
+  await expect(agent).toHaveValue("chapter-local-write");
+  await expect(localRoute.getByPlaceholder("模型 ID")).toHaveValue("local-editor-model");
+  await localRoute.getByRole("button", { name: "删除路由" }).click();
   await save.click();
   await expect.poll(() => overrides).toEqual({ reviser: "whole-chapter-model" });
 });

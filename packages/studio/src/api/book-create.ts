@@ -5,6 +5,7 @@ export type { StudioBookDetail, WaitForStudioBookReadyOptions } from "../lib/boo
 export interface StudioCreateBookBody {
   readonly title: string;
   readonly genre: string;
+  readonly platform?: string;
   readonly language?: string;
   readonly chapterWordCount?: number;
   readonly minChapterLength?: number;
@@ -36,7 +37,7 @@ export function buildStudioBookConfig(body: StudioCreateBookBody, now: string): 
       .replace(/-+/g, "-")
       .slice(0, 30),
     title: body.title,
-    platform: BOOK_PLATFORM,
+    platform: body.platform?.trim() || BOOK_PLATFORM,
     genre: body.genre,
     status: "outlining",
     targetChapters: body.targetChapters ?? 200,

@@ -1193,6 +1193,35 @@ describe("chat message actions", () => {
     await sent;
   });
 
+  it("keeps per-chapter outcomes on the matching write execution when the batch fails", async () => {
+    const store = createTestStore();
+    const sessionId = await setupRunningTaskSession(store);
+    let resolveAgent!: (value: unknown) => void;
+    fetchJson.mockClear();
+    fetchJson.mockImplementationOnce(() => new Promise((resolve) => { resolveAgent = resolve; }));
+    const sent = store.getState().sendMessage(sessionId, "连续写两章");
+    await vi.waitFor(() => expect(fakeEventSources).toHaveLength(2));
+    const stream = fakeEventSources[1]!;
+    const id = "write-batch";
+    const tool = "write_chapters";
+    const details = { chapterProduction: { startChapterNumber: 3, requestedCount: 2, completedCount: 1, chapters: [
+      { chapterNumber: 3, stages: { review: "completed", cleanup: "unavailable", save: "completed" } },
+      { chapterNumber: 4, stages: { draft: "running" } },
+    ] } };
+    stream.emit("tool:start", { sessionId, id, tool });
+    stream.emit("tool:progress", { sessionId, id, details });
+    const execution = () => store.getState().sessions[sessionId]?.messages
+      .flatMap((message) => message.toolExecutions ?? []).find((entry) => entry.id === id);
+    expect(execution()).toMatchObject({ status: "running", details });
+    expect(findTaskExecution(store, sessionId)?.details).toBeUndefined();
+
+    stream.emit("tool:end", { sessionId, id, tool, isError: true, result: "Provider unavailable" });
+    stream.emit("tool:progress", { sessionId, id, details: { stale: true } });
+    expect(execution()).toMatchObject({ status: "error", details });
+    resolveAgent({ response: "已保存一章。", session: { sessionId, sessionKind: "short" } });
+    await sent;
+  });
+
   it("routes executionId-tagged llm progress to the task card's active stage", async () => {
     const store = createTestStore();
     const sessionId = await setupRunningTaskSession(store);

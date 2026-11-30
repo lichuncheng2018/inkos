@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Bot, FolderUp, MessageSquare, Radar, Search, Settings2, Plus, Trash2 } from "lucide-react";
+import { Bell, Bot, ChevronDown, FolderUp, MessageSquare, Radar, Search, Settings2, Plus, Trash2 } from "lucide-react";
+import type { ReasoningEffort } from "@actalk/inkos-core";
 import { fetchJson, postApi, putApi, useApi } from "../hooks/use-api";
 import { usePreferencesStore } from "../store/preferences";
 import type { Theme } from "../hooks/use-theme";
@@ -16,6 +17,7 @@ import {
   notifyDraftFromChannel,
   NOTIFY_TYPES,
   overrideDraftFromConfig,
+  REASONING_EFFORTS,
   type DetectionDraft,
   type NotifyChannelDraft,
   type NotifyType,
@@ -124,7 +126,31 @@ function SettingsCard({
 }
 
 const fieldClass = "w-full rounded-lg border border-border bg-secondary/30 px-3 py-2 text-sm outline-none focus:border-primary/50";
+const routeColumnsClass = "@min-[36rem]:grid-cols-[minmax(0,1.05fr)_minmax(0,0.85fr)_minmax(0,1.2fr)_2.25rem]";
+const routeFieldClass = "h-9 w-full min-w-0 rounded-md border border-border/65 bg-background/60 px-2.5 text-sm outline-none transition-colors hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15";
 const MANUAL_MODEL_OPTION = ":manual-model";
+
+function ReasoningEffortSelect({ value, onChange, disabled, t }: {
+  value: ReasoningEffort | undefined;
+  onChange: (effort: ReasoningEffort | undefined) => void;
+  disabled: boolean;
+  t: TFunction;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+      <span className="shrink-0 text-xs text-muted-foreground">{t("settings.reasoningEffort")}</span>
+      <select
+        value={value ?? ""}
+        onChange={(e) => onChange(REASONING_EFFORTS.find((effort) => effort === e.target.value))}
+        disabled={disabled}
+        className={`${routeFieldClass} disabled:opacity-50`}
+      >
+        <option value="">{t("settings.reasoningEffortDefault")}</option>
+        {REASONING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+      </select>
+    </label>
+  );
+}
 
 export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: TFunction }) {
   const c = useColors(theme);
@@ -424,65 +450,102 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
             </button>
           </div>
         </div>
-        <div className="space-y-2">
-          {overrideRows.length === 0 && (
-            <p className="text-xs text-muted-foreground italic">{t("settings.noOverrides")}</p>
-          )}
-          {overrideRows.map((row, i) => {
-            const selectedService = routeServices.find((service) => service.id === row.service);
-            const models = selectedService?.models ?? [];
-            const modelListId = `agent-route-models-${i}`;
-            return (
-              <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_auto]">
-                <select
-                  value={row.agent}
-                  onChange={(e) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, agent: e.target.value } : r)))}
-                  aria-label={t("settings.agentName")}
-                  className={`${fieldClass} col-span-2 min-w-0 md:col-span-1`}
-                >
-                  <option value="">{t("settings.agentName")}</option>
-                  {row.agent && !MODEL_ROUTE_AGENTS.some(([agent]) => agent === row.agent) && (
-                    <option value={row.agent}>{row.agent}</option>
-                  )}
-                  {MODEL_ROUTE_AGENTS.map(([agent, zhLabel]) => (
-                    <option key={agent} value={agent}>{agent}（{agent === CHAPTER_LOCAL_WRITE_AGENT ? t("reader.localWrite") : zhLabel}）</option>
-                  ))}
-                </select>
-                <select
-                  value={row.service}
-                  onChange={(e) => {
-                    const service = e.target.value;
-                    setOverrideRows((prev) => prev.map((r, j) => (j === i ? changeOverrideService(r, service) : r)));
-                  }}
-                  aria-label={t("settings.routeService")}
-                  className={`${fieldClass} col-span-2 min-w-0 md:col-span-1`}
-                >
-                  <option value="">{t("settings.autoService")}</option>
-                  {row.service && !selectedService && <option value={row.service}>{row.service}</option>}
-                  {routeServices.map((service) => <option key={service.id} value={service.id}>{service.label}</option>)}
-                </select>
-                <input
-                  value={row.model}
-                  onChange={(e) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, model: e.target.value } : r)))}
-                  aria-label={t("settings.modelId")}
-                  list={models.length ? modelListId : undefined}
-                  placeholder={row.agent === "chapter-plan-reviewer" && !row.model.trim()
-                    ? (isZh ? "未单独设置时继承读者模拟器" : "Inherits reader-simulator when unset")
-                    : t("settings.modelId")}
-                  className={`${fieldClass} min-w-0 font-mono`}
-                />
-                {models.length > 0 && <datalist id={modelListId}>{models.map((model) => <option key={model} value={model} />)}</datalist>}
-                <button
-                  onClick={() => setOverrideRows((prev) => prev.filter((_, j) => j !== i))}
-                  className="shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
-                  aria-label="remove"
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        {overrideRows.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">{t("settings.noOverrides")}</p>
+        ) : (
+          <div className="@container rounded-xl border border-border/60 scheme-light dark:scheme-dark">
+            <div aria-hidden="true" className={`${routeColumnsClass} hidden gap-2 rounded-t-xl border-b border-border/60 bg-secondary/40 px-3 py-2 text-xs font-medium text-muted-foreground @min-[36rem]:grid`}>
+              <span className="px-2.5">Agent</span>
+              <span className="px-2.5">{t("settings.routeServiceLabel")}</span>
+              <span className="px-2.5">{t("settings.modelId")}</span>
+            </div>
+            <ul role="list" className="divide-y divide-border/50">
+              {overrideRows.map((row, i) => {
+                const agentEntry = MODEL_ROUTE_AGENTS.find(([agent]) => agent === row.agent);
+                const agentLabel = isZh ? agentEntry?.[1] : undefined;
+                const selectedService = routeServices.find((service) => service.id === row.service);
+                const models = selectedService?.models ?? [];
+                const modelListId = `agent-route-models-${i}`;
+                return (
+                  <li key={i} className={`${routeColumnsClass} grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-2 px-3 py-1 transition-colors last:rounded-b-xl hover:bg-secondary/20`}>
+                    <div className="relative flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2.5 py-0.5 transition-colors hover:bg-secondary/50 focus-within:ring-2 focus-within:ring-primary/30">
+                      <div aria-hidden="true" className="pointer-events-none min-w-0 flex-1 wrap-anywhere">
+                        <div className={`text-sm/5 ${row.agent ? "font-medium" : "text-muted-foreground"}`}>
+                          {agentLabel ?? (row.agent || t("settings.agentName"))}
+                        </div>
+                        {agentLabel && <div className="font-mono text-xs/4 text-muted-foreground">{row.agent}</div>}
+                      </div>
+                      <ChevronDown size={14} aria-hidden="true" className="pointer-events-none shrink-0 text-muted-foreground" />
+                      <select
+                        value={row.agent}
+                        onChange={(e) => {
+                          const agent = e.target.value;
+                          setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, agent, reasoningEffort: undefined } : r)));
+                        }}
+                        aria-label={t("settings.agentName")}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      >
+                        <option value="">{t("settings.agentName")}</option>
+                        {row.agent && !agentEntry && <option value={row.agent}>{row.agent}</option>}
+                        {MODEL_ROUTE_AGENTS.map(([agent, zhLabel]) => (
+                          <option key={agent} value={agent}>{agent}（{agent === CHAPTER_LOCAL_WRITE_AGENT ? t("reader.localWrite") : zhLabel}）</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="relative col-span-2 min-w-0 @min-[36rem]:col-span-1">
+                      <select
+                        value={row.service}
+                        onChange={(e) => {
+                          const service = e.target.value;
+                          setOverrideRows((prev) => prev.map((r, j) => (j === i ? changeOverrideService(r, service) : r)));
+                        }}
+                        aria-label={t("settings.routeService")}
+                        title={selectedService?.label ?? (row.service || t("settings.autoService"))}
+                        className={`${routeFieldClass} appearance-none pr-8 text-ellipsis`}
+                      >
+                        <option value="">{t("settings.autoService")}</option>
+                        {row.service && !selectedService && <option value={row.service}>{row.service}</option>}
+                        {routeServices.map((service) => <option key={service.id} value={service.id}>{service.label}</option>)}
+                      </select>
+                      <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground" />
+                    </div>
+                    <div className="col-span-2 min-w-0 space-y-1.5 @min-[36rem]:col-span-1">
+                      <input
+                        value={row.model}
+                        onChange={(e) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, model: e.target.value } : r)))}
+                        aria-label={t("settings.modelId")}
+                        title={row.model || undefined}
+                        list={models.length ? modelListId : undefined}
+                        placeholder={row.agent === "chapter-plan-reviewer" && !row.model.trim()
+                          ? (isZh ? "未单独设置时继承读者模拟器" : "Inherits reader-simulator when unset")
+                          : t("settings.modelId")}
+                        className={`${routeFieldClass} font-mono text-ellipsis`}
+                      />
+                      {(row.agent === "writer" || row.agent === "reviser") && (
+                        <ReasoningEffortSelect
+                          value={row.reasoningEffort}
+                          onChange={(reasoningEffort) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, reasoningEffort } : r)))}
+                          disabled={saving === "overrides"}
+                          t={t}
+                        />
+                      )}
+                    </div>
+                    {models.length > 0 && <datalist id={modelListId}>{models.map((model) => <option key={model} value={model} />)}</datalist>}
+                    <button
+                      type="button"
+                      onClick={() => setOverrideRows((prev) => prev.filter((_, j) => j !== i))}
+                      className="col-start-2 row-start-1 grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive @min-[36rem]:col-start-4"
+                      aria-label={t("settings.removeOverride")}
+                      title={t("settings.removeOverride")}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setOverrideRows((prev) => [...prev, { agent: "", service: "", model: "" }])}

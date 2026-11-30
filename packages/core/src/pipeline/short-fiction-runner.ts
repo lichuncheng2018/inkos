@@ -12,7 +12,7 @@ import { access, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:
 import { basename, dirname, join, isAbsolute, relative } from "node:path";
 import type { AgentContext } from "../agents/base.js";
 import { createLLMClient } from "../llm/provider.js";
-import { DEFAULT_READER_SIMULATOR_MODEL_OVERRIDE, resolveAgentModelOverride } from "../llm/model-override.js";
+import { DEFAULT_READER_SIMULATOR_MODEL_OVERRIDE, resolveAgentModelOverride, withAgentReasoningEffort } from "../llm/model-override.js";
 import { loadProjectConfig } from "../utils/config-loader.js";
 import {
   SHORT_FICTION_DEFAULT_CHAPTERS,
@@ -1715,7 +1715,7 @@ async function resolveShortReaderRuntime(root: string, fallback: AgentContext): 
   const override = config.modelOverrides?.["reader-simulator"] ?? DEFAULT_READER_SIMULATOR_MODEL_OVERRIDE;
   const resolved = resolveAgentModelOverride({ override, llm: config.llm, projectRoot: root });
   const client = createLLMClient({ ...(resolved.clientConfig ?? config.llm), model: resolved.model });
-  return { ...fallback, client, model: resolved.model };
+  return { ...fallback, client: withAgentReasoningEffort(client, override), model: resolved.model };
 }
 
 function shortChapterReaderInput(

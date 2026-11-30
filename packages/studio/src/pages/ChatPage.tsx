@@ -19,6 +19,7 @@ import {
   ReasoningContent,
 } from "../components/ai-elements/reasoning";
 import { ChatMessage } from "../components/chat/ChatMessage";
+import { ChapterProductionProgress, findChapterProduction } from "../components/chat/ChapterProductionProgress";
 import { QuickActions } from "../components/chat/QuickActions";
 import { ToolExecutionSteps, type ProposedActionDetails } from "../components/chat/ToolExecutionSteps";
 import {
@@ -303,6 +304,7 @@ function SkillPickerPanel({
 export function ChatPage({ activeBookId, activeWorkId, workProfileId, mode = activeBookId ? "book" : "book-create", nav, theme, t, sse: _sse }: ChatPageProps) {
   // -- Store selectors --
   const messages = useChatStore(chatSelectors.activeMessages);
+  const chapterProduction = useMemo(() => findChapterProduction(messages), [messages]);
   const activeSession = useChatStore(chatSelectors.activeSession);
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const input = useChatStore((s) => s.input);
@@ -1274,6 +1276,9 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, mode = act
               </div>
             ) : null}
           </div>
+          {sessionMatchesRoute && chapterProduction && (
+            <ChapterProductionProgress key={chapterProduction.execution.id} {...chapterProduction} isZh={isZh} />
+          )}
           {playImageError ? (
             <p className="mt-2 text-right text-[13px] leading-5 text-destructive/80">
               {isZh ? `配图失败：${playImageError}` : `Image failed: ${playImageError}`}

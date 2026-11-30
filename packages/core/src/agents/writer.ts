@@ -3,6 +3,7 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
+import { chapterTitleGuidance } from "../prompts/chapter-title.js";
 import { buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
 import { createSettlementToolSchema, normalizeSettlementSubmission, validateSettlementHookIds } from "./settler-tool.js";
 import { readBookRules } from "./rules-reader.js";
@@ -46,6 +47,7 @@ export interface WriteChapterInput {
   readonly chapterIntentData?: ChapterIntent;
   readonly contextPackage: ContextPackage;
   readonly lengthSpec?: LengthSpec;
+  readonly planCorrection?: string;
   readonly wordCountOverride?: number;
   readonly temperatureOverride?: number;
 }
@@ -133,6 +135,7 @@ export class WriterAgent extends BaseAgent {
       chapterMemo: input.chapterMemo,
       contextPackage: input.contextPackage,
       externalContext: input.externalContext,
+      planCorrection: input.planCorrection,
       previousChapter,
       lengthSpec: resolvedLengthSpec,
       language: book.language,
@@ -159,7 +162,7 @@ export class WriterAgent extends BaseAgent {
     }
     const titled = draft.title
       ? { title: draft.title, usage: undefined }
-      : await this.titleUntitledDraft(draft.content, resolvedLanguage);
+      : await this.titleUntitledDraft(draft.content, resolvedLanguage, input.externalContext);
     const creativeUsage: TokenUsage = {
       promptTokens: creativeResponse.usage.promptTokens + (titled.usage?.promptTokens ?? 0),
       completionTokens: creativeResponse.usage.completionTokens + (titled.usage?.completionTokens ?? 0),
@@ -226,15 +229,15 @@ export class WriterAgent extends BaseAgent {
   private async titleUntitledDraft(
     content: string,
     language: "zh" | "en",
+    externalContext?: string,
   ): Promise<{ readonly title: string; readonly usage: TokenUsage }> {
+    const format = language === "en"
+      ? "Reply with the chapter title only, without a chapter number or quotes."
+      : "只回复章名本身，不带章节序号和引号。";
+    const proseHeading = language === "en" ? "## Chapter prose" : "## 本章正文";
     const response = await runWorkerAgent(this.ctx.client, this.ctx.model, [
-      {
-        role: "system",
-        content: language === "en"
-          ? "Give the chapter a short, plain title. Reply with the title only, without a chapter number or quotes."
-          : "给这一章起一个简短直白的章名。只回复章名本身，不带章节序号和引号。",
-      },
-      { role: "user", content: content.slice(0, 4000) },
+      { role: "system", content: `${chapterTitleGuidance(language)}\n\n${format}` },
+      { role: "user", content: [this.buildChapterContextBlock(externalContext, language), `${proseHeading}\n${content}`].filter(Boolean).join("\n\n") },
     ], { temperature: 0.3, maxTokens: 64, signal: this.ctx.signal });
     const line = response.content.trim().split("\n")[0] ?? "";
     const title = cleanDraftTitle(readChapterHeading(line)?.title || line);
@@ -487,6 +490,7 @@ export class WriterAgent extends BaseAgent {
     readonly chapterMemo: ChapterMemo;
     readonly contextPackage: ContextPackage;
     readonly externalContext?: string;
+    readonly planCorrection?: string;
     readonly previousChapter?: string;
     readonly lengthSpec: LengthSpec;
     readonly language?: "zh" | "en";
@@ -524,6 +528,8 @@ export class WriterAgent extends BaseAgent {
     if (isEn) {
       return [
         `Write chapter ${params.chapterNumber}.`,
+        `## Current chapter plan\nWrite these scenes and payoffs in this chapter. Author direction and established facts govern how to write them. Events assigned to other chapters may inform foreshadowing only. Do not skip the opening or begin after a required event as if it had already happened.\n\n${memo.task}`,
+        params.planCorrection ? `## Plan check feedback to address in the rewrite\n${params.planCorrection}` : "",
         this.buildChapterContextBlock(params.externalContext, language),
         direction ? `## User direction (overrides model defaults — must follow)\n${direction}` : "",
         continuity
@@ -532,7 +538,6 @@ export class WriterAgent extends BaseAgent {
         previousTail
           ? `## End of the previous chapter\nThis chapter continues from here. Pick up its time, place and whatever the characters were in the middle of. It is already written; do not retell it.\n\n${previousTail}`
           : "",
-        `## Chapter writing task\nShow these events and outcomes on the page.\n\n${memo.task}`,
         `How to use the memo:
 - Unless the author has chosen a different opening, start the prose when the memo's first event happens. If that beat combines preparation and a decisive action or discovery, open on the decisive moment or its immediate reaction and fold the preparation into the scene afterward.
 - Scenes marked "play out" are written as scenes happening now, with people talking and acting, and take most of the chapter. Lines marked "pass over" are told in a sentence or two.
@@ -545,6 +550,8 @@ export class WriterAgent extends BaseAgent {
 
     return [
       `请写第${params.chapterNumber}章。`,
+      `## 本章正文任务\n按本章章纲写开场、场次和当章结果，写法须符合作者设定和已发生的事实。其他章节的情节只用于了解因果和埋伏笔，不提前兑现。不要跳过必写事件，从它已经发生之后起笔。\n\n${memo.task}`,
+      params.planCorrection ? `## 重写须解决的章纲偏差\n${params.planCorrection}` : "",
       this.buildChapterContextBlock(params.externalContext, language),
       direction ? `## 用户方向（优先于模型默认，必须遵循）\n${direction}` : "",
       continuity
@@ -553,7 +560,6 @@ export class WriterAgent extends BaseAgent {
       previousTail
         ? `## 上一章结尾\n本章从这里接着往下写：时间、地点和人物手上的事要接得上。这段已经写过，不要复述。\n\n${previousTail}`
         : "",
-      `## 本章正文任务\n把这里的事件和结果写在纸面上。\n\n${memo.task}`,
       `章纲怎么用：
 - 作者未另行指定开场时，正文从章策的首场第一拍起笔。如果这一拍包含准备和关键动作或发现，开篇直接落在关键动作发生或人物当场反应的那一刻，前置步骤随后按需补叙。
 - 标「展开」的场次写成当场发生的戏，人物来回说话、做事，占掉全章大部分篇幅；标「带过」的一两句交代完就走。

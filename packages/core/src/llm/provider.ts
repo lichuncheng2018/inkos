@@ -1,4 +1,4 @@
-import type { LLMConfig } from "../models/project.js";
+import type { LLMConfig, ReasoningEffort } from "../models/project.js";
 import {
   streamSimple as piStreamSimple,
   completeSimple as piCompleteSimple,
@@ -22,7 +22,7 @@ import {
   agentTrajectoryHeaders,
   beginAgentModelCall,
 } from "./agent-trajectory.js";
-import { impliedApiFormat, resolveTransportApi, type LLMApiFormat } from "./api-format.js";
+import { applyReasoningEffort, impliedApiFormat, resolveTransportApi, type LLMApiFormat } from "./api-format.js";
 
 
 // === Streaming Monitor Types ===
@@ -177,11 +177,22 @@ export function guardAssistantMessageStream<TApi extends PiApi>(
             externallyVisibleEvents += 1;
           }
           terminalSeen ||= event.type === "done" || event.type === "error";
+          if (event.type === "error") {
+            const error = new Error(event.error.errorMessage ?? "");
+            const errorCode = isUnsupportedTemperatureError(error.message) ? MODEL_TEMPERATURE_UNSUPPORTED : undefined;
+            guarded.push({
+              ...event,
+              error: {
+                ...event.error,
+                ...(errorCode ? { errorCode } : {}),
+                errorMessage: wrapLLMError(error, { baseUrl: model.baseUrl, model: model.id }).message,
+              },
+            });
+            continue;
+          }
           guarded.push(event.type === "done" && event.reason === "length"
             ? { ...event, message: { ...event.message, content: event.message.content.filter((part) => part.type !== "toolCall") } }
-            : event.type === "error"
-              ? { ...event, error: { ...event.error, errorMessage: wrapLLMError(new Error(event.error.errorMessage ?? ""), { baseUrl: model.baseUrl, model: model.id }).message } }
-              : event);
+            : event);
         }
         if (!terminalSeen) throw new Error("LLM stream ended without a terminal event");
         return;
@@ -202,12 +213,15 @@ export function guardAssistantMessageStream<TApi extends PiApi>(
         deadline.stop();
       }
     }
+    const errorCode = lastError instanceof LLMStreamInactivityError
+      ? "MODEL_STREAM_INACTIVITY"
+      : isUnsupportedTemperatureError(String(lastError)) ? MODEL_TEMPERATURE_UNSUPPORTED : undefined;
     const message: AssistantMessage & {errorCode?: string} = {
       role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       stopReason: callerSignal?.aborted ? "aborted" : "error",
       errorMessage: wrapLLMError(lastError, { baseUrl: model.baseUrl, model: model.id }).message,
-      ...(lastError instanceof LLMStreamInactivityError ? {errorCode:"MODEL_STREAM_INACTIVITY"} : {}),
+      ...(errorCode ? { errorCode } : {}),
       timestamp: Date.now(),
     };
     guarded.push({ type: "error", reason: message.stopReason === "aborted" ? "aborted" : "error", error: message });
@@ -345,6 +359,7 @@ export interface LLMClient {
   readonly apiFormat: LLMApiFormat;
   readonly stream: boolean;
   readonly proxyUrl?: string;
+  readonly reasoningEffort?: ReasoningEffort;
   readonly _piModel?: PiModel<PiApi>;
   readonly _apiKey?: string;
   readonly defaults: {
@@ -651,6 +666,16 @@ export function assertWithinContextWindow(params: {
 }
 
 // === Error Wrapping ===
+
+export const MODEL_TEMPERATURE_UNSUPPORTED = "MODEL_TEMPERATURE_UNSUPPORTED";
+
+export function isUnsupportedTemperatureError(message: string): boolean {
+  if (!/^\s*(?:Error:\s*)?(?:400|422)(?:\s|:|$)/i.test(message)) return false;
+  const detail = message.toLowerCase().replace(/['"`‘’“”]/g, "");
+  return /\b(?:does not support|doesnt support) (?:the |non[- ]default )?temperature\b/.test(detail)
+    || /\b(?:unsupported (?:parameter|value)|unknown parameter):\s*temperature\b/.test(detail)
+    || /\btemperature(?: parameter)? is (?:not supported|unsupported|not allowed)\b/.test(detail);
+}
 
 function wrapLLMError(error: unknown, context?: { readonly baseUrl?: string; readonly model?: string; readonly service?: string }): Error {
   const msg = String(error);
@@ -1133,7 +1158,7 @@ async function chatCompletionViaCustomAnthropicCompatible(
       ...(client._piModel?.headers ?? {}),
       ...traceHeaders,
     }) ?? { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(applyReasoningEffort(payload, client.apiFormat, model, client.reasoningEffort)),
     signal,
   }, client.proxyUrl);
 
@@ -1257,7 +1282,7 @@ async function chatCompletionViaCustomOpenAICompatible(
     const response = await fetchWithProxy(`${baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST",
       headers,
-      body: JSON.stringify(payload),
+      body: JSON.stringify(applyReasoningEffort(payload, client.apiFormat, model, client.reasoningEffort)),
       signal,
     }, client.proxyUrl);
     if (!response.ok) {
@@ -1358,7 +1383,7 @@ async function chatCompletionViaCustomOpenAICompatible(
   const response = await fetchWithProxy(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers,
-    body: JSON.stringify(payload),
+    body: JSON.stringify(applyReasoningEffort(payload, client.apiFormat, model, client.reasoningEffort)),
     signal,
   }, client.proxyUrl);
   if (!response.ok) {
@@ -1660,6 +1685,7 @@ async function chatCompletionViaPiAi(
     maxTokens: resolved.maxTokens,
     apiKey: client._apiKey,
     headers: mergeUserAgent({ ...(piModel.headers ?? {}), ...traceHeaders }),
+    onPayload: (payload: unknown) => applyReasoningEffort(payload, client.apiFormat, model, client.reasoningEffort),
     signal,
   };
 

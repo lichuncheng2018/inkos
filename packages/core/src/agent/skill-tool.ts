@@ -276,7 +276,9 @@ export async function loadLinkedSkillResources(skill: AgentSkill): Promise<Activ
 }
 
 function linkedSkillResourcePaths(body: string): string[] {
-  return [...new Set([...body.matchAll(/(?:`|\]\()((?:references|examples)\/[^`\n)]+\.(?:md|txt))(?:`|\))/g)].map(match => match[1]!))];
+  // A path quoted as belonging to a remote repository is not a local resource.
+  const localBody = body.replace(/`https?:\/\/[^`\s]+`[ \t]+的[ \t]+`[^`\r\n]+`/g, "");
+  return [...new Set([...localBody.matchAll(/(?:`|\]\()((?:references|examples)\/[^`\n)]+\.(?:md|txt))(?:`|\))/g)].map(match => match[1]!))];
 }
 
 async function listSkillTextFiles(root: string, current = root): Promise<string[]> {

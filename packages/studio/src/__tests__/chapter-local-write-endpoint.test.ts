@@ -43,6 +43,24 @@ afterEach(async () => {
 });
 
 describe("chapter local writing API", () => {
+  it("ignores a saved legacy global effort and removes it when the default model is saved", async () => {
+    worker.mockResolvedValue({ content: "生成的正文。" } as Awaited<ReturnType<typeof runWorkerAgent>>);
+    const configPath = join(root, "inkos.json");
+    const config = JSON.parse(await readFile(configPath, "utf8"));
+    config.llm.reasoningEffort = "high";
+    await writeFile(configPath, JSON.stringify(config), "utf8");
+    const app = createStudioServer({} as never, root);
+    const settingsUrl = "http://127.0.0.1/api/v1/project/default-model";
+    const url = `${chapterUrl}/workspace/local-write`;
+    const defaultModel = { service: "openai", defaultModel: "test-model" };
+    expect(await (await app.request(settingsUrl)).json()).toEqual(defaultModel);
+    expect((await app.request(url, json("POST", { before: "前", selection: "", after: "后" }))).status).toBe(200);
+    expect(worker.mock.lastCall?.[0].reasoningEffort).toBeUndefined();
+
+    expect((await app.request(settingsUrl, json("PUT", defaultModel))).status).toBe(200);
+    expect(JSON.parse(await readFile(configPath, "utf8")).llm).not.toHaveProperty("reasoningEffort");
+  });
+
   it("uses unsaved context and writes nothing until the existing chapter save runs", async () => {
     worker.mockResolvedValueOnce({ content: "  她摸到墙边，循着脚步声往前。  " } as Awaited<ReturnType<typeof runWorkerAgent>>);
     const app = createStudioServer({} as never, root);

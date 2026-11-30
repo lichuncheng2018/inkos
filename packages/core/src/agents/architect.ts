@@ -200,8 +200,8 @@ ${reviseFrom.userFeedback || "（无）"}
       ? `Platform: ${book.platform}\nGenre: ${book.genre}\nTarget chapters: ${book.targetChapters}\nChapter length: ${book.chapterWordCount}\nTitle: ${book.title}`
       : `平台：${book.platform}\n题材：${book.genre}\n目标章数：${book.targetChapters}\n每章字数：${book.chapterWordCount}\n标题：${book.title}`;
     return language === "en"
-      ? `Create the Work foundation using the activated professional Skills and supplied authority.${contextBlock}${reviewFeedbackBlock}\n\n## Work metadata\n${metadata}\n\nSubmit readable foundation artifacts and the small structured rules surface through the required tools.`
-      : `按已激活的专业 Skill 和输入权威生成作品基础设定。${contextBlock}${reviewFeedbackBlock}\n\n## 作品元信息\n${metadata}\n\n通过指定工具提交可读基础资产和少量结构化规则。`;
+      ? `Create the Work foundation using the activated professional Skills and supplied authority. Carry the author's central promise, protagonist's long-term motivation, defining ability and growth into the story frame and rules. Preserve explicit plot beats and their chapter assignments. Use metadata, genre defaults and review suggestions only to fill gaps in the author's direction. Practical constraints should support the supplied premise, not become a replacement theme.${contextBlock}${reviewFeedbackBlock}\n\n## Work metadata\n${metadata}\n\nSubmit readable foundation artifacts and the small structured rules surface through the required tools.`
+      : `按已激活的专业 Skill 和输入权威生成作品基础设定。母纲和书规要保留作者明确指定的核心看点、主角长期目标、关键能力和成长路径。保留作者指定的剧情及章次。元信息默认值、题材套路和审查建议只补作者没规定的部分。经营、资源等现实约束服务于原定主线，不能另立主题取代原设定。${contextBlock}${reviewFeedbackBlock}\n\n## 作品元信息\n${metadata}\n\n通过指定工具提交可读基础资产和少量结构化规则。`;
   }
   async writeFoundationFiles(
     bookDir: string,
@@ -331,15 +331,15 @@ ${reviseFrom.userFeedback || "（无）"}
     readonly onOutline?: (outline: { readonly storyFrame: string; readonly volumeMap: string }) => void | Promise<void>;
   }): Promise<ArchitectOutput> {
     const volumePacing = input.language === "en"
-      ? `## Volume map: Fanqie-style fast pacing
-- Use this pacing by default regardless of genre or platform metadata. Keep explicit plot constraints and events already established in prose. Reorder draft events within the requested revision scope when needed to deliver an earlier result.
+      ? `## Volume map: default pacing
+- Use these pacing suggestions where the author has left the plot or pacing open. Preserve the supplied chapter boundaries, payoffs and prose facts. Reorder assigned events only when the author requests that change.
 - Break out the first three chapters individually (or all available chapters if fewer). For each, name the opening action, the protagonist's decisive move, the result the reader can see in this chapter, and what that result sets in motion. Use brief causal beats.
 - Start chapter one at the first readable moment when the protagonist actually encounters or uses this book's distinctive premise, or where the central question of a mystery comes to life. Check the first beat: if it would play out the same way without the premise, and the author did not require that opening, enter at the premise event and briefly backfill only the necessary context.
 - Put the first visible payoff in chapter one: show an actual result of a first use, choice, clash, or discovery. Activating an ability, accepting a task, and starting work are beginnings. If the author reserves a major event for later, find the first smaller result the protagonist can earn now.
 - Let chapters two and three build on the result. A win, loss, proof, new option, or cost should change the next decision. Keep the larger conflict alive while delivering a small complete arc in the opening.
 - Plan later arcs as a sequence of short promises and visible results that build toward the volume's turning point. Merge routine procedures and background into the beats that need them. Do not spend a chapter on setup or split one simple outcome across multiple chapters merely to fill the count.`
-      : `## 卷纲默认采用番茄爽文节奏
-- 题材和原平台标注都不切换节奏。保留作者明确指定的剧情时点和已写成正文的事实。重排卷纲时，可以在用户指定范围内调整旧卷纲里尚未写成正文的场次与章次。
+      : `## 卷纲默认节奏
+- 以下建议只适用于作者未指定的剧情或节奏。保留原设定的章次、当章兑现和已写成正文的事实。只有作者明确要求调整时，才改动已指定的事件顺序或章次。
 - 前三章逐章排，作品不足三章就按实际章数排。每章用简短的因果节拍写清开场动作、主角做的关键一步、当章能看到的结果、这个结果带出的下一步。
 - 第一章首拍就写主角首次撞见、启动或用到本书独特卖点的那一下，或让悬疑的核心问题当场发生。检查首拍：去掉本书卖点，这个动作是否还照样发生？如果会，而且作者没有指定这个开场，就切到卖点实际登场的时刻。早些时候的例行故障、试错、赶路和准备，按需要简短补叙。
 - 第一章给出第一次看得见的兑现。让主角用一次能力、作一次选择、打一次交锋或证实一个发现，读者当场见到它改变了什么。亮出能力、接下任务、开始动手都只是起点。大事按作者要求留在后面时，本章先兑现一个主角能争取到的小结果。
@@ -397,17 +397,17 @@ ${reviseFrom.userFeedback || "（无）"}
     const castContext=`${input.userMessage}\n\n${outline.storyFrame}\n\n${outline.volumeMap}\n\n${details.bookRules}`;
     const {result:cast} = await this.submitStructured([
       {role:"system",content:input.language==="en"
-        ? "List the named people who shape the opening conflict. Submit only their names and major/minor roles. Do not expand unnamed occupational groups into invented biographies."
-        : "列出影响开篇冲突的具名人物，只提交姓名和主要/次要角色级别，不把无名岗位群体扩写成虚构人物。"},
+        ? "List the author's named cast with their major/minor roles, including characters with defined later arcs. Include named characters central to the opening or main plot. Do not invent names for unnamed groups."
+        : "列出作者已定的具名人物及主要/次要角色级别，包括已有中后期剧情的角色。纳入开篇和全书主线的关键具名人物，不给无名群体另造人名。"},
       {role:"user",content:castContext},
-    ],{name:"submit_foundation_cast_index",label:"Identify opening cast",description:"Submit the names and tiers of the opening cast.",parameters:FoundationCastIndexToolSchema},
+    ],{name:"submit_foundation_cast_index",label:"Identify the cast",description:"Submit the names and tiers of the book's defined cast.",parameters:FoundationCastIndexToolSchema},
     {temperature:input.temperature,maxTokens:this.ctx.client.defaults.maxTokens});
     const {result:cards} = await this.submitStructured([
       {role:"system",content:input.language==="en"
-        ? "Create concise character cards for the named people who shape the opening conflict. Ground each card in the supplied story. Give present motive, knowledge, relationship pressure and limits in about 80–120 words; avoid repeating the plot or expanding unnamed occupational groups into full biographies."
-        : "为影响开篇冲突的具名人物写简明角色卡。每人约150—250字，写清当下动机、已知信息、关系压力与能力边界，依据已给定故事，不重复整篇情节，不把无名岗位群体扩写成完整传记。"},
+        ? "Write concise book-level character cards using the supplied setting. Preserve personality, long-term goals, defining abilities and limits, relationships, knowledge, and any fixed entry or growth milestones. Distinguish the opening state from later developments. Do not reduce a card to duties in the opening scene."
+        : "按设定写全书角色卡，简洁保留性格、长期目标、关键能力及边界、关系、知情范围和已定的登场或成长节点。区分开局状态和未来计划，不把角色卡写成首场戏的任务单。"},
       {role:"user",content:castContext},
-    ],{name:"submit_foundation_cast_documents",label:"Submit opening character cards",description:"Submit each character card as text in its named field.",parameters:foundationCastDocumentsToolSchema(cast.roles)},
+    ],{name:"submit_foundation_cast_documents",label:"Submit character cards",description:"Submit each character card as text in its named field.",parameters:foundationCastDocumentsToolSchema(cast.roles)},
     {temperature:input.temperature,maxTokens:this.ctx.client.defaults.maxTokens});
     const roles: ArchitectRole[] = cast.roles.map((role,index)=>({tier:role.tier,name:role.name.trim(),content:cards[`role_${index+1}_content`]!.trim()}));
 

@@ -1,3 +1,7 @@
+import type { ReasoningEffort } from "@actalk/inkos-core";
+
+export const REASONING_EFFORTS = ["low", "medium", "high", "xhigh"] as const satisfies ReadonlyArray<ReasoningEffort>;
+
 export type NotifyType = "telegram" | "wechat-work" | "feishu" | "webhook";
 
 export interface NotifyChannelDraft {
@@ -14,6 +18,7 @@ export interface OverrideRow {
   agent: string;
   service: string;
   model: string;
+  reasoningEffort?: ReasoningEffort;
   rest?: Record<string, unknown>;
 }
 
@@ -66,7 +71,8 @@ export function overrideDraftFromConfig(agent: string, value: unknown): Override
     agent,
     service: stringField(raw.service) ?? "",
     model: stringField(raw.model) ?? "",
-    rest: omitKeys(raw, ["service", "model"]),
+    reasoningEffort: REASONING_EFFORTS.find((effort) => effort === raw.reasoningEffort),
+    rest: omitKeys(raw, ["service", "model", "reasoningEffort"]),
   };
 }
 
@@ -86,9 +92,13 @@ export function buildModelOverrides(rows: ReadonlyArray<OverrideRow>): Record<st
     const agent = row.agent.trim();
     const model = row.model.trim();
     const service = row.service.trim();
-    if (!agent || !model) continue;
-    const options = { ...row.rest, ...(service ? { service } : {}) };
-    entries.push([agent, Object.keys(options).length > 0 ? { ...options, model } : model]);
+    if (!agent || (!model && !row.reasoningEffort)) continue;
+    const options = {
+      ...row.rest,
+      ...(service ? { service } : {}),
+      ...(row.reasoningEffort ? { reasoningEffort: row.reasoningEffort } : {}),
+    };
+    entries.push([agent, Object.keys(options).length > 0 ? { ...options, ...(model ? { model } : {}) } : model]);
   }
   return Object.fromEntries(entries);
 }

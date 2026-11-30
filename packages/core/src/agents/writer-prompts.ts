@@ -1,6 +1,7 @@
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import type { LengthSpec } from "../models/length-governance.js";
+import { chapterTitleGuidance } from "../prompts/chapter-title.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
 
 /** Writer protocol. Narrative craft comes from the active long-writing Skill. */
@@ -33,18 +34,18 @@ export function buildWriterSystemPrompt(
         authorityBlock("本书规则（长期约束，不是本章出场清单）", bookRulesBody),
         authorityBlock("文风指南", styleGuide),
       ];
-  return sections.filter(Boolean).join("\n\n");
+  return [...sections, chapterTitleGuidance(language)].filter(Boolean).join("\n\n");
 }
 
 function governedContract(language: "zh" | "en"): string {
   return language === "en"
     ? `## Authority
-The current instruction and chapter writing task decide what happens on the page. Established facts, explicit prohibitions and setting remain binding; follow any explicit instruction to reveal something now. The rest of the book rules and continuity reference limit what can be true; they do not require disclosure. Do not turn their inventory or procedures into narration or dialogue. The outline is a fallback only where the task is silent. Do not duplicate or rename an existing narrative promise.
+Follow the author's setting and focus. The current chapter plan sets the opening, events, outcome and scope on the page. Outline material can fill in connective details within that scope. Keep events assigned to later chapters for foreshadowing. Preserve established facts and explicit prohibitions. Use book rules and continuity references to keep the story true without narrating their inventory or procedures. Do not duplicate or rename an existing narrative promise.
 
 ## Voice
 The narration has one voice. Take it from the first of these that speaks to the point, and use the later ones only for what the earlier ones leave open, never as a second voice alongside: a style request the author made this turn; the style agreed in the author intent; the style guide; style clauses in the book rules; the activated voice Skill; the general writing Skill's defaults.`
     : `## 权威顺序
-本章指令和正文任务决定纸面上发生什么。既成事实、显式禁令和设定必须遵守，明确要求在本章揭示的事照写；书规和备查资料的其他内容只约束能写成什么样，不要求逐项交代，不把账目或流程改写成旁白、对白。卷纲只在本章任务没有覆盖的地方兜底。不要为同一承诺重复开 hook，也不要改名既有叙事承诺。
+遵循作者设定和当前焦点。本章的开场、事件、结果和推进范围由章纲确定。卷纲只能在本章范围内补衔接细节，后续章的事件可埋伏笔，留到指定章节兑现。遵守既成事实和显式禁令。用书规和备查资料核对事实，不逐项讲述资料里的账目或流程。不要为同一承诺重复开 hook，也不要改名既有叙事承诺。
 
 ## 文风来源
 全章只用一套叙述口吻，按下面的顺序取：用户这一轮亲口提的文风要求；作者意图里的文风约定；文风指南；本书规则里的文风条款；已激活的文风 Skill；通用写作 Skill 的默认表达。靠前的有明确约定时，靠后的只补它没说到的地方，不并用两套口吻。`;

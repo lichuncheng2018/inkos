@@ -139,6 +139,7 @@ export function BookDetail({
   const [settingsTargetChapters, setSettingsTargetChapters] = useState<number | null>(null);
   const [settingsStatus, setSettingsStatus] = useState<BookStatus | null>(null);
   const [settingsGenre, setSettingsGenre] = useState<GenreParts | null>(null);
+  const [settingsPlatform, setSettingsPlatform] = useState<string | null>(null);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("txt");
   const [bookActionPending, setBookActionPending] = useState<string | null>(null);
   const [phoneStatus, setPhoneStatus] = useState<PhoneSyncStatusView | null>(null);
@@ -287,6 +288,7 @@ export function BookDetail({
     try {
       const body: Record<string, unknown> = {};
       if (genre) body.genre = genre;
+      if (settingsPlatform !== null) body.platform = settingsPlatform.trim() || "番茄小说";
       if (settingsWordCount !== null) body.chapterWordCount = settingsWordCount;
       if (settingsMinChapterLengthCleared) body.minChapterLength = null;
       else if (settingsMinChapterLength !== null) body.minChapterLength = settingsMinChapterLength;
@@ -304,6 +306,7 @@ export function BookDetail({
       setSettingsMinChapterLength(null);
       setSettingsMaxChapterLength(null);
       setSettingsGenre(null);
+      setSettingsPlatform(null);
       refetch();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Save failed");
@@ -705,7 +708,13 @@ export function BookDetail({
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{t("book.platform")}</label>
-            <span className="px-3 py-2 text-sm rounded-lg border border-border/30 text-muted-foreground">{book.platform}</span>
+            <input
+              aria-label={t("book.platform")}
+              value={settingsPlatform ?? book.platform ?? "番茄小说"}
+              onChange={(event) => setSettingsPlatform(event.target.value)}
+              placeholder="番茄小说"
+              className="px-3 py-2 text-sm rounded-lg border border-border/50 bg-secondary/30 outline-none focus:border-primary/50 w-40"
+            />
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{t("create.wordsPerChapter")}</label>

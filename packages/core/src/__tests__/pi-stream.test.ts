@@ -25,6 +25,7 @@ import {loadWorkManifest, listWorkManifests, createWorkManifest, saveWorkManifes
 import {createBookFoundationTool} from '../harness/tools/longform-production.js';
 import {WriterAgent} from '../agents/writer.js';
 import {ContinuityAuditor} from '../agents/continuity.js';
+import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 
 const fetchWithProxyMock = vi.hoisted(() => vi.fn());
 
@@ -96,12 +97,19 @@ describe("guardedPiNonStreaming", () => {
       expect(await readFile(path,'utf8')).toBe(original);
       const canon="Mara retains the sealed receipt and returns it to its owner. ".repeat(1100);
       const boundedClient={...client,defaults:{...client.defaults,maxTokens:4096},_piModel:{...client._piModel!,contextWindow:30000,maxTokens:4096}};
+      const writerContext = new PipelineRunner({
+        client: boundedClient, model: model.id, projectRoot: root,
+        modelOverrides: { writer: { reasoningEffort: "xhigh" } },
+      }).createAgentContext("writer", "generic");
       const calls:string[]=[];
       fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
         const body=JSON.parse(String(init.body)),name=body.tools?.[0]?.function?.name??"plain_text";calls.push(name);
+        expect(body.reasoning_effort).toBe("xhigh");
         if(name==="plain_text"){
+          expect(body.messages[0].content).toContain("information gap");
+          expect(body.messages[0].content).toContain("table of contents");
           const prompt=body.messages.findLast((message:{role:string})=>message.role==="user").content as string;
-          const [reference, task] = prompt.split("## Chapter writing task");
+          const [task, reference] = prompt.split("## Continuity reference");
           expect(reference).toContain("Continuity notes (check only)");
           expect(reference).toContain("The safe contains three receipts.");
           expect(reference).toContain("Mara retains the sealed receipt");
@@ -112,13 +120,57 @@ describe("guardedPiNonStreaming", () => {
         const args={factOps:{upsert:[]},hookOps:{upsert:[],resolve:[]},chapterSummary:{title:"Return",characters:"Mara",events:"Receipt returned",stateChanges:"Receipt returned.",hookActivity:"",mood:"calm",chapterType:"resolution"}};
         return new Response(JSON.stringify({choices:[{finish_reason:"tool_calls",message:{tool_calls:[{id:name,type:"function",function:{name,arguments:JSON.stringify(args)}}]}}]}));
       });
-      const chapter=await new WriterAgent({client:boundedClient,model:model.id,projectRoot:root,bookId:"generic"}).writeChapter({book:JSON.parse(original),bookDir:join(root,"works/generic/source"),chapterNumber:1,chapterIntent:"Return the receipt",chapterMemo:{chapter:1,goal:"Return the receipt",body:"## Scenes\nThe owner checks the seal before accepting the receipt.\n## Notes\nThe safe contains three receipts.",threadRefs:[]},contextPackage:{chapter:1,selectedContext:[{source:"story/parent_canon.md",reason:"Original ownership",excerpt:canon,protection:"protected"}]}});
+      const chapter=await new WriterAgent(writerContext).writeChapter({book:JSON.parse(original),bookDir:join(root,"works/generic/source"),chapterNumber:1,chapterIntent:"Return the receipt",chapterMemo:{chapter:1,goal:"Return the receipt",body:"## Scenes\nThe owner checks the seal before accepting the receipt.\n## Notes\nThe safe contains three receipts.",threadRefs:[]},contextPackage:{chapter:1,selectedContext:[{source:"story/parent_canon.md",reason:"Original ownership",excerpt:canon,protection:"protected"}]}});
       expect(chapter.chapterNumber).toBe(1);
       expect(chapter.title).toBe("Return");
       expect(chapter.content).toBe("Mara returns the sealed receipt. The owner checks the seal and accepts it.");
       expect(chapter.postSettlement).toBe("Receipt returned.");
       expect(calls).toEqual(["plain_text","submit_runtime_state_delta"]);
     }finally{evictAgentCache('initialization');await rm(root,{recursive:true,force:true});}
+  });
+  it.each(["zh", "en"] as const)("keeps the author's title instruction and the whole draft when naming a headingless chapter (%s)", async (language) => {
+    const bookDir = await mkdtemp(join(tmpdir(), "inkos-chapter-title-"));
+    const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl, model: model.id, apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
+    const title = language === "en" ? "The Train Beneath the Sea" : "海底列车";
+    const instruction = language === "en" ? `Use the chapter title "${title}" exactly.` : `本章标题用「${title}」。`;
+    const prose = "车厢在隧道里摇晃。".repeat(500) + "\n\n车窗外，一条鱼游了过去。";
+    const plainRequests: Array<Array<{ role: string; content: string }>> = [];
+    fetchWithProxyMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      const name = body.tools?.[0]?.function?.name;
+      if (!name) {
+        plainRequests.push(body.messages);
+        return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: plainRequests.length === 1 ? prose : title } }] }));
+      }
+      const args = {
+        factOps: { upsert: [] }, hookOps: { upsert: [], resolve: [] },
+        chapterSummary: { title, characters: "乘客", events: "列车开进海里。", stateChanges: "乘客看见了鱼。", hookActivity: "", mood: "紧张", chapterType: "转折" },
+      };
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] }));
+    });
+    try {
+      await createInitialRuntimeState({ bookDir, language });
+      await Promise.all([
+        writeFile(join(bookDir, "story", "book_rules.md"), "", "utf8"),
+        writeFile(join(bookDir, "story", "book_rules.json"), JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }), "utf8"),
+      ]);
+      const chapter = await new WriterAgent({ client, model: model.id, projectRoot: bookDir }).writeChapter({
+        book: { id: "fixture", title: "末班车", genre: "other", platform: "other", language, status: "active", targetChapters: 1, chapterWordCount: 5000, createdAt: "2026-01-01", updatedAt: "2026-01-01" },
+        bookDir, chapterNumber: 1, chapterIntent: "列车开进海里。", externalContext: instruction,
+        chapterMemo: { chapter: 1, goal: "看见窗外的鱼", body: "乘客看见窗外游过的鱼。", threadRefs: [] },
+        contextPackage: { chapter: 1, selectedContext: [] },
+      });
+      expect(plainRequests).toHaveLength(2);
+      for (const messages of plainRequests) {
+        expect(messages[0]?.content).toContain(language === "en" ? "information gap" : "信息差");
+        expect(messages[0]?.content).toContain(language === "en" ? "table of contents" : "目录里单独读");
+        expect(messages[1]?.content).toContain(instruction);
+      }
+      expect(plainRequests[1]?.[1]?.content).toContain(prose);
+      expect(chapter).toMatchObject({ title, content: prose });
+    } finally {
+      await rm(bookDir, { recursive: true, force: true });
+    }
   });
   it('repairs an invalid world proposal before one commit and delivers without another main-model call',async()=>{
     const root=await mkdtemp(join(tmpdir(),'inkos-play-terminal-'));
@@ -353,6 +405,7 @@ describe("guardedPiNonStreaming", () => {
     fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
       const body=JSON.parse(String(init.body));
       expect(Object.keys(body.tools[0].function.parameters.properties)).toEqual(['storyTitle','openingHook','chapter_1_title','chapter_1_content','chapter_2_title','chapter_2_content']);
+      expect(body.messages[0].content).toContain("information gap");
       return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'batch',type:'function',function:{name:'submit_short_draft_batch',arguments:JSON.stringify({storyTitle:'Receipt',chapter_1_title:'The name',chapter_1_content:prose[0],chapter_2_title:'Handover',chapter_2_content:prose[1]})}}]}}]}));
     });
     const client=createLLMClient({provider:'openai',service:'custom',configSource:'studio',baseUrl:model.baseUrl,model:model.id,apiKey:'fixture',apiFormat:'chat',stream:false,temperature:0,thinkingBudget:0});
@@ -385,8 +438,8 @@ describe("guardedPiNonStreaming", () => {
     expect(typeof original.items).toBe('string');
   });
   it.each([
-    ['en', 'Fanqie-style fast pacing', 'Check the first beat', 'first visible payoff'],
-    ['zh', '番茄爽文节奏', '检查首拍', '第一次看得见的兑现'],
+    ['en', 'where the author has left the plot or pacing open', 'Check the first beat', 'first visible payoff'],
+    ['zh', '只适用于作者未指定的剧情或节奏', '检查首拍', '第一次看得见的兑现'],
   ] as const)('sends the default volume pacing to the outline tool and assembles character documents (%s)',async(language,pacing,opening,payoff)=>{
     const card='An adult clerk says "Wait."\nThe witness keeps the original receipt.';
     const called:string[]=[];
@@ -435,6 +488,7 @@ describe("guardedPiNonStreaming", () => {
     const budgets:number[]=[];
     fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
       const body=JSON.parse(String(init.body)),tool=body.tools[0].function;budgets.push(body.max_tokens);
+      expect(body.messages[0].content).toContain("信息差");
       const numbers=Object.keys(tool.parameters.properties).filter(key=>key.startsWith('chapter_')&&key.endsWith('_content')).map(key=>Number(key.split('_')[1]));
       const args={storyTitle:'Receipt',...Object.fromEntries(numbers.flatMap(number=>[[`chapter_${number}_title`,`Part ${number}`],[`chapter_${number}_content`,'Mara delivers the receipt and the owner accepts it.']]))};
       return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'batch-'+budgets.length,type:'function',function:{name:tool.name,arguments:JSON.stringify(args)}}]}}]}));
@@ -490,6 +544,7 @@ describe("guardedPiNonStreaming", () => {
     const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl, model: model.id, apiKey: "test", apiFormat: "chat", stream: false, temperature: 0.7, thinkingBudget: 0 });
     const result = await new ShortFictionWriterAgent({ client, model: model.id, projectRoot: "/tmp" }).reviseDraft({ direction: "Fix chapter one", chapterCount: 2, chapterNumbers: [1], charsPerChapter: 10, minChapterLength: 1, openingHookChars:20, language: "en", draft, outlineMarkdown: "Original outline", review: "Missing handoff in chapter one" });
     expect(fetchWithProxyMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchWithProxyMock.mock.calls[0]![1].body)).messages[0].content).toContain("information gap");
     expect(result.draft.chapters.map(chapter => chapter.number)).toEqual([1, 2]);
     expect(result.draft.storyTitle).toBe(draft.storyTitle);
     expect(result.outlineMarkdown).toBe("Original outline");

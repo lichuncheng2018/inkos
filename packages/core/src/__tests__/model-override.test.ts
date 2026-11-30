@@ -37,6 +37,24 @@ const llm: LLMConfig = {
 };
 
 describe("resolveAgentModelOverride", () => {
+  it("applies xhigh reasoning to the writer while inheriting the active model and endpoint", () => {
+    const activeModel = "gpt-6.2-sol";
+    const defaultClient = createLLMClient({ ...llm, model: activeModel, baseUrl: "https://active.example.com/v1" });
+    const runner = new PipelineRunner({
+      client: defaultClient,
+      model: activeModel,
+      projectRoot: "/tmp",
+      defaultLLMConfig: llm,
+      modelOverrides: { writer: { reasoningEffort: "xhigh" } },
+    });
+
+    const writer = runner.createAgentContext("writer");
+    expect(writer.model).toBe(activeModel);
+    expect(writer.client._piModel?.baseUrl).toBe(defaultClient._piModel?.baseUrl);
+    expect(writer.client.reasoningEffort).toBe("xhigh");
+    expect(runner.createAgentContext("planner").client).toBe(defaultClient);
+  });
+
   it("routes reader simulation to DeepSeek by default and honors an explicit project override", () => {
     expect(DEFAULT_READER_SIMULATOR_MODEL_OVERRIDE).toEqual({ service: "deepseek", model: "deepseek-flash" });
     const defaultClient = createLLMClient(llm);

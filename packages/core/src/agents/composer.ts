@@ -634,6 +634,12 @@ async function collectSelectedContext(
       ),
       maybeContextSource(
         storyDir,
+        "book_rules.md",
+        "Standing story rules. Follow the author's explicit direction where it differs from derived rules.",
+        "protected",
+      ),
+      maybeContextSource(
+        storyDir,
         "style_guide.md",
         "User-approved style guidance for this Work.",
         "protected",

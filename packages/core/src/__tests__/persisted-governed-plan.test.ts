@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -59,6 +59,22 @@ function buildPlan(chapter: number): PlanChapterOutput {
 }
 
 describe("persisted-governed-plan round trip", () => {
+  it("replans when the author updates the volume outline after preparing the chapter", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "inkos-plan-"));
+    try {
+      await mkdir(join(dir, "story", "runtime"), { recursive: true });
+      await mkdir(join(dir, "story", "outline"), { recursive: true });
+      await savePersistedPlan(dir, { ...buildPlan(1), readerReviewed: true });
+      const outline = join(dir, "story", "outline", "volume_map.md");
+      await writeFile(outline, "# 第1章\n本章先取得账册。", "utf-8");
+      const updatedAt = new Date(Date.now() + 1000);
+      await utimes(outline, updatedAt, updatedAt);
+      expect(await loadPersistedPlan(dir, 1)).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("savePersistedPlan + loadPersistedPlan returns equal memo", async () => {
     const dir = await mkdtemp(join(tmpdir(), "inkos-plan-"));
     await mkdir(join(dir, "story", "runtime"), { recursive: true });

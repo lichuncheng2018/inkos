@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { LLM_API_FORMATS } from "../llm/api-format.js";
 
+const ReasoningEffortSchema = z.enum(["low", "medium", "high", "xhigh"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
 export const LLMServiceEntrySchema = z.object({
   service: z.string().min(1),
   name: z.string().min(1).optional(),
@@ -27,6 +30,8 @@ export const LLMConfigSchema = z.object({
   proxyUrl: z.string().url().optional(),
   temperature: z.number().min(0).max(2).default(0.7),
   thinkingBudget: z.number().int().min(0).default(0),
+  // Read compatibility for projects saved with the former global effort setting.
+  reasoningEffort: ReasoningEffortSchema.optional(),
   extra: z.record(z.unknown()).optional(),
   headers: z.record(z.string()).optional(),
   apiFormat: z.enum(LLM_API_FORMATS).optional(),
@@ -76,14 +81,17 @@ export const DetectionConfigSchema = z.object({
 export type DetectionConfig = z.infer<typeof DetectionConfigSchema>;
 
 export const AgentLLMOverrideSchema = z.object({
-  model: z.string().min(1),
+  model: z.string().min(1).optional(),
   service: z.string().min(1).optional(),
   provider: z.enum(["anthropic", "openai", "custom"]).optional(),
   baseUrl: z.string().url().optional(),
   apiFormat: z.enum(LLM_API_FORMATS).optional(),
   apiKeyEnv: z.string().optional(),
   stream: z.boolean().optional(),
-}).strict();
+  reasoningEffort: ReasoningEffortSchema.optional(),
+}).strict().refine((override) => override.model !== undefined || override.reasoningEffort !== undefined, {
+  message: "An agent override requires a model or reasoning effort.",
+});
 
 export type AgentLLMOverride = z.infer<typeof AgentLLMOverrideSchema>;
 

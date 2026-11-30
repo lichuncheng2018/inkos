@@ -1,4 +1,5 @@
 import type {ShortFictionMeasurements} from "../agents/short-fiction.js";
+import { chapterTitleGuidance } from "./chapter-title.js";
 
 export type ShortFictionLanguage = "zh" | "en";
 
@@ -52,9 +53,10 @@ export function buildShortFictionOutlineUserPrompt(input: ShortFictionOutlinePro
   ].join("\n");
 }
 export function buildShortFictionWriterSystemPrompt(language: ShortFictionLanguage = "zh"): string {
-  return language === "en"
+  const task = language === "en"
     ? "Write exactly the requested chapter batch using the activated short-writing Skill and the full plan. Submit complete chapters through the draft tool."
     : "按已激活的短篇写作 Skill 和完整方案写本批指定章节，通过初稿工具提交完整章节。";
+  return `${task}\n\n${chapterTitleGuidance(language)}`;
 }
 
 export function buildShortFictionWriterUserPrompt(input: ShortFictionDraftPromptInput, language: ShortFictionLanguage = "zh"): string {

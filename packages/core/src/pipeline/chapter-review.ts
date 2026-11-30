@@ -1,6 +1,6 @@
 import type { AuditResult } from "../agents/continuity.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
-import type { ContextPackage } from "../models/input-governance.js";
+import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import { countChapterLength } from "../utils/length-metrics.js";
 
@@ -27,6 +27,8 @@ export async function reviewChapterDraft(params: {
   readonly chapterNumber: number;
   readonly output: Pick<WriteChapterOutput, "content">;
   readonly controlInput: ChapterReviewControlInput;
+  readonly chapterMemo?: ChapterMemo;
+  readonly planOnly?: boolean;
   readonly lengthSpec: LengthSpec;
   readonly initialUsage: ChapterReviewUsage;
   readonly auditor: {
@@ -39,6 +41,8 @@ export async function reviewChapterDraft(params: {
         readonly language: "zh" | "en";
         readonly contextPackage: ContextPackage;
         readonly temperature?: number;
+        readonly chapterMemo?: ChapterMemo;
+        readonly planOnly?: boolean;
       },
     ) => Promise<AuditResult>;
   };
@@ -59,9 +63,12 @@ export async function reviewChapterDraft(params: {
         language: params.lengthSpec.countingMode === "en_words" ? "en" : "zh",
         contextPackage: params.controlInput.contextPackage,
         temperature: 0.3,
+        chapterMemo: params.chapterMemo,
+        planOnly: params.planOnly,
       },
     );
   } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
     const isEnglish = params.lengthSpec.countingMode === "en_words";
     modelReview = {
       unavailable: true,

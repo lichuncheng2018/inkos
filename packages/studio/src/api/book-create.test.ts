@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildStudioBookConfig, waitForStudioBookReady } from "./book-create";
 
 describe("buildStudioBookConfig", () => {
-  it("writes every studio-created book for 番茄小说", () => {
+  it("defaults studio-created books to 番茄小说", () => {
     const config = buildStudioBookConfig(
       {
         title: "测试书",
@@ -22,6 +22,14 @@ describe("buildStudioBookConfig", () => {
       chapterWordCount: 2500,
       targetChapters: 120,
     });
+  });
+
+  it("preserves an explicitly requested platform", () => {
+    const config = buildStudioBookConfig(
+      { title: "测试书", genre: "玄幻", platform: " 起点中文网 " },
+      "2026-03-30T00:00:00.000Z",
+    );
+    expect(config.platform).toBe("起点中文网");
   });
 
   it("derives the id from an English title", () => {

@@ -54,6 +54,7 @@ export abstract class BaseAgent {
     resultTool: WorkerResultTool<TParameters>,
     options?: {
       readonly temperature?: number; readonly maxTokens?: number; readonly professionalGuidance?: boolean;
+      readonly retryWithoutTemperature?: boolean;
       /** Skill sections to read when this call does another worker's job, e.g. the writer settling state. */
       readonly skillAudience?: string;
       readonly includeAuthorRequest?: boolean;
@@ -92,7 +93,11 @@ export abstract class BaseAgent {
     messages: ReadonlyArray<LLMMessage>,
     sources: ReadonlyMap<string, string>,
     tool: Pick<WorkerResultTool<typeof SourcedReviewIndexToolSchema>, "name" | "label" | "description" | "normalize">,
-    options: { temperature?: number; maxTokens: number; categoryRequired?: boolean; validateObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; professionalGuidance?: boolean; includeAuthorRequest?: boolean },
+    options: {
+      temperature?: number; retryWithoutTemperature?: boolean; maxTokens: number; categoryRequired?: boolean;
+      validateObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void;
+      professionalGuidance?: boolean; includeAuthorRequest?: boolean;
+    },
   ) {
     const { categoryRequired, validateObservations, professionalGuidance, includeAuthorRequest, ...generationOptions } = options;
     const resolve = (observations: Static<typeof SourcedReviewIndexToolSchema>["observations"]) => {

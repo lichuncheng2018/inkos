@@ -1,4 +1,6 @@
 import type { Api } from "@mariozechner/pi-ai";
+import type { ReasoningEffort } from "../models/project.js";
+import { isDeepSeekV4WireCompatId } from "./providers/lookup.js";
 
 export const LLM_API_FORMATS = ["chat", "responses", "anthropic"] as const;
 
@@ -18,6 +20,33 @@ export function impliedApiFormat(presetApi: string | undefined): LLMApiFormat {
   if (presetApi === "anthropic-messages") return "anthropic";
   if (presetApi === "openai-responses") return "responses";
   return "chat";
+}
+
+export function applyReasoningEffort(
+  payload: unknown,
+  format: LLMApiFormat,
+  model: string,
+  effort: ReasoningEffort | undefined,
+): unknown {
+  if (!effort || !payload || typeof payload !== "object") return payload;
+
+  const body = { ...(payload as Record<string, unknown>) };
+  if (isDeepSeekV4WireCompatId(model)) {
+    if (format === "responses") delete body.thinking;
+    else body.thinking = { type: "enabled" };
+  }
+  if (format !== "anthropic" && /(?:^|\/)(?:gpt-[56](?:[.:-]|$)|o[134](?:-|$))/i.test(model)) {
+    delete body.temperature;
+    if (format === "chat" && body.max_tokens !== undefined) {
+      body.max_completion_tokens ??= body.max_tokens;
+      delete body.max_tokens;
+    }
+  }
+  if (format === "chat") return { ...body, reasoning_effort: effort };
+
+  const key = format === "responses" ? "reasoning" : "output_config";
+  const settings = body[key];
+  return { ...body, [key]: { ...(settings && typeof settings === "object" ? settings : {}), effort } };
 }
 
 export function resolveTransportApi(

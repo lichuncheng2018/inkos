@@ -21,13 +21,14 @@ import {
   type OnStreamProgress,
 } from "../llm/provider.js";
 import { guardedPiNonStreaming, guardedPiStream } from "./pi-stream.js";
-import { toPiApi } from "../llm/api-format.js";
+import { applyReasoningEffort, toPiApi } from "../llm/api-format.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import {decodeStructuredFields} from './structured-arguments.js';
 import { preserveToolArgumentTypes, toolArgumentIssues } from "./tool-arguments.js";
 
 export interface WorkerAgentOptions {
   readonly temperature?: number;
+  readonly retryWithoutTemperature?: boolean;
   readonly maxTokens?: number;
   readonly webSearch?: boolean;
   readonly onStreamProgress?: OnStreamProgress;
@@ -387,12 +388,16 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
       const resultOptions = {
           ...streamOptions,
           ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+          retryWithoutTemperature: options.retryWithoutTemperature,
           ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
           signal: combineSignals(streamOptions?.signal, options.signal),
           // There is exactly one result tool, so required selects it without a
           // provider-specific named-function envelope.
           toolChoice: "required" as const,
-          onPayload: (payload: unknown) => payload && typeof payload === "object" ? { ...client.defaults.extra, ...payload } : payload,
+          onPayload: (payload: unknown) => {
+            const body = payload && typeof payload === "object" ? { ...client.defaults.extra, ...payload } : payload;
+            return applyReasoningEffort(body, client.apiFormat, model.id, client.reasoningEffort);
+          },
         };
       return client.stream === false
         ? guardedPiNonStreaming(streamModel, context, resultOptions, client.proxyUrl)

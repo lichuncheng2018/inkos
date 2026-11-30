@@ -3,6 +3,7 @@ import { impliedApiFormat } from "./api-format.js";
 import { getServiceApiKeySync } from "./secrets.js";
 import { resolveServicePreset } from "./service-presets.js";
 import type { AgentLLMOverride, LLMConfig } from "../models/project.js";
+import type { LLMClient } from "./provider.js";
 
 export interface CatalogServiceEntry {
   readonly service: string;
@@ -33,16 +34,22 @@ export function catalogServiceKey(entry: Pick<CatalogServiceEntry, "service" | "
 export function resolveAgentModelOverride(input: {
   readonly override: string | AgentLLMOverride;
   readonly llm?: LLMConfig;
+  readonly defaultModel?: string;
   readonly projectRoot: string;
   readonly getApiKey?: (serviceKey: string) => string | null;
 }): ResolvedAgentOverride {
   const { override, llm, projectRoot } = input;
-  const model = typeof override === "string" ? override : override.model;
-  if (!llm) {
+  const objectOverride = typeof override === "object" ? override : undefined;
+  const specifiedModel = typeof override === "string" ? override : override.model;
+  const model = specifiedModel ?? input.defaultModel ?? llm?.model;
+  if (!model) throw new Error("An agent override requires an active model.");
+  const inheritRoute = !specifiedModel && !objectOverride?.service && !objectOverride?.baseUrl
+    && !objectOverride?.apiFormat && !objectOverride?.provider && !objectOverride?.apiKeyEnv
+    && objectOverride?.stream === undefined;
+  if (!llm || inheritRoute) {
     return { model, reuseDefaultClient: true };
   }
 
-  const objectOverride = typeof override === "object" ? override : undefined;
   const entry = findCatalogEntry(llm, model, {
     service: objectOverride?.service,
     baseUrl: objectOverride?.baseUrl,
@@ -50,15 +57,16 @@ export function resolveAgentModelOverride(input: {
   const serviceKey = objectOverride?.service
     ?? (entry ? catalogServiceKey(entry) : llm.service);
   const usesDefaultService = !objectOverride?.service || serviceKey === llm.service;
+  const preset = resolveServicePreset(baseServiceId(serviceKey));
   const apiFormat = objectOverride?.apiFormat
     ?? entry?.apiFormat
-    ?? impliedApiFormat(resolveServicePreset(baseServiceId(serviceKey))?.api)
+    ?? impliedApiFormat(preset?.api)
     ?? llm.apiFormat
     ?? "chat";
   const stream = objectOverride?.stream ?? entry?.stream ?? llm.stream ?? true;
   const baseUrl = objectOverride?.baseUrl
     || entry?.baseUrl
-    || resolveServicePreset(baseServiceId(serviceKey))?.baseUrl
+    || preset?.baseUrl
     || (usesDefaultService ? llm.baseUrl : undefined);
   if (!baseUrl) throw new Error(`No endpoint is configured for model service "${serviceKey}".`);
 
@@ -100,6 +108,14 @@ export function resolveAgentModelOverride(input: {
     clientConfig,
     cacheKey: [provider, serviceKey, baseUrl, apiKeySource, `stream:${stream}`, `format:${apiFormat}`, model].join("|"),
   };
+}
+
+export function withAgentReasoningEffort(
+  client: LLMClient,
+  override: string | AgentLLMOverride,
+): LLMClient {
+  const effort = typeof override === "object" ? override.reasoningEffort : undefined;
+  return effort ? { ...client, reasoningEffort: effort } : client;
 }
 
 function findCatalogEntry(

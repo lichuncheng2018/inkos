@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { Type, type Static } from "@mariozechner/pi-ai";
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import type { PipelineRunner } from "../../pipeline/runner.js";
+import type { ChapterProductionProgress } from "../../pipeline/chapter-production-progress.js";
 import type { ActionPayload } from "../../interaction/action-envelope.js";
 import { DEFAULT_REVISE_MODE, type ReviseMode } from "../../agents/reviser.js";
 import type { ActivatedSkillGuidance } from "../../agent/skill-tool.js";
@@ -36,6 +37,7 @@ const BookCreateParams = Type.Object({
   title: Type.Optional(Type.String()),
   bookId: Type.Optional(Type.String()),
   genre: Type.String({ minLength: 1, description: "The book's genre in the author's own words: a few words taken from the request or the brief, such as 玄幻修仙, 都市重生 or mystery. It selects the genre-specific writing guidance, and it is not read out of an uploaded brief, so state it here even when the brief names it." }),
+  platform: Type.Optional(Type.String({ minLength: 1, description: "Target publishing platform. Defaults to 番茄小说 when omitted." })),
   language: Type.Optional(Type.Union([Type.Literal("zh"), Type.Literal("en")])),
   targetChapters: Type.Optional(Type.Integer({ minimum: 1 })),
   chapterWordCount: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -163,7 +165,7 @@ export function createBookFoundationTool(
     name: "create_book",
     label: "Create long-form Work",
     description: options.activeWork
-      ? "Initialize the current long-form Work's native book configuration and foundation. Preserve its Work ID; provide genre, targetChapters and chapterWordCount from the user's request or brief. Every book is written for 番茄小说, so no platform is asked for. An uploaded brief reaches the foundation as prose, so these fields are not read out of it. An initialized book cannot be overwritten."
+      ? "Initialize the current long-form Work's native book configuration and foundation. Preserve its Work ID; provide genre, targetChapters, chapterWordCount, and any specified platform from the user's request or brief. The platform defaults to 番茄小说. An uploaded brief reaches the foundation as prose, so these fields are not read out of it. An initialized book cannot be overwritten."
       : "Create one long-form Work foundation from the confirmed instruction.",
     parameters: BookCreateParams,
     async execute(_toolCallId, params: Static<typeof BookCreateParams>, signal, onUpdate) {
@@ -193,7 +195,7 @@ export function createBookFoundationTool(
           id,
           title,
           genre,
-          platform: BOOK_PLATFORM,
+          platform: payload?.platform?.trim() || params.platform?.trim() || existing?.platform || BOOK_PLATFORM,
           language,
           status: "outlining",
           targetChapters: payload?.targetChapters ?? params.targetChapters ?? existing?.targetChapters ?? 200,
@@ -263,12 +265,30 @@ export function createWriteChaptersTool(
         const bookId = resolveBookId("write_chapters", params.bookId, activeBookId);
         const count = params.chapterCount ?? 1;
         const skills = activatedSkills(options, "writer");
+        const instruction = params.instruction.trim();
+        const continueCommand = /^(?:写下一章|write (?:the )?next(?: chapter)?)[。.!！]?$/iu.test(instruction);
+        let chapterProduction: ChapterProductionProgress = {
+          startChapterNumber: params.startChapterNumber, requestedCount: count, completedCount: 0, chapters: [],
+        };
+        const report = (message: string) => onUpdate?.(textResult(message, { chapterProduction }));
+        report("");
         const results = await runPipeline(pipeline, signal, options, () => pipeline.writeChapters(bookId, count, {
           startChapterNumber: params.startChapterNumber,
           wordCount: params.chapterWordCount,
-          externalContext: params.instruction,
+          externalContext: continueCommand ? undefined : instruction || undefined,
+          onStage(chapterNumber, stage, status) {
+            const last = chapterProduction.chapters.at(-1);
+            const existing = last?.chapterNumber === chapterNumber ? last : undefined;
+            const chapter = { chapterNumber, stages: { ...existing?.stages, [stage]: status } };
+            chapterProduction = {
+              ...chapterProduction,
+              chapters: [...(existing ? chapterProduction.chapters.slice(0, -1) : chapterProduction.chapters), chapter],
+            };
+            report("");
+          },
           onChapterComplete(result, completed, total) {
-            progress(onUpdate, `Completed chapter ${result.chapterNumber} (${completed}/${total}).`);
+            chapterProduction = { ...chapterProduction, completedCount: completed };
+            report(`Completed chapter ${result.chapterNumber} (${completed}/${total}).`);
           },
         }));
         const first = results[0];
@@ -285,6 +305,7 @@ export function createWriteChaptersTool(
           startChapterNumber: params.startChapterNumber,
           endChapterNumber: params.startChapterNumber + count - 1,
           completedCount: results.length,
+          chapterProduction,
           ...(delivery?{delivery}:{}),
           observations,
           skillIds: skills.map((skill) => skill.skill.id),

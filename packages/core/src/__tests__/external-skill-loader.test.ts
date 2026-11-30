@@ -29,12 +29,12 @@ const BUILTIN_SKILL_IDS = [
   "inkos-short-writing",
   "inkos-spinoff-writing",
   "inkos-story-cover",
-  "inkos-story-deslop",
   "inkos-story-import",
   "inkos-story-review",
   "inkos-storyboard",
   "inkos-translation",
   "inkos-ziling-style",
+  "novel-live-writing",
 ] as const;
 
 describe("external skill loader", () => {

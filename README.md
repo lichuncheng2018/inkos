@@ -364,7 +364,7 @@ Play 维护一个可持续推进的世界状态：角色、地点、物品、证
 
 连续性审查会从角色记忆、物资连续性、伏笔回收、大纲偏离、叙事节奏和情感弧线等维度记录具体 observation。内置 AI 痕迹检测会标出高频词、句式单调和过度总结等可修订位置。observation 是可追溯的创作反馈，不会把章节改写成“通过/失败”状态；用户或 Agent 可据此显式发起修订。
 
-去 AI 味由可替换的 `inkos-story-deslop` Skill 提供语义方法；需要时显式调用 `revise --mode anti-detect`，不会由隐藏词表自动改稿。
+长篇写章审稿后使用 `novel-live-writing` Skill 去 AI 味。也可以用 `revise --mode anti-detect` 手动修订已有章节。两种入口都按书规和修订范围调整表达。
 
 ### 文风仿写
 

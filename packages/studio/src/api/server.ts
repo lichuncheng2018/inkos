@@ -108,6 +108,7 @@ import {
   createImitationBookTool,
   createBookFoundationTool,
   createWriteChaptersTool,
+  chapterProductionFromDetails,
   resolveWriteNextToolParameters,
   createFoundationRevisionTool,
   createReviewChapterTool,
@@ -165,6 +166,7 @@ import {
   type ActionResult,
   type ConfirmedCapabilityBinding,
   BOOK_PLATFORM,
+  PlatformSchema,
 } from "@actalk/inkos-core";
 import { isConfirmedProductionAction } from "../shared/confirmed-production.js";
 import { summarizeToolResult } from "../shared/tool-result.js";
@@ -1127,6 +1129,15 @@ function toolResultText(result: unknown, lang: StudioLanguage = "zh"): string {
   return text || pick(lang, "已完成。", "Done.");
 }
 
+function publishChapterProduction(sessionId: string, exec: CollectedToolExec, partialResult: unknown): boolean {
+  if (capabilityActionId(exec.tool) !== "write_chapters") return false;
+  const chapterProduction = chapterProductionFromDetails((partialResult as { details?: unknown } | undefined)?.details);
+  if (!chapterProduction) return false;
+  exec.details = { chapterProduction };
+  broadcast("tool:progress", { sessionId, id: exec.id, details: exec.details });
+  return true;
+}
+
 async function executeConfirmedProductionAction(args: {
   readonly pipeline: PipelineRunner;
   readonly root: string;
@@ -1531,7 +1542,9 @@ async function executeConfirmedProductionAction(args: {
       conversationId: args.sessionId,
       signal: args.signal,
       onUpdate: (partialResult) => {
-        const progress = toolResultText(partialResult, lang);
+        const progress = publishChapterProduction(args.streamSessionId, exec, partialResult)
+          ? (partialResult as { content?: { text?: string }[] }).content?.[0]?.text
+          : toolResultText(partialResult, lang);
         if (progress) exec.logs = [...(exec.logs ?? []), progress].slice(-80);
         void args.onTaskChange(exec).catch(() => undefined);
       },
@@ -1574,6 +1587,7 @@ async function executeConfirmedProductionAction(args: {
       id,
       tool: toolName,
       result,
+      details: exec.details,
       isError: true,
     });
     throw new ConfirmedActionExecutionError(message, exec, error);
@@ -2931,14 +2945,17 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const body = await c.req.json<{
       title: string;
       genre: string;
+      platform?: string;
       language?: string;
       chapterWordCount?: number;
       targetChapters?: number;
       blurb?: string;
     }>();
 
+    const platform = PlatformSchema.safeParse(body.platform === undefined ? BOOK_PLATFORM : body.platform);
+    if (!platform.success) return c.json({ error: "Platform must be a non-empty string" }, 400);
     const now = new Date().toISOString();
-    const bookConfig = buildStudioBookConfig(body, now);
+    const bookConfig = buildStudioBookConfig({ ...body, platform: platform.data }, now);
     const bookId = bookConfig.id;
     const bookDir = state.bookDir(bookId);
 
@@ -2960,6 +2977,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const actionPayload: ActionPayload = {
       createBook: {
         title: body.title,
+        platform: bookConfig.platform,
         ...(body.genre ? { genre: body.genre } : {}),
         ...(body.language === "en" || body.language === "zh" ? { language: body.language } : {}),
         ...(body.chapterWordCount ? { chapterWordCount: body.chapterWordCount } : {}),
@@ -2979,6 +2997,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       parameters: {
         instruction: body.blurb?.trim() || `Create ${body.title}`,
         title: body.title,
+        platform: bookConfig.platform,
         ...(body.genre ? { genre: body.genre } : {}),
         ...(body.language === "en" || body.language === "zh" ? { language: body.language } : {}),
         ...(body.targetChapters ? { targetChapters: body.targetChapters } : {}),
@@ -3457,7 +3476,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     void resolveWriteNextToolParameters({
       projectRoot: root,
       bookId: id,
-      instruction: "Write the next chapter for the active Work.",
+      instruction: "",
       chapterCount: 1,
       ...(body.wordCount ? { chapterWordCount: body.wordCount } : {}),
     }).then((parameters) => executeExplicitCapabilityTool({
@@ -5255,6 +5274,10 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
                   ...(sourceRequestId ? { sourceRequestId } : {}),
                 });
               }
+              if (event.type === "tool_execution_update") {
+                const toolExec = continuedToolExecs.find((candidate) => candidate.id === event.toolCallId);
+                if (toolExec) publishChapterProduction(streamSessionId, toolExec, event.partialResult);
+              }
               if (event.type === "tool_execution_end") {
                 const toolExec = continuedToolExecs.find((candidate) => candidate.id === event.toolCallId);
                 if (toolExec) {
@@ -5262,7 +5285,9 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
                   toolExec.completedAt = Date.now();
                   if (event.isError) toolExec.error = extractToolError(event.result);
                   else toolExec.result = summarizeToolResult(event.result);
-                  toolExec.details = (event.result as { details?: unknown } | undefined)?.details;
+                  if (!event.isError || !chapterProductionFromDetails(toolExec.details)) {
+                    toolExec.details = (event.result as { details?: unknown } | undefined)?.details;
+                  }
                   exec.logs = [...(exec.logs ?? []), `${toolExec.label}: ${toolExec.status}`].slice(-80);
                   void persistConfirmedTask(bookSession.sessionId, confirmedIntent, exec, sourceRequestId).catch(() => undefined);
                 }
@@ -5436,6 +5461,10 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
                 stages: [],
               });
             }
+            if (event.type === "tool_execution_update") {
+              const exec = collectedToolExecs.find((candidate) => candidate.id === event.toolCallId);
+              if (exec) publishChapterProduction(streamSessionId, exec, event.partialResult);
+            }
             if (event.type === "tool_execution_end") {
               const exec = collectedToolExecs.find(t => t.id === event.toolCallId);
               if (exec) {
@@ -5444,7 +5473,9 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
                 exec.stages = exec.stages?.map(s => ({ ...s, status: "completed" as const }));
                 if (event.isError) exec.error = extractToolError(event.result);
                 else exec.result = summarizeToolResult(event.result);
-                exec.details = (event.result as { details?: unknown } | undefined)?.details;
+                if (!event.isError || !chapterProductionFromDetails(exec.details)) {
+                  exec.details = (event.result as { details?: unknown } | undefined)?.details;
+                }
                 if (
                   event.isError &&
                   !agentBookId &&
@@ -5828,6 +5859,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     raw.llm = raw.llm && typeof raw.llm === "object" && !Array.isArray(raw.llm) ? raw.llm : {};
     const llm = raw.llm as Record<string, unknown>;
     llm.defaultModel = defaultModel;
+    delete llm.reasoningEffort;
     if (typeof body.service === "string" && body.service.trim()) {
       llm.service = body.service.trim();
     }
@@ -5935,10 +5967,15 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       status?: string;
       language?: string;
       genre?: string;
+      platform?: string;
     }>();
     const genre = updates.genre?.trim();
     if (updates.genre !== undefined && !genre) {
       return c.json({ error: "Genre cannot be empty" }, 400);
+    }
+    const platform = updates.platform === undefined ? undefined : PlatformSchema.safeParse(updates.platform);
+    if (platform && !platform.success) {
+      return c.json({ error: "Platform must be a non-empty string" }, 400);
     }
     try {
       const book = await state.loadBookConfig(id);
@@ -5977,6 +6014,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
         ...(updates.status !== undefined ? { status: updates.status as typeof book.status } : {}),
         ...(updates.language !== undefined ? { language: updates.language as "zh" | "en" } : {}),
         ...(genre ? { genre } : {}),
+        ...(platform?.success ? { platform: platform.data } : {}),
         updatedAt: new Date().toISOString(),
       };
       await state.saveBookConfig(id, updated);
@@ -6233,7 +6271,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   app.post("/api/v1/fanfic/init", async (c) => {
     const body = await c.req.json<{
       title: string; sourceText: string; sourceName?: string;
-      mode?: string; genre?: string;
+      mode?: string; genre?: string; platform?: string;
       targetChapters?: number; chapterWordCount?: number; language?: string;
     }>();
     if (!body.title || !body.sourceText) {
@@ -6246,7 +6284,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const bookConfig = {
       id: bookId,
       title: body.title,
-      platform: BOOK_PLATFORM,
+      platform: body.platform?.trim() || BOOK_PLATFORM,
       genre: (body.genre ?? "other") as "xuanhuan",
       status: "outlining" as const,
       targetChapters: body.targetChapters ?? 100,
@@ -6273,6 +6311,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
           sourceName: body.sourceName ?? "source",
           mode: body.mode ?? "canon",
           genre: bookConfig.genre,
+          platform: bookConfig.platform,
           language: bookConfig.language,
           targetChapters: bookConfig.targetChapters,
           chapterWordCount: bookConfig.chapterWordCount,
@@ -6305,7 +6344,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   app.post("/api/v1/spinoff/init", async (c) => {
     const body = await c.req.json<{
       title: string; parentBookId: string; direction?: string;
-      genre?: string;
+      genre?: string; platform?: string;
       targetChapters?: number; chapterWordCount?: number; language?: string;
     }>();
     if (!body.title?.trim() || !body.parentBookId?.trim()) {
@@ -6322,6 +6361,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const bookConfig = buildStudioBookConfig({
       title: body.title,
       genre: body.genre ?? parent.genre ?? "other",
+      platform: body.platform,
       targetChapters: body.targetChapters ?? parent.targetChapters,
       chapterWordCount: body.chapterWordCount ?? parent.chapterWordCount,
       ...(language ? { language } : {}),
@@ -6350,6 +6390,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
             parentBookId: body.parentBookId,
             direction: body.direction,
             genre: bookConfig.genre,
+            platform: bookConfig.platform,
             language: bookConfig.language,
             targetChapters: bookConfig.targetChapters,
             chapterWordCount: bookConfig.chapterWordCount,
@@ -6374,7 +6415,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   app.post("/api/v1/imitation/init", async (c) => {
     const body = await c.req.json<{
       title: string; referenceText: string; storyIdea: string; sourceName?: string;
-      genre?: string;
+      genre?: string; platform?: string;
       targetChapters?: number; chapterWordCount?: number; language?: string;
     }>();
     if (!body.title?.trim() || !body.referenceText?.trim() || !body.storyIdea?.trim()) {
@@ -6384,6 +6425,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     const bookConfig = buildStudioBookConfig({
       title: body.title,
       genre: body.genre ?? "other",
+      platform: body.platform,
       targetChapters: body.targetChapters,
       chapterWordCount: body.chapterWordCount,
       ...(body.language ? { language: body.language as "zh" | "en" } : {}),
@@ -6413,6 +6455,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
             storyIdea: body.storyIdea,
             sourceName: body.sourceName,
             genre: bookConfig.genre,
+            platform: bookConfig.platform,
             language: bookConfig.language,
             targetChapters: bookConfig.targetChapters,
             chapterWordCount: bookConfig.chapterWordCount,

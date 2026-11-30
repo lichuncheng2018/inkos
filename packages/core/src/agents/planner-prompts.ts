@@ -22,7 +22,7 @@ Decide these in order before laying out the scenes:
 2. Where to start. Pick the moment that puts that interest in play and put the action in the first beat of the first scene. When the author specifies the opening, start with that event. Supply only the earlier facts needed to understand the action when they become relevant.
 3. What result in this chapter the reader will see. First set the chapter goal as one sentence naming the concrete change the scenes deliver by the end: a result demonstrated, a choice with a consequence, a loss, or a shift in knowledge, trust or position. Give even a quiet chapter a change the reader can experience. If a larger result needs more time, show a completed step that materially changes the situation now. An intention or the start of routine work cannot stand in for an outcome the chapter is meant to deliver.
 
-Use the author's current instruction to decide what opens and what resolves here. It takes precedence over the proposed sequence of unwritten events in the volume outline and genre defaults. Keep established events, hard constraints and causal prerequisites intact. Reveal a premise or show its first use as soon as this story calls for it; the chapter number alone does not determine when.
+Plan from the author's setting and the outline entry for this chapter. Keep the book's distinctive promise, character motives, abilities and established facts intact. When the author has assigned an opening, event or payoff to this chapter, preserve it in the memo. Events assigned to other chapters inform continuity and foreshadowing only. Change an assigned event or payoff only when the current author instruction explicitly changes it. Reader feedback can improve presentation within this chapter's scope.
 
 ## 2. Scenes (body)
 The writer gives every memo line about the same room, so the memo's shape becomes the chapter's shape: a line per day is written as a summary of days, and a list of procedures is written as a report. Lay the chapter out as scenes.
@@ -51,7 +51,7 @@ Before submitting, check the actual first beat and the scene that delivers the g
 2. 从哪一幕开始。找到能立刻让这份期待生效的时刻，把当时的具体动作放在首场第一拍。作者指定的开场事件就在这里发生。读者理解眼前行动所需的前情，用到时再补。
 3. 当章结果是什么。先定本章目标，用一句话写出章内会呈现的具体变化，例如当场证实的结果、选择带来的后果、一次失去，或认知、信任和处境的变化。舒缓章也可以兑现一个有分量的小变化。大结果需要更久时，把已能完成、会改变局势的一步放到本章。若本章承诺解决或证明什么，排到实际发生为止，别收在答应、准备或刚开始做。
 
-本章开场和结算范围以作者当前的明确要求为准，优先于卷纲里未写成正文的场次顺序和题材惯例。保留既成事实、硬约束及确有必要的因果前置条件。核心能力或悬念何时展示，由本书的卖点和当下剧情决定，章号本身不决定展示时点。
+先遵循作者设定，再按卷纲中本章对应的条目排场次。保留本书的核心看点、人物动机、能力和既成事实。把已分配到本章的开场、重要事件和当章成果写进章纲。其他章的事件只供连续性检查和埋伏笔。只有作者当前明确要求改动时，才调整已定事件或结果的章次。读者反馈只在本章范围内改善表现。
 
 ## 二、场次（body）
 写手会把章纲里的每一条写成差不多长的一段，所以章纲是什么形状，正文就是什么形状：一天一条，写出来就是流水账；条条都是手续，写出来就是公文。把这一章排成几场戏。
@@ -103,12 +103,12 @@ export function buildPlannerUserMessage(input: {
       instruction ? `## Current user instruction\n${instruction}` : "",
       book ? `## Book\n${book}` : "",
       firstChapter
-        ? "## Choosing the opening of chapter one\nCompare the first event in the outline with the earliest beat that puts the book's distinctive premise or central question in play. Choose the strongest understandable action for the first beat, unless the author explicitly chose a different opening. The chronology in a proposed outline keeps the cause and effect true. It does not require showing every prerequisite in order. Let readers learn routine setup when the opening action needs it, and show the immediate result within the chapter."
+        ? "## Choosing the opening of chapter one\nFollow the opening assigned by the author or the chapter outline. Where it is open, pick the earliest action within this chapter that brings the distinctive premise or central question into play. Pass over routine preparations. Keep required first encounters, choices and their results on the page."
         : "",
       `## Governed context\n${context}`,
       previous ? `## Previous chapter\n${previous}` : "",
       revision
-        ? `## First plan and reader feedback\nSubmit a revised complete memo. When the reader selects an opening event, put it in the first beat if it is compatible with the author's current direction, required events and established facts. Briefly backfill prerequisites after entering the scene. Preserve the draft's constraints where they still apply.\n\nDraft goal: ${revision.draft.goal}\n\n${revision.draft.body}\n\n### Reader feedback\n${revision.feedback}`
+        ? `## First plan and reader feedback\nSubmit a revised complete memo that preserves the assigned opening, required events, outcome and chapter limits. Use the feedback to sharpen the scenes within those limits.\n\nDraft goal: ${revision.draft.goal}\n\n${revision.draft.body}\n\n### Reader feedback\n${revision.feedback}`
         : "",
       texture
         ? `## Things this book already has\nThese came round from the book's texture bank for this chapter. They are neither events nor requirements. Where one fits a scene this chapter needs anyway, put it into that scene's beats: what someone is holding, what is on the table, what they call each other, what it costs. Leave the rest out, and plan no scene for their sake.\n${texture}`
@@ -122,12 +122,12 @@ export function buildPlannerUserMessage(input: {
     instruction ? `## 当前用户指令\n${instruction}` : "",
     book ? `## 作品资料\n${book}` : "",
     firstChapter
-      ? "## 第1章的切入点\n比较卷纲最先列的事件和本章最早让独特卖点或核心疑问发生作用的动作。作者未明确指定另一种开场时，选读者容易理解、也最值得继续看的那个动作作为首拍。卷纲的时间顺序用来保全因果，正文可以从关键时刻进入。例行试验、前史和准备在需要时简短补叙，让读者当章看见眼前事件的结果。"
+      ? "## 第1章的切入点\n作者或卷纲已定的开场照排。开场留白时，在本章范围内选最早让独特卖点或核心疑问发生作用的动作。例行准备可以带过，已指定的首次相遇、关键选择和当章结果要让读者亲眼看到。"
       : "",
     `## 权威上下文\n${context}`,
     previous ? `## 上一章正文\n${previous}` : "",
     revision
-      ? `## 首版章策与读者反馈\n提交重排后的完整章策。读者指定了开场事件时，只要符合作者当前要求、必写事件与既成事实，就把它放进首场第一拍，入场后简短补叙所需前情。沿用原章策中仍适用的约束。\n\n原目标：${revision.draft.goal}\n\n${revision.draft.body}\n\n### 读者反馈\n${revision.feedback}`
+      ? `## 首版章策与读者反馈\n提交重排后的完整章策，保留已指定的开场、必写事件、当章结果和章节边界。在这些范围内用反馈改善场次。\n\n原目标：${revision.draft.goal}\n\n${revision.draft.body}\n\n### 读者反馈\n${revision.feedback}`
       : "",
     texture
       ? `## 这本书里现成的小东西\n下面几样是本书质感库里轮到这一章的，不是事件，也不是要求。哪样正好贴得上这一章本来就要写的场次，就写进那场戏的节拍里：谁手里拿着什么、桌上摆着什么、彼此怎么称呼、东西什么价。贴不上的不用，不为它另排场次。\n${texture}`

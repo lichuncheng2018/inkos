@@ -132,6 +132,20 @@ describe("built-in long-form skills by audience", () => {
     const reviewerVoice = skillBodyForAudience(voice.body, "reviewer");
     expect(reviewerVoice).toContain("## 审稿与修订");
     expect(reviewerVoice).toContain("修仙质感");
+    expect(reviewerVoice).toContain("把有效铺垫、斗法过程、收获的喜悦与关系余波留足");
+    for (const audience of ["writer", "reviser", "reviewer"]) {
+      const body = skillBodyForAudience(voice.body, audience);
+      expect(body).toContain("普通正文每段最多80字");
+      expect(body).toContain("一段陈述正文只在段末放一个句号");
+      expect(body).toContain("普通交代直接转述");
+      expect(body).toContain("半角直双引号");
+    }
+    const plannerVoice = skillBodyForAudience(voice.body, "planner");
+    expect(plannerVoice).toContain("先排读者最等着看的关键一幕");
+    expect(plannerVoice).not.toContain("普通正文每段最多80字");
+    expect(plannerVoice).not.toContain("半角直双引号");
+    expect(writerVoice).toContain("章纲不是按顺序念的清单");
+    expect(writerVoice).toContain("念头从刚发生的事里来");
   });
 
   it("leaves the check for a chapter told at one even temperature to the reviewer", async () => {

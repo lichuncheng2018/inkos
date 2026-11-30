@@ -16,6 +16,8 @@ import {
   createRequestDeadline,
   estimatePiContextTokens,
   guardAssistantMessageStream,
+  isUnsupportedTemperatureError,
+  MODEL_TEMPERATURE_UNSUPPORTED,
   withTransientLLMRetry,
   type StreamDeadlineOptions,
 } from "../llm/provider.js";
@@ -26,6 +28,8 @@ import {
 import { isDeepSeekV4WireCompatId } from "../llm/providers/lookup.js";
 import { fetchWithProxy } from "../utils/proxy-fetch.js";
 
+type PiRequestOptions = SimpleStreamOptions & { retryWithoutTemperature?: boolean };
+
 /**
  * The single Pi transport boundary used by both conversational and worker
  * agents. Pi keeps native tool calls; InkOS adds context guards, trajectory
@@ -34,7 +38,7 @@ import { fetchWithProxy } from "../utils/proxy-fetch.js";
 export function guardedPiStream<TApi extends Api>(
   model: Model<TApi>,
   context: Context,
-  options?: SimpleStreamOptions,
+  options?: PiRequestOptions,
   emptyRetries = 1,
   deadlineOptions?: StreamDeadlineOptions,
 ): AssistantMessageEventStream {
@@ -54,6 +58,8 @@ export function guardedPiStream<TApi extends Api>(
   const traceHeaders = agentTrajectoryHeaders(model.baseUrl, modelCall, 1, {
     effort: String(options?.reasoning ?? (model.reasoning ? "enabled" : "disabled")),
   });
+  const temperatureFallback = createTemperatureFallback(options, retryOptions =>
+    guardedPiStream(model, context, retryOptions, emptyRetries, deadlineOptions));
   return observeModelStream(model, modelCall?.modelCallId, guardAssistantMessageStream(
     model,
     (signal) => streamSimple(model, context, {
@@ -79,6 +85,7 @@ export function guardedPiStream<TApi extends Api>(
           }
         }
         const prepared = await options?.onPayload?.(configured, activeModel) ?? configured;
+        temperatureFallback?.track(prepared);
         recordExecutionEvidence("model-request-prepared", { modelCallId: modelCall?.modelCallId, model: activeModel.id,
           api: activeModel.api,
           parameters: prepared && typeof prepared === "object" ? Object.fromEntries(Object.entries(prepared).filter(([key]) => ["stream", "thinking", "max_tokens", "max_completion_tokens", "max_output_tokens", "tool_choice"].includes(key))) : {} });
@@ -89,7 +96,7 @@ export function guardedPiStream<TApi extends Api>(
     options?.signal,
     deadlineOptions,
   ), emptyRetries > 0 && !options?.signal?.aborted ? () => guardedPiStream(model, context, options, emptyRetries - 1, deadlineOptions) : undefined,
-  (options as SimpleStreamOptions & { toolChoice?: unknown } | undefined)?.toolChoice);
+  (options as SimpleStreamOptions & { toolChoice?: unknown } | undefined)?.toolChoice, temperatureFallback);
 }
 
 /**
@@ -100,7 +107,7 @@ export function guardedPiStream<TApi extends Api>(
 export function guardedPiNonStreaming<TApi extends Api>(
   model: Model<TApi>,
   context: Context,
-  options?: SimpleStreamOptions,
+  options?: PiRequestOptions,
   proxyUrl?: string,
   emptyRetries = 1,
 ): AssistantMessageEventStream {
@@ -119,6 +126,8 @@ export function guardedPiNonStreaming<TApi extends Api>(
   const eventStream = createAssistantMessageEventStream();
   const output = emptyAssistantMessage(model);
   const modelCall = beginAgentModelCall();
+  const temperatureFallback = createTemperatureFallback(options, retryOptions =>
+    guardedPiNonStreaming(model, context, retryOptions, proxyUrl, emptyRetries));
   void (async () => {
     try {
       recordExecutionEvidence("model-call-started", { trace: modelCall, model: model.id, context, maxTokens: reservedOutputTokens });
@@ -142,7 +151,8 @@ export function guardedPiNonStreaming<TApi extends Api>(
       const toolChoice = (options as SimpleStreamOptions & { toolChoice?: unknown } | undefined)?.toolChoice;
       if (toolChoice !== undefined) payload.tool_choice = toolChoice;
       const configured = explicitDeepSeekThinkingMode(payload, model);
-      const transformed = await options?.onPayload?.(configured, model);
+      const prepared = await options?.onPayload?.(configured, model) ?? configured;
+      temperatureFallback?.track(prepared);
       const json = await withTransientLLMRetry(async (attempt) => {
         const deadline = createRequestDeadline(options?.signal);
         const traceHeaders = agentTrajectoryHeaders(model.baseUrl, modelCall, attempt, {
@@ -158,7 +168,7 @@ export function guardedPiNonStreaming<TApi extends Api>(
               ...(options?.headers ?? {}),
               ...traceHeaders,
             },
-            body: JSON.stringify(transformed ?? configured),
+            body: JSON.stringify(prepared),
             signal: deadline.signal,
           }, proxyUrl);
           const raw = await response.text();
@@ -180,7 +190,33 @@ export function guardedPiNonStreaming<TApi extends Api>(
     }
   })();
   return observeModelStream(model, modelCall?.modelCallId, eventStream, emptyRetries > 0 && !options?.signal?.aborted ? () => guardedPiNonStreaming(model, context, options, proxyUrl, emptyRetries - 1) : undefined,
-    (options as SimpleStreamOptions & { toolChoice?: unknown } | undefined)?.toolChoice);
+    (options as SimpleStreamOptions & { toolChoice?: unknown } | undefined)?.toolChoice, temperatureFallback);
+}
+
+function createTemperatureFallback(
+  options: PiRequestOptions | undefined,
+  request: (options: PiRequestOptions) => AssistantMessageEventStream,
+) {
+  if (!options?.retryWithoutTemperature) return undefined;
+  let sentTemperature = false;
+  return {
+    track(payload: unknown) {
+      sentTemperature = !!payload && typeof payload === "object"
+        && (payload as { temperature?: unknown }).temperature !== undefined;
+    },
+    canRetry: () => sentTemperature && !options.signal?.aborted,
+    retry: () => request({
+      ...options,
+      temperature: undefined,
+      retryWithoutTemperature: false,
+      onPayload: async (payload, model) => {
+        const prepared = await options.onPayload?.(payload, model) ?? payload;
+        if (!prepared || typeof prepared !== "object") return prepared;
+        const { temperature, ...rest } = prepared as Record<string, unknown>;
+        return rest;
+      },
+    }),
+  };
 }
 
 const discardedToolOutputs = new WeakSet<AssistantMessage>();
@@ -200,7 +236,11 @@ function completeProseAnswer(message: AssistantMessage, choice: unknown): boolea
   return message.content.some(part => part.type === "text" && part.text.trim().length > 0);
 }
 
-function observeModelStream(model: Model<Api>, modelCallId: string | undefined, source: AssistantMessageEventStream, retry?: () => AssistantMessageEventStream, toolChoice?: unknown): AssistantMessageEventStream {
+function observeModelStream(
+  model: Model<Api>, modelCallId: string | undefined, source: AssistantMessageEventStream,
+  retry?: () => AssistantMessageEventStream, toolChoice?: unknown,
+  temperatureFallback?: ReturnType<typeof createTemperatureFallback>,
+): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let started = false;
   const forward = (event: Parameters<typeof output.push>[0]) => {
@@ -216,6 +256,14 @@ function observeModelStream(model: Model<Api>, modelCallId: string | undefined, 
       for await (const event of source) {
         if ("partial" in event) lastPartial = event.partial;
         if (event.type === "start") { pendingStart = event; continue; }
+        if (event.type === "error" && event.error.stopReason !== "aborted" && !started && temperatureFallback?.canRetry()
+          && ((event.error as AssistantMessage & { errorCode?: string }).errorCode === MODEL_TEMPERATURE_UNSUPPORTED
+            || isUnsupportedTemperatureError(event.error.errorMessage ?? ""))) {
+          recordExecutionEvidence("model-call-completed", { modelCallId, status: "error", response: event.error });
+          recordExecutionEvidence("model-call-retry", { modelCallId, reason: MODEL_TEMPERATURE_UNSUPPORTED });
+          for await (const retried of temperatureFallback.retry()) forward(retried);
+          return;
+        }
         if (event.type === "error" && retry && event.error.stopReason !== "aborted"
           && (event.error as AssistantMessage & {errorCode?: string}).errorCode === "MODEL_STREAM_INACTIVITY") {
           recordExecutionEvidence("model-call-completed", {modelCallId,status:"error",response:event.error,

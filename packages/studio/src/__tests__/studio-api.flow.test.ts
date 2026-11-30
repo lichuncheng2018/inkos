@@ -1,12 +1,15 @@
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createAndPersistBookSession,
   createInitialWorkManifestWrite,
   PlayStore,
   createPlayDB,
+  ArchitectAgent,
+  PipelineRunner,
+  saveSecrets,
 } from "@actalk/inkos-core";
 import { createStudioServer } from "../api/server.js";
 import { loadStudioTaskSnapshot, saveStudioTaskSnapshot } from "../api/task-store.js";
@@ -26,6 +29,7 @@ describe("Studio API mini-flows", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
   });
 
@@ -122,7 +126,7 @@ describe("Studio API mini-flows", () => {
     expect(withoutBounds.maxChapterLength).toBeUndefined();
   });
 
-  it("saves a genre from book settings into book.json and the Work manifest, on the 番茄小说 platform", async () => {
+  it("saves a genre without replacing the book's existing platform", async () => {
     const initial = createInitialWorkManifestWrite({
       workId: "genre-book", title: "Genre", profileId: "longform-novel", language: "zh", writes: [],
     });
@@ -142,12 +146,12 @@ describe("Studio API mini-flows", () => {
     expect((await put({ genre: " 玄幻/宗门 加点 " })).status).toBe(200);
 
     const saved = JSON.parse(await readFile(join(root, "works/genre-book/source/book.json"), "utf-8"));
-    expect(saved).toMatchObject({ genre: "玄幻/宗门 加点", platform: "番茄小说" });
+    expect(saved).toMatchObject({ genre: "玄幻/宗门 加点", platform: "other" });
     const manifest = JSON.parse(await readFile(join(root, "works/genre-book/work.json"), "utf-8"));
-    expect(manifest.metadata).toMatchObject({ genre: "玄幻/宗门 加点", platform: "番茄小说" });
+    expect(manifest.metadata).toMatchObject({ genre: "玄幻/宗门 加点", platform: "other" });
   });
 
-  it("saves a genre from book settings into book.json and the Work manifest, on the 番茄小说 platform", async () => {
+  it("saves a genre from book settings while retaining its platform in the Work manifest", async () => {
     const initial = createInitialWorkManifestWrite({
       workId: "genre-book", title: "Genre", profileId: "longform-novel", language: "zh", writes: [],
     });
@@ -167,9 +171,80 @@ describe("Studio API mini-flows", () => {
     expect((await put({ genre: " 玄幻/宗门 加点 " })).status).toBe(200);
 
     const saved = JSON.parse(await readFile(join(root, "works/genre-book/source/book.json"), "utf-8"));
-    expect(saved).toMatchObject({ genre: "玄幻/宗门 加点", platform: "番茄小说" });
+    expect(saved).toMatchObject({ genre: "玄幻/宗门 加点", platform: "other" });
     const manifest = JSON.parse(await readFile(join(root, "works/genre-book/work.json"), "utf-8"));
-    expect(manifest.metadata).toMatchObject({ genre: "玄幻/宗门 加点", platform: "番茄小说" });
+    expect(manifest.metadata).toMatchObject({ genre: "玄幻/宗门 加点", platform: "other" });
+  });
+
+  it.each([undefined, " 起点中文网 "].flatMap((platform) =>
+    ["/api/v1/books/create", "/api/v1/agent"].map((path) => ({ platform, path })),
+  ))("creates a book with platform $platform through $path", async ({ platform, path }) => {
+    await saveSecrets(root, { services: { openai: { apiKey: "fixture" } } });
+    await writeFile(join(root, "inkos.json"), JSON.stringify({
+      name: "platform-flow", version: "0.1.0", language: "zh",
+      llm: { service: "openai", defaultModel: "test-model", services: [{ service: "openai", models: ["test-model"] }] },
+    }));
+    const foundation = vi.spyOn(ArchitectAgent.prototype, "generateFoundation").mockResolvedValue({
+      storyFrame: "# 故事框架\n主角追查账本。", volumeMap: "# 第一卷\n查账。",
+      roles: [{ tier: "major", name: "主角", content: "想查明账目。" }],
+      bookRules: "# 本书规则\n遵循事实。",
+      bookRulesData: { version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] },
+      pendingHooks: "", initialHooks: [],
+    });
+    const app = createStudioServer({} as never, root);
+    const createBook = { title: "平台测试", genre: "都市悬疑", platform };
+    let body: unknown = { ...createBook, blurb: "主角追查账本。" };
+    if (path === "/api/v1/agent") {
+      const sessionResponse = await app.request("/api/v1/sessions", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionKind: "chat" }),
+      });
+      const { session } = await sessionResponse.json() as { session: { sessionId: string } };
+      body = {
+        sessionId: session.sessionId, sessionKind: "chat", instruction: "主角追查账本。",
+        requestedIntent: "create_book", actionSource: "button", actionPayload: { createBook },
+        model: "test-model", service: "openai",
+      };
+    }
+    const response = await app.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+    const bookId = "平台测试";
+    await vi.waitFor(async () => {
+      const status = await app.request(`/api/v1/books/${bookId}/create-status`);
+      expect(await status.json()).toMatchObject({ status: "ready" });
+    });
+    const expectedPlatform = platform?.trim() || "番茄小说";
+    expect(foundation.mock.calls[0]![0].platform).toBe(expectedPlatform);
+    const detail = await app.request(`/api/v1/books/${bookId}`);
+    expect(await detail.json()).toMatchObject({ book: { platform: expectedPlatform } });
+    const manifest = JSON.parse(await readFile(join(root, "works", bookId, "work.json"), "utf8"));
+    expect(manifest.metadata.platform).toBe(expectedPlatform);
+  });
+
+  it("updates the platform through book settings and preserves it on reread", async () => {
+    const source = join(root, "works/platform-book/source");
+    await mkdir(source, { recursive: true });
+    await writeFile(join(source, "book.json"), JSON.stringify({
+      id: "platform-book", title: "Platform", platform: "番茄小说", genre: "玄幻",
+      status: "active", targetChapters: 10, chapterWordCount: 3000, language: "zh",
+      createdAt: "2026-09-09T00:00:00.000Z", updatedAt: "2026-09-09T00:00:00.000Z",
+    }));
+    const app = createStudioServer({} as never, root);
+    const put = (platform: unknown) => app.request("/api/v1/books/platform-book", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform }),
+    });
+    for (const platform of [" ", null, 123]) expect((await put(platform)).status).toBe(400);
+    const response = await put(" 起点中文网 ");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ book: { platform: "起点中文网" } });
+    expect(JSON.parse(await readFile(join(source, "book.json"), "utf8")).platform).toBe("起点中文网");
+    const manifest = JSON.parse(await readFile(join(root, "works/platform-book/work.json"), "utf8"));
+    expect(manifest.metadata.platform).toBe("起点中文网");
+    const reread = await app.request("/api/v1/books/platform-book");
+    expect(reread.status).toBe(200);
+    expect(await reread.json()).toMatchObject({ book: { platform: "起点中文网" } });
   });
 
   it("lists initialized books while preserving an unfinished Work in the canonical library", async () => {
@@ -304,6 +379,63 @@ describe("Studio API mini-flows", () => {
     });
     await expect(access(exportBody.outputPath)).resolves.toBeUndefined();
     expect((await readFile(exportBody.outputPath)).byteLength).toBeGreaterThan(0);
+  });
+
+  it("streams chapter stages from the confirmed write action and restores them after an interruption", async () => {
+    const bookId = "progress-book";
+    await saveSecrets(root, { services: { openai: { apiKey: "fixture" } } });
+    await writeFile(join(root, "inkos.json"), JSON.stringify({
+      name: "chapter-progress-flow", version: "0.1.0", language: "zh",
+      llm: { service: "openai", defaultModel: "test-model", services: [{ service: "openai", models: ["test-model"] }] },
+    }));
+    const initial = createInitialWorkManifestWrite({
+      workId: bookId, title: "Progress", profileId: "longform-novel", language: "zh", writes: [],
+    });
+    await mkdir(join(root, "works", bookId, "source"), { recursive: true });
+    await writeFile(join(root, initial.write.relativePath), initial.write.content);
+    const { sessionId } = await createAndPersistBookSession(root, bookId, undefined, "book");
+    let interrupt!: () => void;
+    const waitForFailure = new Promise<void>((resolve) => { interrupt = resolve; });
+    vi.spyOn(PipelineRunner.prototype, "writeChapters").mockImplementation(async (_bookId, _count, options) => {
+      options?.onStage?.(1, "review", "completed");
+      options?.onStage?.(1, "cleanup", "running");
+      await waitForFailure;
+      throw new Error("Fixture interruption");
+    });
+    const app = createStudioServer({} as never, root);
+    const sse = await app.request(`/api/v1/events?sessionId=${sessionId}`);
+    const reader = sse.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const run = Promise.resolve(app.request("/api/v1/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, activeBookId: bookId, instruction: "写下一章", actionSource: "quick-action", requestedIntent: "write_next", model: "test-model", service: "openai" }),
+    }));
+    const chapterProduction = {
+      startChapterNumber: 1, requestedCount: 1, completedCount: 0,
+      chapters: [{ chapterNumber: 1, stages: { review: "completed", cleanup: "running" } }],
+    };
+    try {
+      await Promise.race([
+        vi.waitFor(async () => {
+          expect((await loadStudioTaskSnapshot(root, sessionId))?.execution.details).toEqual({ chapterProduction });
+        }),
+        run.then(async (response) => { throw new Error(`Write action ended before reporting progress: ${await response.text()}`); }),
+      ]);
+      let events = "";
+      while (!events.includes('"cleanup":"running"')) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("Chapter progress stream closed early");
+        events += value;
+      }
+      expect(events).toContain("event: tool:progress");
+    } finally {
+      interrupt();
+      await reader.cancel();
+      await run;
+    }
+    expect((await run).ok).toBe(false);
+    const restored = await app.request(`/api/v1/sessions/${sessionId}`);
+    expect(await restored.json()).toMatchObject({ task: { execution: { status: "error", details: { chapterProduction } } } });
   });
 
   it("turns a server-interrupted task snapshot into a terminal session result", async () => {
