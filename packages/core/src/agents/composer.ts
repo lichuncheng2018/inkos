@@ -31,7 +31,7 @@ import type {
   ReferenceSectionSelectionRequest,
 } from "../references/reference-context.js";
 import { Type } from "@sinclair/typebox";
-import { loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
+import { loadRuntimeStateSnapshot, loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 
 export interface ComposeChapterInput {
@@ -335,6 +335,7 @@ export class ComposerAgent extends BaseAgent {
     readonly bookDir: string;
     readonly chapterNumber: number;
     readonly goal: string;
+    readonly checkpointChapter?: number;
     readonly language: "zh" | "en";
     readonly contextBudget?: ContextBudget;
   }): Promise<ContextPackage> {
@@ -353,13 +354,14 @@ export class ComposerAgent extends BaseAgent {
       plannerInputs: [],
     };
     const budget = input.contextBudget ?? contextBudgetFromClient(this.ctx.client);
-    const complete = budget ? await this.completeContextWithinBudget(input.bookDir, plan, input.language, budget) : undefined;
+    const complete = budget ? await this.completeContextWithinBudget(input.bookDir, plan, input.language, budget, [], input.checkpointChapter) : undefined;
     const selected = complete ?? await collectSelectedContext(
       join(input.bookDir, "story"),
       plan,
       input.language,
       (request) => this.selectOutlineSections(request),
       (request) => this.selectMemoryCandidates(request),
+      input.checkpointChapter,
     );
     return ContextPackageSchema.parse({
       chapter: input.chapterNumber,
@@ -369,7 +371,7 @@ export class ComposerAgent extends BaseAgent {
 
   private async completeContextWithinBudget(
     bookDir: string, plan: PlanChapterOutput, language: "zh" | "en", budget: ContextBudget,
-    references: ContextPackage["selectedContext"] = [],
+    references: ContextPackage["selectedContext"] = [], checkpointChapter?: number,
   ): Promise<Awaited<ReturnType<typeof collectSelectedContext>> | undefined> {
     // Reserve the other half for the consumer's instructions, methods, current
     // manuscript and protocol. This is a context allocation, not a prose limit.
@@ -377,7 +379,7 @@ export class ComposerAgent extends BaseAgent {
     if (contextAllowance <= 0) return undefined;
     const complete = await collectSelectedContext(join(bookDir, "story"), plan, language,
       async request => request.candidates.map(candidate => candidate.source),
-      async request => request.candidates.map(candidate => candidate.id));
+      async request => request.candidates.map(candidate => candidate.id), checkpointChapter);
     const tokens = estimateSelectedContextTokens([...complete.entries, ...references]);
     if (tokens > contextAllowance) return undefined;
     recordExecutionEvidence("context-selection", {scope:"story_context",mode:"complete",estimatedTokens:tokens,budgetTokens:contextAllowance,
@@ -485,7 +487,7 @@ export class ComposerAgent extends BaseAgent {
         description: "Submit the numbers of the selected entries in candidateIndex.",
         parameters: selectedSourcesToolSchema,
       },
-      { temperature: 0.1, maxTokens },
+      {  maxTokens },
     );
     return result.selectedIndices.map(index=>allowedIds[index-1]!);
   }
@@ -596,6 +598,7 @@ async function collectSelectedContext(
   language: "zh" | "en",
   outlineSectionSelector?: OutlineSectionSelector,
   memorySemanticSelector?: MemorySemanticSelector,
+  checkpointChapter?: number,
 ): Promise<{
   readonly entries: ContextPackage["selectedContext"];
   readonly retrievalTrace: MemoryRetrievalTrace;
@@ -649,7 +652,7 @@ async function collectSelectedContext(
       storyDir,
       plan,
       language,
-      selector: outlineSectionSelector,
+      selector: outlineSectionSelector, checkpointChapter,
     });
     const outlineEntries = [
       ...await maybeOutlineSectionSources(
@@ -695,7 +698,7 @@ async function collectSelectedContext(
       bookDir: dirname(storyDir),
       chapterNumber: plan.intent.chapter,
       goal: retrievalHints.join("\n"),
-      semanticSelector: memorySemanticSelector,
+      semanticSelector: memorySemanticSelector, checkpointChapter,
     });
     const referencedHookEntries = await buildReferencedHookEntries(
       plan,
@@ -749,13 +752,15 @@ async function selectCurrentStateEntries(params: {
   readonly plan: PlanChapterOutput;
   readonly language: "zh" | "en";
   readonly selector?: OutlineSectionSelector;
+  readonly checkpointChapter?: number;
 }): Promise<ContextPackage["selectedContext"]> {
-  const snapshot = await loadRuntimeStateSnapshot(dirname(params.storyDir));
-  // Superseded facts stay in the store as history. Offered as current state they
-  // contradict their own replacements, so a fact is a candidate only if it was
-  // still in force when the target chapter began (a fact holds through its
-  // validUntilChapter). Source numbers keep the store's positions.
-  const lastChapterBefore = params.plan.intent.chapter - 1;
+  // Superseded facts stay in the store as history. Offer only facts in force at
+  // the chapter checkpoint, while preserving source positions from the snapshot.
+  const bookDir = dirname(params.storyDir);
+  const checkpointChapter = params.checkpointChapter ?? params.plan.intent.chapter - 1;
+  const snapshot = params.checkpointChapter === undefined ? await loadRuntimeStateSnapshot(bookDir) :
+    await loadRuntimeStateSnapshotAtChapter({bookDir, chapterNumber: params.checkpointChapter, language: params.language});
+  const lastChapterBefore = checkpointChapter;
   const candidates = snapshot.currentState.facts.map((fact, index) => ({
     active: fact.validUntilChapter === null || fact.validUntilChapter >= lastChapterBefore,
     source: `runtime/current_state#${index + 1}-${slugifyAnchor(`${fact.subject}-${fact.predicate}`)}`,

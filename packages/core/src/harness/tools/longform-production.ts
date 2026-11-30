@@ -300,12 +300,15 @@ export function createWriteChaptersTool(
         }:undefined;
         return textResult(`Completed ${results.length} chapter(s) for "${bookId}". First draft kept; revise only if the author asked.`, {
           kind: results.length === 1 ? "chapter_written" : "chapters_written",
+          workId: bookId,
           bookId,
           requestedCount: count,
           startChapterNumber: params.startChapterNumber,
           endChapterNumber: params.startChapterNumber + count - 1,
           completedCount: results.length,
           chapterProduction,
+          reviewedChapters: results.flatMap(result=>!result.review.unavailable&&result.review.reviewedContentHash
+            ?[{chapterNumber:result.chapterNumber,contentHash:result.review.reviewedContentHash}]:[]),
           ...(delivery?{delivery}:{}),
           observations,
           skillIds: skills.map((skill) => skill.skill.id),
@@ -322,6 +325,7 @@ export function createWriteChaptersTool(
             title: result.title,
             wordCount: result.wordCount,
             observations: result.review.observations,
+            ...(result.pendingStateProjection ? {pendingStateProjection:result.pendingStateProjection} : {}),
             ...(result.contextTrace ? { contextTrace: result.contextTrace } : {}),
           })),
         });
@@ -366,7 +370,7 @@ export function createReviseChapterTool(
   return {
     name: "revise_chapter",
     label: "Revise chapter",
-    description: "Revise one persisted chapter. Default mode is spot-fix. For AIGC/Zhuque yellow or suspected excerpts, set mode=spot-fix and bind targetText to each flagged source excerpt so surrounding prose stays unchanged; several spans may be separate calls. Use polish, rewrite, rework or anti-detect only when the user asked for that kind of change, never to clear a fresh chapter's review observations. Check the returned changedRegion before claiming the requested change is complete.",
+    description: "Revise one persisted chapter using source-bound edits by default. Default mode is spot-fix. For AIGC/Zhuque yellow or suspected excerpts, set mode=spot-fix and bind targetText to each flagged source excerpt so surrounding prose stays unchanged; several spans may be separate calls. Request rewrite mode only for an author-authorized whole-chapter rewrite. Check changedRegion for the actual edit and editPermission for the author's allowed original selections. A wider delegated instruction cannot change protected passages; do not keep retrying edits outside those selections. Use polish, rework or anti-detect only when the user asked for that kind of change, never to clear a fresh chapter's review observations.",
     parameters: ReviseChapterParams,
     async execute(_toolCallId, params: Static<typeof ReviseChapterParams>, signal) {
         const bookId = resolveBookId("revise_chapter", params.bookId, activeBookId);
@@ -389,7 +393,9 @@ export function createReviseChapterTool(
             wordCount: result.wordCount,
             changed: result.changed,
             changedRegion:result.changedRegion,
+            ...(result.editPermission ? {editPermission:result.editPermission} : {}),
             observations: result.observations,
+            reviewedChapters:result.reviewedContentHash?[{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}]:[],
             ...(result.delivery?{delivery:result.delivery}:{}),
             skillIds: skills.map((skill) => skill.skill.id),
           },

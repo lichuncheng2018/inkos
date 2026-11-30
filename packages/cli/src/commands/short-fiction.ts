@@ -1,8 +1,10 @@
 import { Command } from "commander";
+import { dramaWriteCommand } from "./short-drama.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   SHORT_FICTION_DEFAULT_CHAPTERS,
+  SHORT_FICTION_DEFAULT_COVER_SIZE,
   SHORT_FICTION_DEFAULT_CHARS_PER_CHAPTER,
   SHORT_FICTION_EN_DEFAULT_WORDS_PER_CHAPTER,
   activatedSkillIds,
@@ -21,7 +23,8 @@ import { buildPipelineConfig, findProjectRoot, loadConfig, log, logError, resolv
 export { extractResponsesImageBase64, resolveCoverApiKey } from "@actalk/inkos-core";
 
 export const shortCommand = new Command("short")
-  .description("Short fiction production workflow");
+  .description("Short fiction and episodic drama production")
+  .addCommand(dramaWriteCommand);
 
 shortCommand.command("revise")
   .description("Revise a complete short-fiction Work using its review and update its sales package")
@@ -65,7 +68,7 @@ shortCommand
   .option("--cover-base-url <url>", "Image API base URL; defaults to the project cover service")
   .option("--cover-endpoint <url>", "Exact image endpoint; overrides --cover-base-url")
   .option("--cover-model <model>", "Image model; defaults to the project cover model")
-  .option("--cover-size <size>", "Cover image size", "1024x1360")
+  .option("--cover-size <size>", "Cover image size", SHORT_FICTION_DEFAULT_COVER_SIZE)
   .option("--cover-api-key-env <name>", "Env var containing cover API key", "INKOS_COVER_API_KEY")
   .option("--no-cover", "Skip cover image generation")
   .option("--json", "Output JSON")

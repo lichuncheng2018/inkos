@@ -1,6 +1,4 @@
-import { Value } from "@sinclair/typebox/value";
 import { BaseAgent } from "./base.js";
-import { SourcedReviewIndexToolSchema } from "./review-tool.js";
 import type { Observation } from "../models/observation.js";
 import { numberReviewSource } from "../models/observation.js";
 
@@ -74,17 +72,7 @@ observations 中每条都必须是形如 ${observationExample} 的对象。用�
         name: "submit_reader_simulation",
         label: isEnglish ? "Submit reader feedback" : "提交读者反馈",
         description: isEnglish ? "Submit actionable, source-backed reader feedback." : "提交有正文依据、可执行的读者反馈。",
-        normalize: (submission) => {
-          if (!submission || typeof submission !== "object" || !("observations" in submission) || !Array.isArray(submission.observations)) {
-            return submission;
-          }
-          const schema = SourcedReviewIndexToolSchema.properties.observations.items;
-          const observations = submission.observations.filter((observation) => Value.Check(schema, observation));
-          // Give the worker a chance to correct the submission when no actionable finding survives.
-          return observations.some((observation) => observation.assessment === "issue" && observation.sourceRefs.length > 0)
-            ? { ...submission, observations }
-            : submission;
-        },
+
       },
       {
         temperature: 0.35,
@@ -95,8 +83,11 @@ observations 中每条都必须是形如 ${observationExample} 的对象。用�
       },
     );
 
+    // Source addresses have already been resolved and checked by BaseAgent's
+    // record_review_observation tool. Keep the reader's cleanup rule at the
+    // boundary: only actionable issues with cited chapter text survive.
     const observations = result.observations
-      .filter((observation) => observation.assessment === "issue")
+      .filter((observation) => observation.assessment === "issue" && observation.sourceRefs.length > 0)
       .map((observation, index) => ({
         ...observation,
         code: `reader-${observation.code.trim() || index + 1}`,

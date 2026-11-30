@@ -1,4 +1,5 @@
 import { BaseAgent } from "./base.js";
+import { ReviserAgent } from "./reviser.js";
 import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
@@ -14,13 +15,13 @@ import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import { RuntimeStateDeltaSchema, type RuntimeStateDelta } from "../models/runtime-state.js";
-import { buildLengthSpec, countChapterLength } from "../utils/length-metrics.js";
+import { buildLengthSpec, countChapterLength, assertChapterLength, chapterLengthDelivery } from "../utils/length-metrics.js";
 import {
   buildRuntimeStateArtifacts,
   buildRuntimeStateArtifactsFromSnapshot,
   loadRuntimeStateSnapshot,
   loadRuntimeStateSnapshotAtChapter,
-  type RuntimeStateArtifacts,
+  runtimeProjectionWrites, type RuntimeStateArtifacts,
 } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
@@ -50,6 +51,8 @@ export interface WriteChapterInput {
   readonly planCorrection?: string;
   readonly wordCountOverride?: number;
   readonly temperatureOverride?: number;
+  readonly candidateDraft?: {readonly title?:string;readonly content:string};
+  readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
 }
 
 export interface SettleChapterStateInput {
@@ -61,6 +64,7 @@ export interface SettleChapterStateInput {
   readonly allowReapply?: boolean;
   readonly allowNewHooks?: boolean;
   readonly baselineChapter?: number;
+  readonly baselineSnapshot?: RuntimeStateSnapshot;
   readonly chapterIntent: string;
   readonly contextPackage: ContextPackage;
   readonly validationFeedback?: string;
@@ -123,7 +127,7 @@ export class WriterAgent extends BaseAgent {
     if (!input.chapterIntent || !input.chapterMemo || !input.contextPackage) {
       throw new Error("Writer requires governed chapter intent, memo, and context package.");
     }
-    // ── Phase 1: Creative writing (temperature 0.7) ──
+    // ── Phase 1: Creative writing ──
     const creativeSystemPrompt = buildWriterSystemPrompt(
       book, bookRules, bookRulesBody, styleGuide,
       resolvedLanguage,
@@ -141,40 +145,83 @@ export class WriterAgent extends BaseAgent {
       language: book.language,
     });
 
-    const creativeTemperature = input.temperatureOverride ?? 0.7;
+    const creativeTemperature = input.temperatureOverride;
 
     this.logInfo(resolvedLanguage, {
       zh: `阶段 1：创作正文（第${chapterNumber}章）`,
       en: `Phase 1: creative writing for chapter ${chapterNumber}`,
     });
 
-    // Prose written into a tool-call argument reads markedly more machine-like than the same request answered as plain text.
-    const creativeResponse = await this.chat(
-      [
-        { role: "system", content: creativeSystemPrompt },
-        { role: "user", content: creativeUserPrompt },
-      ],
-      { temperature: creativeTemperature },
-    );
-    const draft = parseChapterDraftText(creativeResponse.content);
-    if (!draft.content) {
-      throw Object.assign(new Error("Writer returned no chapter prose."), { code: "CHAPTER_BODY_EMPTY" });
+    let creativeSubmission: {title:string;content:string};
+    let creativeUsage: TokenUsage = {promptTokens:0,completionTokens:0,totalTokens:0};
+    if (input.candidateDraft?.content.trim()) {
+      const content=input.candidateDraft.content.trim();
+      const title=input.candidateDraft.title?.trim() || (await this.titleUntitledDraft(content,resolvedLanguage,input.externalContext)).title;
+      creativeSubmission={title,content};
+    } else {
+      // Keep long-form prose on the text channel; structured arguments made it
+      // read more mechanically while the title can be recovered separately.
+      const creativeResponse = await this.chat(
+        [
+          { role: "system", content: creativeSystemPrompt },
+          { role: "user", content: creativeUserPrompt },
+        ],
+        { temperature: creativeTemperature },
+      );
+      const draft = parseChapterDraftText(creativeResponse.content);
+      if (!draft.content) {
+        throw Object.assign(new Error("Writer returned no chapter prose."), { code: "CHAPTER_BODY_EMPTY" });
+      }
+      const titled = draft.title
+        ? { title: draft.title, usage: undefined }
+        : await this.titleUntitledDraft(draft.content, resolvedLanguage, input.externalContext);
+      creativeSubmission={title:titled.title,content:draft.content};
+      creativeUsage = {
+        promptTokens: creativeResponse.usage.promptTokens + (titled.usage?.promptTokens ?? 0),
+        completionTokens: creativeResponse.usage.completionTokens + (titled.usage?.completionTokens ?? 0),
+        totalTokens: creativeResponse.usage.totalTokens + (titled.usage?.totalTokens ?? 0),
+      };
     }
-    const titled = draft.title
-      ? { title: draft.title, usage: undefined }
-      : await this.titleUntitledDraft(draft.content, resolvedLanguage, input.externalContext);
-    const creativeUsage: TokenUsage = {
-      promptTokens: creativeResponse.usage.promptTokens + (titled.usage?.promptTokens ?? 0),
-      completionTokens: creativeResponse.usage.completionTokens + (titled.usage?.completionTokens ?? 0),
-      totalTokens: creativeResponse.usage.totalTokens + (titled.usage?.totalTokens ?? 0),
-    };
+    await input.onCandidate?.(creativeSubmission);
+    const length = chapterLengthDelivery(countChapterLength(creativeSubmission.content,resolvedLengthSpec.countingMode),resolvedLengthSpec);
+    if (length?.status === "needs_revision") {
+      const sourceReplacementCount=creativeSubmission.content.split('\uFFFD').length-1;
+      const repaired = await new ReviserAgent(this.ctx).reviseChapter(
+        bookDir, creativeSubmission.content, chapterNumber, [], "rewrite", book.genre, {
+          language:resolvedLanguage,
+          chapterTitle:creativeSubmission.title,
+          lengthSpec:resolvedLengthSpec,
+          contextPackage:{chapter:chapterNumber,selectedContext:[{
+            source:"length-check",protection:"protected",
+            reason:"The saved chapter does not meet the original explicit length bounds.",
+            excerpt:"Revise this existing chapter to satisfy its length contract. Preserve its core events, causal connections, character motives and ending. Do not add new scenes or expand the chapter task.",
+          }]},
+          onCandidate:async content=>{
+            const replacementCount=content.split('\uFFFD').length-1;
+            if(replacementCount>sourceReplacementCount){
+              const problem={code:'CHAPTER_REPAIR_TEXT_DAMAGED',replacementCount,sourceReplacementCount,
+                instruction:'The length repair introduced Unicode replacement characters. Consult the original wording and resubmit readable prose within the requested length.'};
+              throw Object.assign(new Error(JSON.stringify(problem)),problem);
+            }
+            await input.onCandidate?.({title:creativeSubmission.title,content});
+          },
+        },
+      );
+      creativeSubmission = {...creativeSubmission,content:repaired.revisedContent};
+      if (repaired.tokenUsage) creativeUsage = {
+        promptTokens:creativeUsage.promptTokens+repaired.tokenUsage.promptTokens,
+        completionTokens:creativeUsage.completionTokens+repaired.tokenUsage.completionTokens,
+        totalTokens:creativeUsage.totalTokens+repaired.tokenUsage.totalTokens,
+      };
+    }
+    assertChapterLength(creativeSubmission.content,resolvedLengthSpec);
     const creative = {
-      title: titled.title,
-      content: draft.content,
-      wordCount: countChapterLength(draft.content, resolvedLengthSpec.countingMode),
+      title: creativeSubmission.title,
+      content: creativeSubmission.content,
+      wordCount: countChapterLength(creativeSubmission.content, resolvedLengthSpec.countingMode),
     };
 
-    // ── Phase 2: State settlement (temperature 0.3) ──
+    // ── Phase 2: State settlement ──
     this.logInfo(resolvedLanguage, {
       zh: `阶段 2：状态结算（第${chapterNumber}章，${creative.wordCount}字）`,
       en: `Phase 2: state settlement for chapter ${chapterNumber} (${creative.wordCount} words)`,
@@ -194,13 +241,10 @@ export class WriterAgent extends BaseAgent {
     });
     const settlement = settleResult.settlement;
     const settleUsage = settleResult.usage;
-    const runtimeStateArtifacts = await this.buildRuntimeStateArtifactsIfPresent(
-      bookDir,
-      settlement.runtimeStateDelta,
-      resolvedLanguage,
-      chapterNumber,
-    );
-    const resolvedRuntimeStateDelta = runtimeStateArtifacts?.resolvedDelta ?? settlement.runtimeStateDelta;
+    const runtimeStateArtifacts = buildRuntimeStateArtifactsFromSnapshot({
+      snapshot: runtimeSnapshot, delta: this.normalizeRuntimeStateDeltaChapter(settlement.runtimeStateDelta, chapterNumber),
+      language: resolvedLanguage,
+    });
 
     // ── Merge into WriteChapterOutput ──
     const tokenUsage: TokenUsage = {
@@ -215,7 +259,7 @@ export class WriterAgent extends BaseAgent {
       content: creative.content,
       wordCount: creative.wordCount,
       postSettlement: settlement.postSettlement,
-      runtimeStateDelta: resolvedRuntimeStateDelta,
+      runtimeStateDelta: runtimeStateArtifacts.resolvedDelta,
       runtimeStateSnapshot: runtimeStateArtifacts.snapshot,
       updatedState: runtimeStateArtifacts.currentStateMarkdown,
       updatedHooks: runtimeStateArtifacts.hooksMarkdown,
@@ -245,7 +289,7 @@ export class WriterAgent extends BaseAgent {
   }
 
   async settleChapterState(input: SettleChapterStateInput): Promise<WriteChapterOutput> {
-    const runtimeSnapshot = await (input.baselineChapter === undefined
+    const runtimeSnapshot = input.baselineSnapshot ?? await (input.baselineChapter === undefined
         ? loadRuntimeStateSnapshot(input.bookDir)
         : loadRuntimeStateSnapshotAtChapter({
             bookDir: input.bookDir,
@@ -272,15 +316,10 @@ export class WriterAgent extends BaseAgent {
       allowNewHooks: input.allowNewHooks,
     });
     const settlement = settleResult.settlement;
-    const runtimeStateArtifacts = await this.buildRuntimeStateArtifactsIfPresent(
-      input.bookDir,
-      settlement.runtimeStateDelta,
-      resolvedLanguage,
-      input.chapterNumber,
-      input.allowReapply,
-      input.baselineChapter,
-      input.allowNewHooks,
-    );
+    const runtimeStateArtifacts = buildRuntimeStateArtifactsFromSnapshot({
+      snapshot: runtimeSnapshot, delta: this.normalizeRuntimeStateDeltaChapter(settlement.runtimeStateDelta, input.chapterNumber),
+      language: resolvedLanguage, allowReapply: input.allowReapply, allowNewHooks: input.allowNewHooks,
+    });
 
     return {
       chapterNumber: input.chapterNumber,
@@ -291,7 +330,7 @@ export class WriterAgent extends BaseAgent {
         resolvedLanguage === "en" ? "en_words" : "zh_chars",
       ),
       postSettlement: settlement.postSettlement,
-      runtimeStateDelta: runtimeStateArtifacts?.resolvedDelta ?? settlement.runtimeStateDelta,
+      runtimeStateDelta: runtimeStateArtifacts.resolvedDelta,
       runtimeStateSnapshot: runtimeStateArtifacts.snapshot,
       updatedState: runtimeStateArtifacts.currentStateMarkdown,
       updatedHooks: runtimeStateArtifacts.hooksMarkdown,
@@ -347,6 +386,9 @@ export class WriterAgent extends BaseAgent {
       [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
+        { role: "system", content: resolvedLang === "en"
+          ? "Submit the incremental fact and hook delta grounded in this chapter. Use only hook IDs in the supplied baseline. The chapter number is assigned by the host."
+          : "提交本章正文有依据的增量事实与伏笔变更。只能使用基线中已有的伏笔 ID；章节号由宿主填写。" },
       ],
       {
         name: "submit_runtime_state_delta",
@@ -363,27 +405,10 @@ export class WriterAgent extends BaseAgent {
     );
     const runtimeStateDelta = RuntimeStateDeltaSchema.parse({
       chapter: params.chapterNumber,
-      factOps: {
-        upsert: result.factOps.upsert,
-        expire: result.factOps.expire,
-      },
-      hookOps: {
-        upsert: result.hookOps.upsert,
-        mention: result.hookOps.mention,
-        resolve: result.hookOps.resolve,
-        defer: result.hookOps.defer,
-      },
+      factOps: result.factOps,
+      hookOps: result.hookOps,
       newHookCandidates: result.newHookCandidates,
-      chapterSummary: {
-        chapter: params.chapterNumber,
-        title: result.chapterSummary.title,
-        characters: result.chapterSummary.characters,
-        events: result.chapterSummary.events,
-        stateChanges: result.chapterSummary.stateChanges,
-        hookActivity: result.chapterSummary.hookActivity,
-        mood: result.chapterSummary.mood,
-        chapterType: result.chapterSummary.chapterType,
-      },
+      chapterSummary: { ...result.chapterSummary, chapter: params.chapterNumber },
     });
 
     return {
@@ -422,55 +447,11 @@ export class WriterAgent extends BaseAgent {
       output,
       language,
     );
-    const chapterSummariesMarkdown = runtimeStateArtifacts.chapterSummariesMarkdown;
-
     const writes: AtomicFileWrite[] = [
-      { relativePath: join("chapters", filename), content: chapterContent },
-      {
-        relativePath: join("story", "current_state.md"),
-        content: runtimeStateArtifacts.currentStateMarkdown,
-      },
-      {
-        relativePath: join("story", "pending_hooks.md"),
-        content: runtimeStateArtifacts.hooksMarkdown,
-      },
+      {relativePath: join("chapters", filename), content: chapterContent},
+      ...runtimeProjectionWrites("story", runtimeStateArtifacts),
+      ...runtimeProjectionWrites(join("story","snapshots",String(output.chapterNumber)), runtimeStateArtifacts),
     ];
-
-    writes.push({
-      relativePath: join("story", "chapter_summaries.md"),
-      content: chapterSummariesMarkdown,
-    });
-
-    const runtimeStateSnapshot = runtimeStateArtifacts.snapshot;
-    writes.push(
-        {
-          relativePath: join("story", "state", "manifest.json"),
-          content: JSON.stringify(runtimeStateSnapshot.manifest, null, 2),
-        },
-        {
-          relativePath: join("story", "state", "current_state.json"),
-          content: JSON.stringify(runtimeStateSnapshot.currentState, null, 2),
-        },
-        {
-          relativePath: join("story", "state", "hooks.json"),
-          content: JSON.stringify(runtimeStateSnapshot.hooks, null, 2),
-        },
-        {
-          relativePath: join("story", "state", "chapter_summaries.json"),
-          content: JSON.stringify(runtimeStateSnapshot.chapterSummaries, null, 2),
-        },
-    );
-
-    const snapshotRoot = join("story", "snapshots", String(output.chapterNumber));
-    writes.push(
-      { relativePath: join(snapshotRoot, "current_state.md"), content: runtimeStateArtifacts.currentStateMarkdown },
-      { relativePath: join(snapshotRoot, "pending_hooks.md"), content: runtimeStateArtifacts.hooksMarkdown },
-      { relativePath: join(snapshotRoot, "chapter_summaries.md"), content: chapterSummariesMarkdown },
-      { relativePath: join(snapshotRoot, "state", "manifest.json"), content: JSON.stringify(runtimeStateSnapshot.manifest, null, 2) },
-      { relativePath: join(snapshotRoot, "state", "current_state.json"), content: JSON.stringify(runtimeStateSnapshot.currentState, null, 2) },
-      { relativePath: join(snapshotRoot, "state", "hooks.json"), content: JSON.stringify(runtimeStateSnapshot.hooks, null, 2) },
-      { relativePath: join(snapshotRoot, "state", "chapter_summaries.json"), content: JSON.stringify(runtimeStateSnapshot.chapterSummaries, null, 2) },
-    );
     if (chapterIndex) {
       writes.push({
         relativePath: join("chapters", "index.json"),
@@ -692,41 +673,6 @@ ${selectedContext || "- none"}\n`;
           }
         : undefined,
     };
-  }
-
-  private async buildRuntimeStateArtifactsIfPresent(
-    bookDir: string,
-    delta: RuntimeStateDelta,
-    language: "zh" | "en",
-    authoritativeChapterNumber?: number,
-    allowReapply?: boolean,
-    baselineChapter?: number,
-    allowNewHooks?: boolean,
-  ): Promise<RuntimeStateArtifacts> {
-    const safeDelta = authoritativeChapterNumber === undefined
-      ? delta
-      : this.normalizeRuntimeStateDeltaChapter(delta, authoritativeChapterNumber);
-    if (baselineChapter === undefined) {
-      return buildRuntimeStateArtifacts({
-        bookDir,
-        delta: safeDelta,
-        language,
-        allowReapply,
-        allowNewHooks,
-      });
-    }
-    const snapshot = await loadRuntimeStateSnapshotAtChapter({
-      bookDir,
-      chapterNumber: baselineChapter,
-      language,
-    });
-    return buildRuntimeStateArtifactsFromSnapshot({
-      snapshot,
-      delta: safeDelta,
-      language,
-      allowReapply,
-      allowNewHooks,
-    });
   }
 
   private async resolveRuntimeStateArtifactsForOutput(

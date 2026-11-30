@@ -199,6 +199,7 @@ export {
   ImitationCreateActionPayloadSchema,
   InteractiveFilmCreateActionPayloadSchema,
   PlayStartActionPayloadSchema,
+  samePlayChoice,
   RequestedIntentSchema,
   SkillIdSchema,
   ScriptCreateActionPayloadSchema,
@@ -324,6 +325,7 @@ export {
 } from "./interaction/edit-controller.js";
 export {
   SHORT_FICTION_DEFAULT_CHAPTERS,
+  SHORT_FICTION_DEFAULT_COVER_SIZE,
   SHORT_FICTION_DEFAULT_CHARS_PER_CHAPTER,
   SHORT_FICTION_EN_DEFAULT_WORDS_PER_CHAPTER,
   ShortFictionOutlineAgent,
@@ -418,6 +420,7 @@ export { getAllEndpoints, getEndpoint, type InkosEndpoint, type InkosModel, type
 export { probeModelsFromUpstream, type ProbedModel } from "./llm/providers/probe.js";
 
 // Agents
+export * from "./agents/short-drama.js";
 export { BaseAgent, type AgentContext } from "./agents/base.js";
 export { ArchitectAgent, type ArchitectOutput } from "./agents/architect.js";
 export { WriterAgent, type WriteChapterInput, type WriteChapterOutput, type TokenUsage } from "./agents/writer.js";

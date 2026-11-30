@@ -76,7 +76,8 @@ interface BookSummary {
 interface Nav {
   toDashboard: () => void;
   toChat: () => void;
-  toBook: (id: string) => void;
+  toBook: (id: string,sessionId?:string) => void;
+  toWorkChat: (workId:string,profileId:string,sessionId?:string)=>void;
   toBookCreate: () => void;
   toServices: () => void;
   toProjectSettings: () => void;
@@ -222,8 +223,7 @@ export function Sidebar({ nav, activePage, sse, t }: {
   const openSession = (bookId: string, sessionId: string) => {
     setInput("");
     activateSession(sessionId);
-    nav.toBook(bookId);
-    void loadSessionDetail(sessionId);
+    nav.toBook(bookId,sessionId);
   };
 
   const handleCreateSession = (bookId: string) => {
@@ -238,6 +238,11 @@ export function Sidebar({ nav, activePage, sse, t }: {
   const openProjectChatSession = (sessionId: string) => {
     setInput("");
     activateSession(sessionId);
+    const session=sessions[sessionId];
+    if(session.sessionKind==="work"&&session.workId&&session.profileId){
+      nav.toWorkChat(session.workId,session.profileId,sessionId);
+      return;
+    }
     setProjectChatSessionId(sessionId);
     nav.toChat();
     void loadSessionDetail(sessionId);

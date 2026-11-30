@@ -11,6 +11,7 @@ import {
   PipelineRunner,
   saveSecrets,
 } from "@actalk/inkos-core";
+import * as core from "@actalk/inkos-core";
 import { createStudioServer } from "../api/server.js";
 import { loadStudioTaskSnapshot, saveStudioTaskSnapshot } from "../api/task-store.js";
 
@@ -31,6 +32,30 @@ describe("Studio API mini-flows", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("clears an explicit service temperature without changing another service or injecting a default", async () => {
+    const config = JSON.parse(await readFile(join(root, "inkos.json"), "utf8"));
+    config.llm = { ...config.llm, service: "kkaiapi", temperature: 0.8, services: [
+      { service: "kkaiapi", temperature: 0.8, models: ["test-model"] },
+      { service: "openai", temperature: 0.2 },
+    ] };
+    await writeFile(join(root, "inkos.json"), JSON.stringify(config));
+    const app = createStudioServer({} as never, root);
+    const save = (entry: Record<string, unknown>) => app.request("/api/v1/services/config", {
+      method: "PUT", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ service:"kkaiapi", services:[{service:"kkaiapi",...entry}] }),
+    });
+    expect((await save({models:["test-model"]})).status).toBe(200);
+    expect(JSON.parse(await readFile(join(root,"inkos.json"),"utf8")).llm.temperature).toBe(0.8);
+    expect((await save({temperature:null})).status).toBe(200);
+    const persisted = JSON.parse(await readFile(join(root,"inkos.json"),"utf8")).llm;
+    expect(persisted.temperature).toBeUndefined();
+    expect(persisted.services).toEqual([
+      {service:"kkaiapi",models:["test-model"]}, {service:"openai",temperature:0.2},
+    ]);
+    expect((await save({temperature:0})).status).toBe(200);
+    expect(JSON.parse(await readFile(join(root,"inkos.json"),"utf8")).llm.temperature).toBe(0);
   });
 
   it("protects local API reads and mutations from untrusted browser origins while preserving native and proxy requests", async () => {
@@ -194,6 +219,10 @@ describe("Studio API mini-flows", () => {
     const app = createStudioServer({} as never, root);
     const createBook = { title: "平台测试", genre: "都市悬疑", platform };
     let body: unknown = { ...createBook, blurb: "主角追查账本。" };
+    const continuation = path === "/api/v1/agent" ? vi.spyOn(core, "runAgentSession").mockResolvedValue({
+      responseText: "Created.", messages: [], completion: { status: "delivered", message: "Created." },
+      profileId: "longform-novel", workId: "平台测试",
+    }) : undefined;
     if (path === "/api/v1/agent") {
       const sessionResponse = await app.request("/api/v1/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionKind: "chat" }),
@@ -209,7 +238,8 @@ describe("Studio API mini-flows", () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    expect(response.status).toBe(200);
+    expect(response.status, await response.clone().text()).toBe(200);
+    if (continuation) expect(continuation).toHaveBeenCalledTimes(1);
     const bookId = "平台测试";
     await vi.waitFor(async () => {
       const status = await app.request(`/api/v1/books/${bookId}/create-status`);

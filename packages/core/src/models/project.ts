@@ -28,7 +28,7 @@ export const LLMConfigSchema = z.object({
   apiKey: z.string().default(""),
   model: z.string().min(1),
   proxyUrl: z.string().url().optional(),
-  temperature: z.number().min(0).max(2).default(0.7),
+  temperature: z.number().min(0).max(2).optional(),
   thinkingBudget: z.number().int().min(0).default(0),
   // Read compatibility for projects saved with the former global effort setting.
   reasoningEffort: ReasoningEffortSchema.optional(),

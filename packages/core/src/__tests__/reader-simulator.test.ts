@@ -60,7 +60,7 @@ it.each([
   expect(userInput).not.toHaveProperty("authorRequest");
 });
 
-it("retries an unusable submission and keeps a cited finding alongside malformed observations", async () => {
+it("retries an unusable observation receipt, then reads back a cited finding", async () => {
   const model = "fixture";
   const client = createLLMClient({
     service: "custom", provider: "openai", configSource: "studio", model, apiKey: "fixture",
@@ -68,43 +68,45 @@ it("retries an unusable submission and keeps a cited finding alongside malformed
   });
   const agent = new ReaderSimulatorAgent({ client, model, projectRoot: "/tmp" });
   const chapterContent = "她把收据折起来。\n店员还在等。";
-  const unsupported = { code: "unsupported", assessment: "issue", summary: "缺少正文引证。" };
-  const malformed = [unsupported, "只有一句文字的意见"];
-  const supported = {
-    code: "unclear-choice", assessment: "issue", summary: "读者不明白她为什么收起收据。",
-    sourceRefs: [{ sourceId: "chapter-2", startLine: 1, endLine: 1 }],
-  };
-
   const fetch = vi.mocked(fetchWithProxy);
-  fetch.mockImplementation(async () => {
-    const attempt = fetch.mock.calls.length;
-    return new Response(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: { tool_calls: [{
-      id: `reader-${attempt}`, type: "function",
-      function: {
-        name: "submit_reader_simulation",
-        arguments: JSON.stringify({
-          summary: "人物的选择交代得太快。",
-          observations: attempt === 1 ? malformed : [...malformed, supported],
-        }),
-      },
-    }] } }] }));
+  fetch.mockImplementation(async (_url, init) => {
+    const request=JSON.parse(String(init?.body));
+    const names:string[]=(request.tools??[]).map((tool:{function:{name:string}})=>tool.function.name);
+    const attempt=fetch.mock.calls.length;
+    let name:string;
+    let args:unknown;
+    if(attempt===1){
+      name="record_review_observation";
+      args={code:"unclear-choice",assessment:"issue",summary:"读者不明白她为什么收起收据。"};
+    }else if(attempt===2){
+      name="record_review_observation";
+      args={code:"unclear-choice",assessment:"issue",summary:"读者不明白她为什么收起收据。",
+        sourceRefs:[{sourceId:"chapter-2",startLine:1,endLine:1}]};
+    }else{
+      name=names.find(item=>item==="submit_reader_simulation")??names[0]!;
+      args={summary:"人物的选择交代得太快。",observationCodes:["unclear-choice"]};
+    }
+    return Response.json({choices:[{finish_reason:"tool_calls",message:{tool_calls:[{
+      id:`reader-${attempt}`,type:"function",function:{name,arguments:JSON.stringify(args)},
+    }]}}]});
   });
 
   const result = await agent.simulateChapter({
     storyTitle: "收据", chapterNumber: 2, chapterTitle: "签名", chapterContent, language: "zh",
   });
 
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
   const retry = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
   const feedback = retry.messages.find((message: { role: string }) => message.role === "tool");
   expect(JSON.parse(feedback.content)).toMatchObject({ code: "WORKER_SCHEMA_INVALID", issues: [
-    { path: "/observations/0/sourceRefs", message: "Expected required property" },
-    { path: "/observations/0/sourceRefs", message: "Expected array" },
-    { path: "/observations/1", message: "Expected object" },
+    { path: "/sourceRefs", message: "Expected required property" },
+    { path: "/sourceRefs", message: "Expected array" },
   ] });
+  const readback=JSON.parse(String(fetch.mock.calls[2]?.[1]?.body));
+  expect(readback.messages.some((message:{role:string;content:string})=>message.role==="tool"&&message.content.includes('source_resolved'))).toBe(true);
   expect(result.observations).toEqual([{
-    ...supported, code: "reader-unclear-choice", category: "quality", evidence: [],
-    sourceRefs: [{ sourceId: "chapter-2", quote: "她把收据折起来。" }],
+    code:"reader-unclear-choice",assessment:"issue",category:"quality",summary:"读者不明白她为什么收起收据。",
+    evidence:[],sourceRefs:[{sourceId:"chapter-2",quote:"她把收据折起来。"}],
   }]);
 });
 
@@ -117,13 +119,13 @@ it.each([
   { scenario: "unrelated error", apiFormat: "chat", errors: ["max_tokens is too large"], attempts: 1, succeeds: false },
   { scenario: "rejected again after omission", apiFormat: "anthropic", errors: [sonnetTemperatureError, sonnetTemperatureError], attempts: 2, succeeds: false },
 ] as const)("sends temperature only when accepted ($scenario)", async ({ apiFormat, errors, attempts, succeeds }) => {
-  const model = apiFormat === "anthropic" ? "claude-sonnet-5-5" : "fixture";
+  const model = apiFormat === "anthropic" ? "claude-sonnet-test" : "fixture";
   const client = createLLMClient({
     service: "custom", provider: "openai", configSource: "studio", model, apiKey: "fixture",
     baseUrl: "https://example.test", apiFormat, stream: apiFormat === "anthropic", thinkingBudget: 0, temperature: 0.7,
     extra: { temperature: 0.7 },
   });
-  const submission = { summary: "The scene reads clearly.", observations: [] };
+  const submission = { summary: "The scene reads clearly.", observationCodes: [] };
   const fetch = vi.mocked(fetchWithProxy).mockReset();
   fetch.mockImplementation(async () => {
     const error = errors[fetch.mock.calls.length - 1];
@@ -152,7 +154,7 @@ it.each([
       storyTitle: "The Receipt", chapterNumber: 1, chapterTitle: "The Signature",
       chapterContent: "She folded the receipt.", language: "en",
     });
-    if (succeeds) await expect(result).resolves.toMatchObject(submission);
+    if (succeeds) await expect(result).resolves.toMatchObject({summary:submission.summary,observations:[]});
     else await expect(result).rejects.toThrow(/400/);
 
     expect(fetch).toHaveBeenCalledTimes(attempts);

@@ -5,7 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { parseTextureBank } from "../utils/texture-bank.js";
 import { renderHooksProjection } from "../state/state-projections.js";
 import { BookRulesSchema, type BookRules } from "../models/book-rules.js";
-import { FoundationDetailsToolSchema, FoundationOutlineToolSchema, FoundationCastIndexToolSchema, foundationCastDocumentsToolSchema } from "./architect-tool.js";
+import { FoundationDetailsToolSchema, FoundationOutlineToolSchema, validateFoundationSpan, renderFoundationVolumes, FoundationCastIndexToolSchema, foundationCastDocumentsToolSchema } from "./architect-tool.js";
 import type { HookRecord } from "../models/runtime-state.js";
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import { commitAtomicFileSet, type AtomicFileWrite } from "../utils/atomic-file-set.js";
@@ -74,10 +74,11 @@ export class ArchitectAgent extends BaseAgent {
       : `请为标题为"${book.title}"的${book.genre}作品生成完整基础设定。`;
 
     return this.generateFoundationInStages({
+      targetChapters:book.targetChapters,
       systemPrompt: langPrefix + systemPrompt + revisePrompt,
       userMessage,
       language: resolvedLanguage,
-      temperature: 0.8,
+
       onOutline: options?.onOutline,
     });
   }
@@ -285,10 +286,11 @@ ${reviseFrom.userFeedback || "（无）"}
       : `以下是《${book.title}》的已有正文资料包，请从中反向推导完整基础设定：\n\n${chaptersText}`;
 
     return this.generateFoundationInStages({
+      targetChapters:book.targetChapters,
       systemPrompt,
       userMessage,
       language: resolvedLanguage,
-      temperature: 0.5,
+
     });
   }
 
@@ -315,19 +317,20 @@ ${reviseFrom.userFeedback || "（无）"}
     });
 
     return this.generateFoundationInStages({
+      targetChapters:book.targetChapters,
       systemPrompt,
       userMessage: `请为标题为"${book.title}"的${fanficMode}模式同人小说生成基础设定。目标${book.targetChapters}章，每章${book.chapterWordCount}字。`,
       language: resolvedLanguage,
-      temperature: 0.7,
+
       onOutline: options?.onOutline,
     });
   }
 
   private async generateFoundationInStages(input: {
+    readonly targetChapters:number;
     readonly systemPrompt: string;
     readonly userMessage: string;
     readonly language: "zh" | "en";
-    readonly temperature: number;
     readonly onOutline?: (outline: { readonly storyFrame: string; readonly volumeMap: string }) => void | Promise<void>;
   }): Promise<ArchitectOutput> {
     const volumePacing = input.language === "en"
@@ -345,7 +348,7 @@ ${reviseFrom.userFeedback || "（无）"}
 - 第一章给出第一次看得见的兑现。让主角用一次能力、作一次选择、打一次交锋或证实一个发现，读者当场见到它改变了什么。亮出能力、接下任务、开始动手都只是起点。大事按作者要求留在后面时，本章先兑现一个主角能争取到的小结果。
 - 第二、三章吃到前章结果改变的局面。让一次收获、失败、证据、机会或代价改变下一步选择，前三章完成一个小闭环，并留下下一轮要解决的事。
 - 后续按短剧情推进，每段接连兑现小目标，再推向卷末的变化。前史、日常流程和重复试错合并到用得上的事件里。每章都安排看得见的推进，避免为了凑章数把一次简单结果拆成几章铺垫。`;
-    const { result: outline } = await this.submitStructured(
+    const { result: submitted } = await this.submitStructured(
       [
         { role: "system", content: `${input.systemPrompt}\n\n${volumePacing}` },
         { role: "user", content: input.userMessage },
@@ -357,9 +360,14 @@ ${reviseFrom.userFeedback || "（无）"}
           ? "Submit the readable story frame and volume map."
           : "提交可读的故事框架与卷纲。",
         parameters: FoundationOutlineToolSchema,
+        validate: outline => {
+          validateFoundationSpan(outline.volumes,input.targetChapters);
+          return outline;
+        },
       },
-      { temperature: input.temperature, maxTokens: this.ctx.client.defaults.maxTokens },
+{ maxTokens: Math.min(8192, this.ctx.client.defaults.maxTokens), recoverOutputLimit:true },
     );
+    const outline={storyFrame:submitted.storyFrame,volumeMap:renderFoundationVolumes(submitted.volumes,input.language)};
     await input.onOutline?.({
       storyFrame: outline.storyFrame.trim(),
       volumeMap: outline.volumeMap.trim(),
@@ -380,7 +388,7 @@ ${reviseFrom.userFeedback || "（无）"}
           : "提交本书规则与初始未解伏笔。数组和对象必须是工具参数的原生类型，不要放入字符串。",
         parameters: FoundationDetailsToolSchema,
       },
-      { temperature: input.temperature },
+      {},
     );
     const bookRulesData = BookRulesSchema.parse({ version: "2", ...details.bookRulesData });
     const initialHooks: HookRecord[] = details.pendingHooks.map((hook) => ({
@@ -401,14 +409,17 @@ ${reviseFrom.userFeedback || "（无）"}
         : "列出作者已定的具名人物及主要/次要角色级别，包括已有中后期剧情的角色。纳入开篇和全书主线的关键具名人物，不给无名群体另造人名。"},
       {role:"user",content:castContext},
     ],{name:"submit_foundation_cast_index",label:"Identify the cast",description:"Submit the names and tiers of the book's defined cast.",parameters:FoundationCastIndexToolSchema},
-    {temperature:input.temperature,maxTokens:this.ctx.client.defaults.maxTokens});
+    {maxTokens:Math.min(8192,this.ctx.client.defaults.maxTokens),professionalGuidance:false});
     const {result:cards} = await this.submitStructured([
+      // Character facts and author constraints may be absent from the generated
+      // outline. Keep their original authority through this writing stage.
+      {role:"system",content:input.systemPrompt},
       {role:"system",content:input.language==="en"
         ? "Write concise book-level character cards using the supplied setting. Preserve personality, long-term goals, defining abilities and limits, relationships, knowledge, and any fixed entry or growth milestones. Distinguish the opening state from later developments. Do not reduce a card to duties in the opening scene."
         : "按设定写全书角色卡，简洁保留性格、长期目标、关键能力及边界、关系、知情范围和已定的登场或成长节点。区分开局状态和未来计划，不把角色卡写成首场戏的任务单。"},
       {role:"user",content:castContext},
     ],{name:"submit_foundation_cast_documents",label:"Submit character cards",description:"Submit each character card as text in its named field.",parameters:foundationCastDocumentsToolSchema(cast.roles)},
-    {temperature:input.temperature,maxTokens:this.ctx.client.defaults.maxTokens});
+    {maxTokens:Math.min(8192,this.ctx.client.defaults.maxTokens)});
     const roles: ArchitectRole[] = cast.roles.map((role,index)=>({tier:role.tier,name:role.name.trim(),content:cards[`role_${index+1}_content`]!.trim()}));
 
     return {
