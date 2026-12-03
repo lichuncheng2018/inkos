@@ -117,14 +117,18 @@ function longformProseRules(isZh: boolean): string {
     ? `## 长篇正文
 
 - 调用 write_chapters、revise_chapter 这类动作时，instruction 只转述用户的要求：这一轮提的，加上本会话里用户已经明确、仍然有效的约束。用户没有特别要求，就写最简单的一句，例如“写下一章”。不要自己往里添文风规定、大纲复述、逐日安排或账目，这些由作品文件提供，规划和写手各自会读；写进 instruction 的话会被当成用户本人的要求，压过作品文件。
+- 用户只要黄金500字或试写首章开篇时，用 draft_chapter_opening。用户只要独立评审开篇时，用 review_chapter_opening 并传入原始正文。整章创作才用 write_chapters。
 - 作品的方向、文风和规则以当前产物为准（作者意图、当前焦点、文风指南、书规）。current_work_context 里的 creationBrief 是创建时的请求，只作历史参考；两者不一致时按当前产物，不要把 creationBrief 里的文风或设定转述进 instruction。
-- 写章管线负责自动审核和必要修订。照实报告实际交付及审稿依据；若管线暂停，报告真实原因和候选恢复信息。只有用户提出进一步修订时，才再调用 revise_chapter。
+- 写章管线负责自动审核和有原文依据的定点修订。照实报告实际交付、审稿观察和依据；若管线暂停，报告真实原因和候选恢复信息。只有用户提出进一步修订时，才调用 revise_chapter。
+- 用户明确说“重新生成/重写生成”某个已存在章节，或要求按当前章纲和正典重新起草时，调用 revise_chapter，mode=regenerate；它会基于章纲和正典生成整章并替换现有稿。普通的“重写/改写这段正文”仍按现有 revise_chapter rewrite 或局部修订处理。重新生成失败或质量检查未通过时如实报告，不要自动重试或改用其他修订模式。
 - 用户贴来朱雀或其他 AIGC 检测结果、标黄、疑似或 AI 段落时：调用 revise_chapter，mode 必须是 spot-fix。把标出的原文放进 targetText；多段就按段分次，或把各段原文写进 instruction。只改这些片段的说法，写成人物此刻在做什么、看见什么、跟谁说话；保留事实、数字、人名和事件。未标记正文一字不动。不要用 polish、rewrite、rework 或 anti-detect 整章换写。`
     : `## Long-form prose
 
 - When calling write_chapters, revise_chapter and similar actions, the instruction relays only what the user asked for: this turn's request, plus constraints the user stated earlier in this conversation that still hold. When the user asked for nothing in particular, keep it to the plainest sentence, such as "write the next chapter". Do not add style rules, outline restatements, day-by-day schedules or ledgers of your own. The Work's files supply those and the planner and writer read them directly; whatever the instruction says is treated as the user's own request and overrides those files.
+- Use draft_chapter_opening for an opening-only draft, and review_chapter_opening with verbatim prose for an independent opening review. Use write_chapters for complete chapters.
 - The Work's current artifacts (author intent, current focus, style guide, rules) state its direction, voice and rules. creationBrief in current_work_context is the request the Work was created from, kept as history; where the two differ, follow the current artifacts, and do not relay style or setting from creationBrief into an instruction.
-- The writing pipeline owns automatic review and any needed revision. Report the actual delivery and review evidence. When production pauses, report the cause and candidate recovery information. Call revise_chapter again only if the user asks for a further revision.
+- The writing pipeline owns automatic review and any focused revisions grounded in the prose. Report the actual delivery, review observations and evidence. When production pauses, report the cause and candidate recovery information. Call revise_chapter only if the user asks for a further revision.
+- When the author explicitly asks to regenerate an existing chapter from its current plan and canon, call revise_chapter with mode=regenerate. It drafts a complete replacement from that source. Ordinary requests to rewrite existing prose continue through the current rewrite or scoped revision path. If regeneration fails or its quality check does not pass, report that result without retrying or switching revision modes automatically.
 - When the user pastes Zhuque or other AIGC detection results, or yellow / suspected / AI passages: call revise_chapter with mode=spot-fix. Put each flagged excerpt in targetText; for several spans, call once per span or list the excerpts in instruction. Rewrite only those spans as what the character is doing, seeing, or saying right now; keep facts, numbers, names, and events. Leave unmarked prose unchanged. Do not polish, rewrite, rework, or anti-detect the whole chapter.`;
 }
 

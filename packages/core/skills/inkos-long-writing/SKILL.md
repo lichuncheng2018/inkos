@@ -6,7 +6,7 @@ description: 长篇小说的场景构造、人物因果、信息释放与连载�
 
 One method, divided by the job in hand: building the foundation, planning a chapter, writing it, settling its state, reviewing it, revising it. Apply the part that belongs to the current operation.
 
-- A chapter is made of scenes. A scene has an immediate objective, resistance, a meaningful turn, and consequences that survive it.
+- Follow the event from the viewpoint character's immediate concern to what changes. A quiet exchange or discovery can stand on its own. Use the resistance already present when it shapes what the character does.
 - Character choices follow what each person wants, knows, fears, and can afford. Relationships change through events, not author explanation.
 - Preserve the user's voice, viewpoint, prohibitions, proportions, and current direction. Genre convention is only a default when the governed context is silent.
 - Use references as evidence for craft or facts only. Do not reproduce source wording, names, scene order, or signature combinations.
@@ -23,48 +23,63 @@ Load `references/foundation-design.md` while creating or rebuilding a book found
 <!-- audience: planner -->
 ## Chapter planning
 
-- Before listing scenes, choose what readers of this book most want to see now, which moment to open on, and what concrete change they will see before the chapter ends. Put the chosen opening action in the first beat and state the change as the chapter goal. An unfinished sequence in the outline can be compressed or entered later in the action, subject to the author's current direction, established facts and required causal steps.
-- The writer gives every line of the memo about the same room, so the shape of the memo becomes the shape of the chapter. A dated list of small events comes out as a summary of days. Plan a few scenes instead: one or two are played out as short beats of exchange between people, and carry most of the chapter; everything else is passed over in a line that says how much time went by and what it changed.
+- Before listing scenes, follow the author's required events, order and protected facts. When the work uses an approved chapter plan, keep its opening, events and outcome in the assigned chapter. In autonomous writing, an outline proposal can move or be compressed when the author's anchors, necessary causes and the long arc still hold. Open where readers can see the book's promise at work, and state the concrete change as the chapter goal. In chapter one, carry any promised or assigned payoff through to the result actually happening on the page.
+- The writer gives every line of the memo about the same room, so the shape of the memo becomes the shape of the chapter. A dated list of small events comes out as a summary of days. A list of trips, tidying and confirmations comes out as a ledger. One line is one change in the situation; steps of the same errand stay on that line. Group events into scenes where action, pressure and consequence belong together. Do not prescribe a fixed scene count or divide the target into per-scene amounts. The chapter target and any hard range apply to the chapter as a whole; scene length follows the weight of events and the completeness of their causes and consequences. Keep routine transitions brief. Do not invent errands to reach the target, and do not schedule the chapter by word count.
 - Every scene advances the goal, obstructs it, or shows its result or cost. Leave out events that do none of these, including side errands added only for texture.
-- Side characters arrive with their own wants, and the business the memo gives them touches the goal: they compete for the protagonist's time, measure themselves against him, obstruct him, trade with him, or notice the change. The world's rules, prices, quotas and deadlines reach the reader through what these people say, with exact amounts and units. Transactions list unit price, quantity and total, not "quite a few".
-- Show progress through both visible results and the decisive process that produces them. When a cultivation bottleneck or breakthrough, first use of a technique, decisive combat, or consequential choice turns on an inner change, plan that change as playable beats: the immediate aim, resistance, relevant bodily, qi, sensory or understanding shift, the choice or insight, and its cost or result. Thought, sensation, resolve and emotion belong in beats when they shape a choice, reveal pressure or change the reader's experience. Routine repetition, travel, waiting and taking stock may be passed over with duration and outcome.
-- Give the chapter an earned emotional movement. After a meaningful gain, danger, revelation or loss, plan the character's immediate reaction and any resulting change in confidence, trust, relationship or resolve. The shift may be small and must fit the work's tone; do not add conflict or sentiment for its own sake.
-- A cheat or system notice and the choice it offers take one or two beats; do not spend beats reciting the full rule sheet or projecting later doublings.
-- List what happens. A constraint the writer must not break, and the figures that have to reconcile, go into a short notes block the writer uses only for checking.
+- When several events of one kind fall in the same chapter, play out the one whose outcome matters. Mention the rest together if they change what the character knows, has, or does next. Skip them when the reader already has the result.
+- Side characters arrive with their own wants, and their business touches the goal. Plan what each person needs from the exchange. If a rule, price, quantity or deadline affects a choice, give the figure and unit that matter. Pass over routine directions, reporting and acknowledgments when they have no bearing on the scene.
+- Show the decisive step that produces the outcome. If it depends on what the character feels, notices or understands, include the particular change that makes the next action possible.
+- Let the character's response show in a choice, words or thought when it reveals something specific to them. An action that already shows how they feel carries that moment by itself.
+- When a system offers a choice, show what the character picks and how it affects the situation. When a helper acts on their behalf, stay with the result they can perceive. Include any options or rules the author expressly wants shown.
+- List what happens in natural, complete short sentences, one action with its immediate reaction or result per beat. Place identity, memories and rules where the current action needs them; do not squeeze them into one event sentence. Keep permanent system rules and any required full option list in the notes for checking, with beats showing why the character chooses and what the choice changes. A constraint the writer must not break, the figures that have to reconcile, and the setting's own terms for scope, permissions and accounting categories go into a short notes block the writer uses only for checking; left in a beat, such terms end up in a character's mouth.
 - Tie each required piece of information to the event that reveals it, and list only the rules this chapter actually uses. Where canon is silent on a small concrete fact such as an amount, a price, an object or a neighbour, pick one and keep it consistent; do not forbid specifics.
 - Do not use function labels such as "transmigrate", "activate the cheat", "keep a low profile", or "test the system" as events; fold identity and rules into the task already underway. Do not draft finished prose lines for the writer to copy, and do not set wording quotas such as how often a name, catchphrase or connective appears.
 - The last scene stops once the matter is settled or a fresh pressure has just surfaced, not on a mechanical cliffhanger. Show the after-effect of a major payoff before starting another escalation cycle.
 
 Load `references/reader-contract-and-progression.md` and `references/scene-dialogue-and-length-budget.md` while planning chapters.
 
-<!-- audience: writer, reviser -->
+<!-- audience: writer -->
+## Prose
+
+Give readers the details they need to follow the action, understand a choice or feel what matters to the character. Once the point lands, move on. Use the Work's chosen voice.
+
+### 中文正文
+
+按作品约定的口吻写。用词朴素、口语自然，用常用词把人、事和因果说清楚，设定专名保持准确。让读者跟着人物当下能察觉、能知道的事，看到关键选择和结果。
+
+<!-- audience: reviser -->
 ## Prose
 
 - Write consequential scenes as things that happen in front of the reader: who is there, what each of them wants, what is said and done, and what comes of it. Reveal setting and backstory through action, evidence, dialogue, and sensory particulars. A synopsis or an analysis does not stand in for a scene.
-- Every passage alters conflict, evidence, emotion, relationship, knowledge, position, or future consequence. Remove padding rather than stretching to a number.
-- Control information deliberately: answer some active reader questions, deepen others through concrete evidence, and do not manufacture twists by hiding facts the viewpoint should know.
+- Give readers the details they need to follow the action, understand a choice or feel what matters to the character. Once the point lands, move on.
+- Control information through what the viewpoint character can perceive and knows at that moment. While an urgent action is in progress, stay with the immediate decision, response and result. Let later concerns enter when they matter to what the character does. Leave what the action or dialogue already makes clear for the reader to take in. Deepen open questions through concrete evidence and do not manufacture twists by hiding facts the viewpoint should know.
 - In an exchange, each reply that matters changes leverage, reveals a constraint, creates a debt, or forces a choice. Subtext comes from what a character risks by speaking, withholding, or changing the subject.
 - Prefer concrete verbs, observable reactions, distinct voices, and readable paragraph rhythm over narrator conclusions, repeated hedges, decorative description, or synchronized crowd reactions.
+- When the result the chapter has been building toward arrives, give it the most room: show it happening in front of the viewpoint character. Include how they take it in only when that response changes what they do next or is needed to understand the result. When a cheat, system or helper does the work, stay with the result they can perceive. Follow a gain, cost or next choice only when the result creates one. Skip routine follow-through when the next meaningful moment is clear.
+- When several events of one kind fall in a chapter, play out the first or the weightiest and fold the rest together, keeping the one thing that differs in each. The character's response moves on each time instead of repeating in the same sentence shape.
 - End a chapter after a material change or fresh pressure, not with a mechanical cliffhanger formula. Show the after-effect of major payoffs before starting another escalation cycle.
-- Sentences in the memo, the references and the Skills supply information; the prose says it in its own words.
+- Sentences in the memo, the references and the Skills supply information; the prose says it in its own words. Planning terms and rule-book wording become what this character would say to this person in this situation.
 
 ### 中文正文
 
 中文正文优先让读者读得明白、跟得上人物、感受到变化：人物此刻想要什么、遇到什么阻碍、事情如何变化，要能读清。以下是默认写法；用户指定的文风、作品的文风约定和已激活的文风 Skill 说到的地方，以它们为准。
 
-- 用词朴素、口语自然，用常用词把人、事和因果说清楚。文笔来自准确的细节、人物自己的眼光和有起伏的节奏；修饰语、比喻和抒情在帮助读者理解处境、人物或情绪时使用，避免只为显得华丽而堆砌。
-- 一句围绕一个阅读重点，因果相接的动作和即时反应可以连写。用具体动词写清动作、过程和结果，等待、犹豫和持续状态按当场需要表达，不硬补主语或“了”，也不把连贯的意思拆成碎句。副词、转折词和说话提示有实际作用就留，删去重复前文的修饰或总结。
-- 戏写在当场。展开的一场可以是人与人交锋，也可以是人物面对功法、环境或自身局限；写清当下目标、具体阻力、行动与反馈，最后如何改变局面或人物。人物交锋要写对方如何回应，独自行动要让尝试、感知/理解变化、选择和后果构成过程。规矩、价钱、名额和期限，多从人物嘴里带着数目说出来；叙述者也可以直接交代必要的背景、规则、价格和人物动机，讲到读者明白就回到眼前的事。
-- 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。遇到瓶颈、突破、悟法、首次施展、关键斗法或必须承担代价的选择时，若体内变化、感知或领悟决定结果，就把关键过程写在当场；写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：人物此刻手里有多少、还差多少。
+- 用词朴素、口语自然，用常用词把人、事和因果说清楚。设定专名保持准确，普通场景和动作优先用日常叫法，不为古风换成生僻书面词，也不为短促把动作硬拼成四字。动作让读者一遍读清谁做了什么、对方怎样应对、局面怎样改变，不罗列无关的小步骤。文笔来自准确的细节、人物自己的眼光和有起伏的节奏；修饰语、比喻和抒情在帮助读者理解处境、人物或情绪时使用，避免只为显得华丽而堆砌。
+- 一句围绕一个阅读重点，因果相接的动作和即时反应可以连写。用具体动词写清动作、过程和结果，等待、犹豫和持续状态按当场需要表达，不硬补主语或“了”，也不把连贯的意思拆成碎句。副词、转折词和说话提示有实际作用就留，删去重复前文的修饰或总结：动作和对话已经把意思演出来，段尾就不再补一句感悟、比喻或结论替读者确认。
+- 写清决定结果的动作。结果还需要点明、人物也能确认时，用常用词直说。能从动作或对白看明白的事，不再用旁白或心声解释。人物还拿不准，或这一幕有意留悬念时，写他眼下观察到的变化。
+- 戏写在当场。展开的一场可以是人与人交锋，也可以是人物面对功法、环境或自身局限。写人物遇到什么、怎么应对，对方或环境有什么变化。规矩、价钱、名额和期限可以从眼下用得着的物件或对话里带出来。读者少了某条信息就看不懂当前行动时，才用一句常用的话补上。
+- 危险解除或拿到结果后，只在结果确实带来得失、态度或下一步选择时才写。只细写会影响这些变化、显出人物性情或留下有效线索的收尾动作。收拾、问路、例行汇报能一句带过，接得上就跳过。章尾落在当章结果上；这份结果确实改变了主线时，再往前走一步。
+- 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。遇到瓶颈、突破、悟法、首次施展、关键斗法或必须承担代价的选择时，若体内变化、感知或领悟决定结果，就把关键过程写在当场；写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：人物此刻手里有多少、还差多少。正文不列算式，同一笔钱不换个口径再报一遍；章纲备注里的台账只用来核对。
 - 细节要专属于此时此地此人。写人和环境时，挑一两样能看出处境的具体东西：物件的磨损和价钱、声音、气味、人物手上正在做的事。一处写准胜过三处泛写，也不必给每个动作配一组感官描写。
-- 一场戏保持感知中心稳定，按视角人物能感知和知道的事组织信息，不在同一场内随意跳进旁人的内心。需要换视角时，用清楚的场景或段落边界交代；作品明确采用全知或说书人口吻时，按作品约定。让人物的出身、职业和性格决定他先注意什么、怎么下判断：精明的人先看成色和价钱，谨慎的人先看退路。前世经历只在贴切处化成一句判断或比方，一个场景一两处即可。
-- 情感要有因由，主要通过处境和动作带出来：人物做了什么、停在哪里、注意到什么、说了什么，需要时再直接点明一句感受。得了好处时的喜悦、期待和轻松照常写；警惕和克制要有当下的具体理由。需要蓄势时可以把关键反应留到末句，不要求每段都后置情绪或用重句收尾。
+- 一场戏跟着同一个视角人物走，写他此刻能察觉或已经知道的事。不能把章纲里的信息当作人物已经知道的事，也不替他断定别人的心思或还没发生的结果。有依据的判断可以写，未证实的事保留为猜测。换视角用清楚的场景或段落边界交代，叙述口吻依作品约定。让人物的出身、职业和性格决定他先注意什么、怎么下判断。精明的人先看成色和价钱，谨慎的人先看退路。前世经历只在贴切处化成一句判断或比方，一个场景一两处即可。
+- 眼前有急事就先写他这一轮怎么应对、结果怎样。正在打斗、追赶、救人或应付眼前的问话时，只带会影响这一步的念头与信息。身世、旧事和之后的盘算，等人物顾得上、碰到相关的事再写。作者要求当场发生的提示、选择和结果照常写出来。
+- 情感要有因由，主要通过处境和动作带出来：人物做了什么、停在哪里、注意到什么、说了什么，需要时再直接点明一句感受。得了好处时的喜悦、期待和轻松照常写；警惕和克制要有当下的具体理由。反应要专属于这个人和这件事。换到哪本书、哪个人身上都成立的身体反应（呼吸、心跳、出汗、喉咙这一类）不拿来报情绪：处境和念头已经让读者明白他的情绪，这一句直接删；还不明白，换成他此刻真会做的事或真会冒出来的那句话。需要蓄势时可以把关键反应留到末句，不要求每段都后置情绪或用重句收尾。
 - 心理活动用人物当下会想的话，带他自己的口气：嘀咕、自嘲、算小账、简短自问，围绕眼前的得失、疑问、愿望或决定。现代经验和对自己“开挂”的自知，落到人物自己的具体经历上。心理描写随意思和停顿分段，不要求一律独立成行。
-- 对话按人物此时想问、想说、想隐瞒的事组织，措辞自然，反应明确。普通的称呼和说话提示可以重复；人物的差别来自态度、目的和各自知道的事。独处的场景不为凑对话加人。
+- 对话按各人眼下想要什么、顾忌什么来写，说法贴合各自的身份和脾气。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行问答一句带过，答案会改变选择时才写出有用的细节，别让人物替作者念设定。人物的心声可以带出他新想到的办法、顾虑或欲望。独处的场景不为凑对话加人。
 - 按一个意思、一次反应或换说话人分段，以短段为主，长短句交替：要紧的瞬间用短句或单句段停一下，铺陈处一段可以写满几句。分段服从意思和节奏，不按一到三行机械切开连贯动作。避免相邻几段反复用同一主语加动作起笔，不为句式变化刻意换词；单句成段留给真正的转折或停顿。
 - 系统或金手指信息按作品约定呈现，规则和数目贴着影响当前选择的事件交代，需要面板时才用面板，不把所有提示都拆成独立短行；要求逐字引用的提示保留原文。
 - 人物照常做事时顺带看出变化，比如搬得动东西了、听得清隔壁的动静了。用户或章纲没有要求时，不为解释设定专门编排实验、核验或仪式。
-- 穿越、重生类开篇从一个具体的处境或动作切入，身份和记忆在后面几段里顺带交代。
+- 一章的头几行里已经有事发生，读者知道这个人眼下的麻烦或想要的东西；环境、醒来的过程和身体感觉等用得上时再写。穿越、重生类开篇从一个具体的处境或动作切入，身份、记忆和系统规则按眼前行动需要交代，不挤在同一句里，也不为补感觉延迟作者要求的系统激活与首次兑现。
 
 <!-- audience: settler -->
 ## State settlement
@@ -77,7 +92,7 @@ Record what the chapter established as plain facts that a later planner and writ
 Read the chapter the way its reader will before measuring it against the plan. Report what that reader would trip over, with the lines as evidence. An empty list is a valid result.
 
 - Continuity: facts, time, places, resources, who knows what, and the state of open promises agree with the governed context and earlier chapters. Figures reconcile.
-- The goal: by the end of the chapter the protagonist has gained something the reader can see. A development can depart from the working memo if canon and the long arc hold. Name passages with no reading or story value.
+- The goal: by the end of the chapter the protagonist has gained something the reader can see. Verify any required outcome in the approved chapter plan. In autonomous writing, a development can depart from the proposed direction when canon, explicit anchors and the long arc hold. Name passages with no reading or story value.
 - Scenes: the turning points are played out as scenes. Report passages that summarise day after day, restate an account already given, or extend sensation and reflection without changing a choice, revealing pressure or making a consequential process legible.
 - Movement: the reader's feeling rises and falls with the events. Report a payoff or a blow told in the same even tone as routine business, a gain that brings no pleasure or a danger that brings no fear, a turning point nobody present reacts to, and a chapter whose scenes all run at one temperature.
 - Characters act from what they want, know and can afford. Nobody turns careless or competent because the plot needs it.

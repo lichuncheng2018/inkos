@@ -2,7 +2,7 @@
 
 ## Build length before prose
 
-Treat the chapter target as a scene budget, not a request to pad or trim a finished chapter. Assign the available words or characters to two to five scenes according to dramatic work. A scene earns space through action, resistance, discovery, relationship change, or consequence. If the plan cannot spend the budget on real events, fix the plan before drafting.
+Keep the user target and any hard range at the chapter level. Do not divide the target into scene quotas or require a fixed number of scenes. Let causal continuity determine scene boundaries, and let the weight of each event determine how much room it gets. A scene earns space through action, resistance, discovery, relationship change, or consequence; keep routine transitions brief instead of padding them.
 
 ## Dialogue carries pressure
 
@@ -10,4 +10,4 @@ In a confrontation, each meaningful reply changes leverage, reveals a constraint
 
 ## Repair measured drift
 
-When a draft misses its hard range, repair the scenes responsible for the drift. Expand a missing action, consequence, or reaction beat; compress recap, repeated interiority, and duplicated description. Preserve established facts and the chapter's intended turn. Never rewrite the whole chapter merely to hit a number.
+When a draft misses its hard range, repair the scenes responsible for the drift. Complete a missing action or consequence the reader needs, and compress recap, repeated interiority, and duplicated description. Do not add a reaction beat just to reach the number. Preserve established facts and the chapter's intended turn. Never rewrite the whole chapter merely to hit a number.

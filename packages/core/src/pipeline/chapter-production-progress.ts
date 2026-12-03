@@ -1,6 +1,8 @@
-export type ChapterProductionStage = "prepare" | "draft" | "review" | "cleanup" | "reader" | "final-check" | "save";
+export type ChapterProductionStage = "prepare" | "replan" | "draft" | "draft-revision" | "review" | "cleanup" | "reader" | "final-check" | "opening-check" | "save";
 
-export type ChapterProductionStageStatus = "running" | "completed" | "unavailable" | "unchanged" | "reverted";
+export type ChapterProductionStageStatus = "running" | "completed" | "unavailable" | "unchanged" | "reverted" | "skipped";
+
+export type ChapterQualityStatus = "checks_passed" | "needs_attention" | "unavailable";
 
 export interface ChapterProductionProgress {
   readonly startChapterNumber: number;
@@ -9,6 +11,10 @@ export interface ChapterProductionProgress {
   readonly chapters: ReadonlyArray<{
     readonly chapterNumber: number;
     readonly stages: Readonly<Partial<Record<ChapterProductionStage, ChapterProductionStageStatus>>>;
+    readonly completion?: {
+      readonly qualityStatus: ChapterQualityStatus;
+      readonly stateProjection: "pending" | "applied";
+    };
   }>;
 }
 

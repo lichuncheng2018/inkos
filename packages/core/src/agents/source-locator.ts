@@ -4,6 +4,7 @@ import type {AuthorScopeStep} from '../harness/author-text-permission.js';
 import {addressablePhrases} from '../agent/author-quote-addresses.js';
 import {sourceLineBodies} from '../utils/source-text.js';
 import type {RevisionPassage} from './revision-evidence.js';
+import type {Observation} from '../models/observation.js';
 import {BaseAgent} from './base.js';
 import {authorTextScopeRequest,sourceUnits,mergeAuthorTextScopes,type AuthorTextScope,type RetainedLineOperation} from './author-edit-scope.js';
 import {recordExecutionEvidence} from '../harness/execution-evidence.js';
@@ -83,13 +84,16 @@ export class SourceLocatorAgent extends BaseAgent {
     return {wholeDocument:false,selections,reason:decisions.map(d=>d.reason).join('\n')};
   }
 
-  async select(content:string,authorRequest:string,identity:SourceIdentity,step?:AuthorScopeStep):Promise<AuthorTextScope>{
+  async select(content:string,authorRequest:string,identity:SourceIdentity,step?:AuthorScopeStep,observations:readonly Observation[]=[]):Promise<AuthorTextScope>{
+    const observationContext=observations.length?{observations}:{};
+    const observationGuidance=observations.length?[{role:'system' as const,content:'The supplied observations refer to this source edition. When the author refers to the previous review, observations or problems found above, use these findings to resolve that reference to the affected source passages. Findings supply reference context, not independent edit authority or established story facts. Preserve every explicit author restriction; a finding outside the requested subject or passage does not authorize editing it. Do not select the whole document merely because the author asks to fix review findings.'}]:[];
     const paragraphs=sourceUnits(content).paragraphs.filter(paragraph=>!paragraph.lines.every(({text})=>
       /^ {0,3}#{1,6}(?:\s|$)/u.test(text)||/^ {0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/u.test(text.trimEnd())));
     const locate=async()=>(await this.submitStructured([
       {role:'system',content:'Identify only the location the author permits editing. Do not plan replacement prose. The supplied identity describes the complete document available for this operation; other documents named in the request are not inside it. First check that the author permits changing this document. Use none when it is protected or the requested edit belongs exclusively to another document. Use paragraphs only for explicit first/last paragraph counts within this document, and document only for unrestricted rewriting of this document. Otherwise use reference. A positional selection gives its boundary and count. A reference selection gives the author’s exact words for each target.'},
       {role:'system',content:'For this document, enumerate each independent change the author permits here with a short exact author quote. Leave out changes explicitly assigned to a different document. For a single chapter, the independent opening and other chapters are separate documents. Split a request for several corrections into separate targets instead of one summary. Include a fact requested across chapters unless the author explicitly limits it to another document; the next step will determine whether it is present here. Editing selected facts throughout a chapter is reference scope, not document scope. A chapter number is not a paragraph count; an independent opening and a chapter title are separate from chapter prose. Preserve all restrictions on identity, location and surrounding text.'},
-      {role:'user',content:JSON.stringify({authorRequest,documentIdentity:identity})},
+      ...observationGuidance,
+      {role:'user',content:JSON.stringify({authorRequest,documentIdentity:identity,...observationContext})},
     ],{
       name:'submit_edit_location',label:'Locate the author-authorized edit',description:'Resolve the author location without reading or rewriting the prose.',parameters:LocationSchema,
       validate:result=>{
@@ -119,9 +123,9 @@ export class SourceLocatorAgent extends BaseAgent {
     const collect=async(batch:typeof targets):Promise<AuthorTextScope[]>=>{
       const schema=Type.Object(Object.fromEntries(batch.map(target=>[target.id,part])),{additionalProperties:false});
       const run=async()=>{
-        return (await this.submitStructured([...request.messages.slice(0,-1),
+        return (await this.submitStructured([...request.messages.slice(0,-1),...observationGuidance,
           {role:'system',content:'Locate each quoted target in the complete source using the original request. When the author identifies a passage by both its content and its approximate position, locate the passage containing that content. Return an entry for every target. Select all its authorized occurrences; keep unrelated characters protected. If a target is absent here, return empty selections and explain its absence. Targets are additive, not an intersection. Do not let one target suppress another.'},
-          {role:'user',content:JSON.stringify({...JSON.parse(request.messages.at(-1)!.content),targets:batch})},
+          {role:'user',content:JSON.stringify({...JSON.parse(request.messages.at(-1)!.content),targets:batch,...observationContext})},
         ],{name:'submit_author_target_scopes',label:'Locate every requested target',description:'Return source selections or an absence explanation for every requested target.',
           parameters:schema,
           validate:result=>{mergeAuthorTextScopes(content,batch.map(target=>({wholeDocument:false,...result[target.id]!})));return result;},

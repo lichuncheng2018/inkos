@@ -17,6 +17,7 @@ import { numberReviewSource } from '../models/observation.js';
 import {textRangeEditContract,textSelectionEditContract,TextEditRangeSchema,type TextEditRange} from '../utils/text-range-edits.js';
 import { ChapterRewriteToolSchema } from "./reviser-tool.js";
 import {chapterDocumentBody} from '../utils/chapter-document.js';
+import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 import {sourceLineBodies,splitSourceLines} from '../utils/source-text.js';
 import { renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
@@ -68,6 +69,9 @@ export class ReviserAgent extends BaseAgent {
       readonly revisionPlan?: { readonly sharedDecisions: string; readonly chapterInstruction?: string; readonly targetLines?: readonly TextEditRange[] };
       readonly reviewedLines?:{reader:AgentContext;evidence:readonly RevisionPassage[];instruction:string};
       readonly targetText?:string;
+      readonly targetLines?: readonly TextEditRange[];
+      /** Verbatim citations from the current draft's automatic prose review. */
+      readonly cleanupQuotes?: readonly string[];
       readonly candidateText?:string;
       /** Host-resolved immutable source for a chapter stored inside another artifact. */
       readonly authorSource?: {
@@ -98,7 +102,7 @@ export class ReviserAgent extends BaseAgent {
     }));
     chapterContent=normalizedBody;
     const isEnglish = options.language === "en";
-    const reviewObservations = observations.length > 0
+    const observationText = observations.length > 0
       ? observations.map((issue) => [
           `- ${issue.code}: ${issue.summary}`,
           ...(issue.evidence.length > 0
@@ -106,7 +110,7 @@ export class ReviserAgent extends BaseAgent {
             : []),
         ].join("\n")).join("\n")
       : (isEnglish ? "- Follow the user's explicit revision instruction in the governed context." : "- 按 governed context 中的用户明确修订要求执行。");
-    const observationList = [options.instruction, reviewObservations].filter(Boolean).join("\n\n");
+    const observationList = [options.instruction, observationText].filter(Boolean).join("\n\n");
     const context = renderNarrativeSelectedContext(options.contextPackage.selectedContext, options.language);
     const lengthBlock = options.lengthSpec
       ? (isEnglish
@@ -123,7 +127,12 @@ export class ReviserAgent extends BaseAgent {
     let scopeSource=chapterContent;
     let operationBound=false;
     if(authorRequest&&(options.authorSource||predatesRequest)){
-      const select=(source:string,request:string,step?:AuthorScopeStep)=>new SourceLocatorAgent(this.ctx).select(source,request,{kind:'chapter',chapterNumber,title:options.chapterTitle},step);
+      const reviewReferences=(source:string)=>{
+        const targetHash=chapterReviewContentHash(source,chapterNumber);
+        return observations.filter(observation=>(observation.assessment==='issue'||observation.assessment==='observation')
+          && observation.category!=='execution' && observation.targetHash===targetHash);
+      };
+      const select=(source:string,request:string,step?:AuthorScopeStep)=>new SourceLocatorAgent(this.ctx).select(source,request,{kind:'chapter',chapterNumber,title:options.chapterTitle},step,reviewReferences(source));
       if(options.authorSource){
         scopeSource=body(options.authorSource.content);
         const check=options.reviewedLines;
@@ -132,7 +141,7 @@ export class ReviserAgent extends BaseAgent {
           lines:plannedRanges.map(r=>r.startLine),instruction:check.instruction,evidence:check.evidence,
         } : undefined;
         const permission=await resolveAuthorTextPermission({projectRoot:this.ctx.projectRoot,...options.authorSource,
-          originalContent:scopeSource,currentContent:chapterContent,authorRequest,selectorVersion:8,select,
+          originalContent:scopeSource,currentContent:chapterContent,authorRequest,selectorVersion:8,observations:reviewReferences(scopeSource),select,
           operation:subset && check ? {key:JSON.stringify({v:1,chapterNumber,model:check.reader.model,subset}),
             select:()=>new SourceLocatorAgent(check.reader).selectReviewedLines(scopeSource,authorRequest,{kind:'chapter',chapterNumber,title:options.chapterTitle},subset)} : undefined});
         if("kind" in permission){
@@ -151,7 +160,7 @@ export class ReviserAgent extends BaseAgent {
       }else if(originalArtifact?.currentRevisionId&&baseline){
         const original=await readArtifactRevision({projectRoot:this.ctx.projectRoot,workId:baseline.id,artifactId:originalArtifact.id,revisionId:originalArtifact.currentRevisionId});
         scopeSource=body(original.bytes.toString('utf8'));
-        authorized=await resolveAuthorTextPermission({projectRoot:this.ctx.projectRoot,workId:baseline.id,artifactId:originalArtifact.id,revisionId:original.revision.id,originalContent:scopeSource,currentContent:chapterContent,authorRequest,selectorVersion:8,select});
+        authorized=await resolveAuthorTextPermission({projectRoot:this.ctx.projectRoot,workId:baseline.id,artifactId:originalArtifact.id,revisionId:original.revision.id,originalContent:scopeSource,currentContent:chapterContent,authorRequest,selectorVersion:8,observations:reviewReferences(scopeSource),select});
       }else authorized=authorTextScopeContract(chapterContent,await select(chapterContent,authorRequest));
     }
     const scopedAuthorRequest = authorRequest && authorized
@@ -193,9 +202,9 @@ export class ReviserAgent extends BaseAgent {
     const outputBudget = Math.min(this.ctx.client.defaults.maxTokens, Math.max(8192, Math.ceil((options.lengthSpec?.target ?? chapterContent.length) * 4) + 8192));
     const nearestSpec = options.keepNearestLength ? options.lengthSpec : undefined;
     const output = scoped
-      ? await this.submitSpotFix(messages, chapterContent, outputBudget, options.lengthSpec,options.targetText??(operationBound?undefined:plannedRanges),options.onCandidate,authorized,mode==='spot-fix',nearestSpec,channel==="text"?options.language:undefined)
+      ? await this.submitSpotFix(messages, chapterContent, outputBudget, options.lengthSpec,options.targetLines??options.targetText??(operationBound?undefined:plannedRanges),options.onCandidate,authorized,mode==='spot-fix',nearestSpec,channel==="text"?options.language:undefined,options.cleanupQuotes)
       : channel === "text"
-        ? await this.writeRewrite(messages, outputBudget, options.language, options.lengthSpec, body, nearestSpec, revisionTemperature(mode))
+        ? await this.writeRewrite(messages, outputBudget, options.language, options.lengthSpec, body, nearestSpec, revisionTemperature(mode), options.onCandidate)
         : await this.submitRewrite(messages, outputBudget, options.lengthSpec,body,nearestSpec,revisionTemperature(mode),options.onCandidate);
 
     const wordCount = options.lengthSpec
@@ -216,6 +225,7 @@ export class ReviserAgent extends BaseAgent {
     selectOperationRanges=false,
     nearestSpec?: LengthSpec,
     textLanguage?: "zh" | "en",
+    cleanupQuotes?: readonly string[],
   ): Promise<ReviseOutput> {
     let planUsage={promptTokens:0,completionTokens:0,totalTokens:0};
     let contract:ReturnType<typeof textRangeEditContract>|ReturnType<typeof textSelectionEditContract>|ReturnType<typeof authorTextScopeContract>;
@@ -257,6 +267,9 @@ export class ReviserAgent extends BaseAgent {
     const nearest=nearestLengthAttempt<Record<string,string>>(nearestSpec);
     const accept=async(result:Record<string,string>)=>{
       const candidate=contract.apply(result);
+      if (cleanupQuotes && textLanguage && !candidate.trim()) {
+        throw proseRejection("WORKER_RESULT_INVALID", textLanguage, "Keep the chapter's story and outcome.", "保留本章发生的事和结果，不能省掉整章正文。");
+      }
       await onCandidate?.(candidate);
       nearest.observe(result,candidate);
       try{assertChapterLength(candidate,lengthSpec);}
@@ -266,13 +279,14 @@ export class ReviserAgent extends BaseAgent {
         throw Object.assign(new Error(JSON.stringify({code:failure.code,...failure.delivery,scope:"selected_ranges",replacementBudget,
           fieldLengths:fieldLengths(result),candidateCommitted:false,
           instruction:"Adjust only the named replacement fields to meet the shared chapter length range. Preserve the current facts and all protected text."})),
-          {code:failure.code,delivery:failure.delivery});
+          {code:failure.code,delivery:failure.delivery,adjustment:failure.adjustment});
       }
       return result;
     };
     const { result, usage } = textLanguage
       ? await this.writeRangeReplacements(messages,originalChapter,contract.ranges.map((range,index)=>({
           field:replacementFields[index]!,content:range.content,
+          canOmit: cleanupQuotes?.some(quote => quote.trim() === range.content.trim()),
           start:"startOffset" in range?range.startOffset:splitSourceLines(originalChapter).slice(0,range.startLine-1).join("").length,
         })),replacementBudget,textLanguage,maxTokens,accept).catch(error=>nearest.recover(error))
       : await this.submitStructured([...messages,{role:'user',content:JSON.stringify({editableRanges,replacementBudget,instruction:'Submit only replacement text in each named field. Read protectedPrefix, your proposed replacement and protectedSuffix together as one sentence. Keep the wording and punctuation supplied by either neighbor in that neighbor. These selections identify the original authorized source, even if the current revision split a selection into multiple paragraphs. Continue improving the current prose within that same permission. The replacement budget is shared by all fields, not per field. Allocate it across the selections before writing. Rephrase redundant wording to make room for the requested change while preserving established facts. For non-whitespace-characters, punctuation, Latin letters and digits also count; only whitespace is excluded. Keep the original trailing newline when present. Preserve all source bytes outside the selected ranges.'})}], {
@@ -348,12 +362,14 @@ export class ReviserAgent extends BaseAgent {
     normalizeContent: (content: string) => string,
     nearestSpec: LengthSpec | undefined,
     temperature: number,
+    onCandidate?: (content: string) => Promise<void>,
   ): Promise<ReviseOutput> {
     const nearest = nearestLengthAttempt<string>(nearestSpec);
-    const { result, usage } = await this.writeProse(messages, { temperature, maxTokens, language }, (reply) => {
+    const { result, usage } = await this.writeProse(messages, { temperature, maxTokens, language }, async (reply) => {
       const revisedContent = normalizeContent(parseChapterDraftText(reply).content);
       if (!revisedContent.trim()) throw proseRejection("CHAPTER_BODY_EMPTY", language, "the reply contained no chapter prose", "回复里没有正文");
       nearest.observe(revisedContent, revisedContent);
+      await onCandidate?.(revisedContent);
       assertChapterLength(revisedContent, lengthSpec);
       return revisedContent;
     }).catch((error) => nearest.recover(error));
@@ -412,12 +428,13 @@ export class ReviserAgent extends BaseAgent {
   }
 }
 
-type SourceSpan = { readonly field: string; readonly content: string; readonly start: number };
+type SourceSpan = { readonly field: string; readonly content: string; readonly start: number; readonly canOmit?: boolean };
 type ReplacementBudget = { readonly countingMode: LengthSpec["countingMode"]; readonly minimum: number; readonly maximum?: number };
 
 const PASSAGE_MARKER = /^[ \t]*(?:【\s*第?\s*(\d+)\s*处\s*】|\[\s*Passage\s+(\d+)\s*\])[ \t]*[:：]?[ \t]*$/iu;
 /** Shorter lines (a beat, an ellipsis, a sound) can legitimately repeat next to themselves. */
 const ECHO_MIN_CHARS = 12;
+const OMIT_PASSAGE = "[[OMIT]]";
 
 function proseRejection(code: string, language: "zh" | "en", en: string, zh: string): Error {
   return Object.assign(new Error(language === "en" ? en : zh), { code, notice: language === "en" ? en : zh });
@@ -444,12 +461,14 @@ function rangeRewriteRequest(
           `[Passage ${position + 1}]`,
           before && `Before it (stays as it is):\n${before}`,
           `Rewrite this:\n${span.content.trim()}`,
+          span.canOmit && `If this entire passage repeats what the reader already knows or adds only routine detail, and removing it loses no fact or consequence the scene needs, you may return only ${OMIT_PASSAGE} for this passage.`,
           after && `After it (stays as it is):\n${after}`,
         ]
       : [
           `【第${position + 1}处】`,
           before && `上文（不改）：\n${before}`,
           `原文（重写这一段）：\n${span.content.trim()}`,
+          span.canOmit && `若整处只有重复解释或无用过场，直接跳过仍能看清发生了什么，也没有丢掉必要事实或后果，可在这一处只交 ${OMIT_PASSAGE}。`,
           after && `下文（不改）：\n${after}`,
         ]).filter(Boolean).join("\n\n");
   });
@@ -460,6 +479,8 @@ function rangeRewriteRequest(
     ? [budget.minimum > 0 ? `at least ${budget.minimum}` : "", budget.maximum !== undefined ? `at most ${budget.maximum}` : ""].filter(Boolean).join(" and ")
     : [budget.minimum > 0 ? `不少于${budget.minimum}字` : "", budget.maximum !== undefined ? `不多于${budget.maximum}字` : ""].filter(Boolean).join("、"));
   const several = spans.length > 1;
+  const markers = several ? spans.map((_, i) => english ? `[Passage ${i + 1}]` : `【第${i + 1}处】`).join("\n") : "";
+  const cleanup = spans.some(span => span.canOmit !== undefined);
   return english
     ? [
         `## ${several ? `${spans.length} passages` : "The passage"} to rewrite`,
@@ -468,11 +489,13 @@ function rangeRewriteRequest(
         [
           "- Write only the prose that replaces what is marked for rewriting, as plain text: no explanation, heading, quotation wrapper or code fence, and do not copy in the text before or after it.",
           ...(several ? [`- Put a line reading [Passage N] before each one and give all ${spans.length} in order.`] : []),
-          "- The replacement reads as if written in one sitting with the text around it: the same narrator, sentences and paragraphs of about the same size, joining the last line before it and the first line after it. Do not repeat what those lines already tell.",
+          "- Keep the narrator's voice and join the lines on either side naturally. Do not repeat what they already tell.",
           "- Facts, figures, names and events stay. Text quoted verbatim in the story, such as system notices, stays word for word.",
-          `- Length: about that of the original unless the request says otherwise${current === undefined ? "." : ` (the original ${several ? "passages come" : "comes"} to ${current} ${budget!.countingMode === "en_words" ? "words" : "characters"})${bounds ? `; the replacement in total: ${bounds}.` : "."}`}`,
+          cleanup ? `- Keep only what the scene needs.${bounds ? ` Combined replacement length for the chapter's hard limits: ${bounds}.` : ""}` :
+            `- Length: about that of the original unless the request says otherwise${current === undefined ? "." : ` (the original ${several ? "passages come" : "comes"} to ${current} ${budget!.countingMode === "en_words" ? "words" : "characters"})${bounds ? `; the replacement in total: ${bounds}.` : "."}`}`,
         ].join("\n"),
-      ].join("\n\n")
+        markers && `Use the following marker lines in order and put only the corresponding replacement immediately below each one:\n${markers}`,
+      ].filter(Boolean).join("\n\n")
     : [
         `## 要重写的地方${several ? `（共${spans.length}处）` : ""}`,
         ...passages,
@@ -480,11 +503,13 @@ function rangeRewriteRequest(
         [
           "- 只写用来替换“原文”的正文，直接写：不解释，不加标题、引号包裹或代码块，上文和下文不要抄进来。",
           ...(several ? [`- 每一处前面单独一行写【第N处】，按顺序把${spans.length}处给全。`] : []),
-          "- 写出来要像和上文、下文一口气写下来的：同一个叙述口气，句子长短和分段疏密相近，接得上上文最后一句和下文第一句；上文下文已经交代过的事不再说一遍。",
+          "- 沿用人物和叙述者的口气，让上下文自然接上。上下文已经交代清楚的事省掉。",
           "- 事实、数字、人名和事件不变；系统提示这类在故事里原样出现的文字逐字保留。",
-          `- 篇幅：请求没有另外要求时和原文相当${current === undefined ? "。" : `（原文${several ? "这几处合计" : ""}${current}${budget!.countingMode === "en_words" ? "词" : "字"}）${bounds ? `；替换文字合计${bounds}。` : "。"}`}`,
+          cleanup ? `- 只留下这场戏用得上的内容。${bounds ? `按全章硬性上下限折算，替换文字合计${bounds}。` : ""}` :
+            `- 篇幅：请求没有另外要求时和原文相当${current === undefined ? "。" : `（原文${several ? "这几处合计" : ""}${current}${budget!.countingMode === "en_words" ? "词" : "字"}）${bounds ? `；替换文字合计${bounds}。` : "。"}`}`,
         ].join("\n"),
-      ].join("\n\n");
+        markers && `按顺序使用下面的标记行，每行标记后直接写对应的替换正文：\n${markers}`,
+      ].filter(Boolean).join("\n\n");
 }
 
 /** Split a plain-text reply into one replacement per span and fit each to the bytes around its span. */
@@ -499,10 +524,17 @@ function bindRangeReplies(
   const unmarked: string[] = [];
   let current = unmarked;
   for (const line of text.split("\n")) {
-    const marker = PASSAGE_MARKER.exec(line);
+    const markerLine = line.trim().replace(/^#{1,6}[ \t]+/u, "").replace(/^\*\*(.+)\*\*$/u, "$1");
+    const marker = PASSAGE_MARKER.exec(markerLine);
     if (!marker) { current.push(line); continue; }
+    const index = Number(marker[1] ?? marker[2]);
+    if (index < 1 || index > spans.length || marked.has(index)) {
+      throw proseRejection("WORKER_RESULT_INVALID", language,
+        "Use each supplied passage marker once and give a replacement for every passage.",
+        "每个给出的段落标记只写一次，并交齐对应的替换正文。");
+    }
     current = [];
-    marked.set(Number(marker[1] ?? marker[2]), current);
+    marked.set(index, current);
   }
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const separator = /\S[ \t]*\r?\n[ \t]*\r?\n/.test(source) ? eol + eol : eol;
@@ -512,6 +544,10 @@ function bindRangeReplies(
     const before = nearbyLines(source.slice(0, span.start), -2);
     const after = nearbyLines(source.slice(span.start + span.content.length), 2);
     const paragraphs = lines.map((line) => line.trim()).filter(Boolean);
+    if (span.canOmit !== undefined && paragraphs.some(line => line.includes(OMIT_PASSAGE))) {
+      if (span.canOmit && paragraphs.length === 1 && paragraphs[0] === OMIT_PASSAGE) return [span.field, ""] as const;
+      throw proseRejection("WORKER_RESULT_INVALID", language, "Return the necessary prose for this passage.", "请交回这一处仍需保留的正文。");
+    }
     // A model sometimes hands the surrounding lines back along with its replacement.
     const echoes = (line: string | undefined, context: string[]) => line !== undefined && line.length >= ECHO_MIN_CHARS && context.includes(line);
     while (paragraphs.length > 1 && echoes(paragraphs[0], before)) paragraphs.shift();

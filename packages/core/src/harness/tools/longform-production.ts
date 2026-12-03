@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { Type, type Static } from "@mariozechner/pi-ai";
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import type { PipelineRunner } from "../../pipeline/runner.js";
-import type { ChapterProductionProgress } from "../../pipeline/chapter-production-progress.js";
+import type { ChapterProductionProgress, ChapterQualityStatus } from "../../pipeline/chapter-production-progress.js";
 import type { ActionPayload } from "../../interaction/action-envelope.js";
 import { DEFAULT_REVISE_MODE, type ReviseMode } from "../../agents/reviser.js";
 import type { ActivatedSkillGuidance } from "../../agent/skill-tool.js";
@@ -14,6 +14,8 @@ import { runAsWorkflowTrajectory } from "../../llm/agent-trajectory.js";
 import {StateManager} from "../../state/manager.js";
 import type {WorkManifest} from "../contracts.js";
 import {BOOK_PLATFORM, type BookConfig} from "../../models/book.js";
+import type { Observation } from "../../models/observation.js";
+import { reviewChapterOpening } from "../../pipeline/opening-review.js";
 
 interface LongformToolOptions {
   readonly activeWork?: {readonly work:WorkManifest;readonly projectRoot:string};
@@ -85,14 +87,28 @@ const ReviewChapterParams = Type.Object({
   chapterNumber: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 
+const DraftOpeningParams = Type.Object({
+  bookId: Type.Optional(Type.String()),
+  instruction: Type.Optional(Type.String({ description: "Only the author's explicit requirements for this opening." })),
+});
+
+const ReviewOpeningParams = Type.Object({
+  bookId: Type.Optional(Type.String()),
+  content: Type.String({ minLength: 1, description: "Exact opening or first-chapter prose. Only its first 500 characters are sent to the reviewer." }),
+});
+
 const ReviseChapterParams = Type.Object({
+  selection: Type.Optional(Type.Object({
+    reviewedContentHash: Type.String({ minLength: 1 }),
+    issueIds: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+  }, { additionalProperties: false })),
   targetText:Type.Optional(Type.String({minLength:1,description:'Exact unique source excerpt to replace, without display line-number prefixes. Required for AIGC/Zhuque yellow or suspected spans so surrounding prose stays unchanged. Several spans: one call per excerpt, or list them in instruction and omit this field.'})),
   instruction: Type.String(),
   bookId: Type.Optional(Type.String()),
   chapterNumber: Type.Optional(Type.Integer({ minimum: 1 })),
   mode: Type.Optional(Type.Union([
     Type.Literal("spot-fix"), Type.Literal("polish"), Type.Literal("rewrite"),
-    Type.Literal("rework"), Type.Literal("anti-detect"),
+    Type.Literal("rework"), Type.Literal("anti-detect"), Type.Literal("regenerate"),
   ])),
 });
 
@@ -103,6 +119,13 @@ const StyleGuideParams = Type.Object({
 
 function textResult<T>(text: string, details: T): AgentToolResult<T> {
   return { content: [{ type: "text", text }], details };
+}
+
+function chapterQualityStatus(observations: readonly Observation[], unavailable = false): ChapterQualityStatus {
+  const contentFindings = observations.filter(({ category }) => category === undefined || category === "quality");
+  if (contentFindings.some(({ assessment }) => assessment === "issue")) return "needs_attention";
+  if (unavailable || contentFindings.some(({ assessment }) => assessment === "unavailable")) return "unavailable";
+  return "checks_passed";
 }
 
 function resolveBookId(tool: string, requested: string | undefined, activeBookId: string | null): string {
@@ -259,7 +282,7 @@ export function createWriteChaptersTool(
   return {
     name: "write_chapters",
     label: "Write chapters",
-    description: "Write a specific consecutive range of new chapters. startChapterNumber must match the next unwritten chapter; an existing or skipped range is rejected before generation. Inspect existing chapters for review, revision or export instead of resending an already completed writing range. The pipeline automatically reviews and revises prose as needed, then publishes accepted chapters and story state. A stopped range preserves already published chapters and reports the reason.",
+    description: "Write a specific consecutive range of new chapters. startChapterNumber must match the next unwritten chapter; an existing or skipped range is rejected before generation. Inspect existing chapters for review, revision or export instead of resending an already completed writing range. The pipeline reviews the prose, applies focused revisions supported by the cited source, then publishes accepted chapters and story state. A stopped range preserves already published chapters and reports the reason. Call revise_chapter separately only if the user requests a revision.",
     parameters: WriteChaptersParams,
     async execute(_toolCallId, params: Static<typeof WriteChaptersParams>, signal, onUpdate) {
         const bookId = resolveBookId("write_chapters", params.bookId, activeBookId);
@@ -279,7 +302,7 @@ export function createWriteChaptersTool(
           onStage(chapterNumber, stage, status) {
             const last = chapterProduction.chapters.at(-1);
             const existing = last?.chapterNumber === chapterNumber ? last : undefined;
-            const chapter = { chapterNumber, stages: { ...existing?.stages, [stage]: status } };
+            const chapter = { ...existing, chapterNumber, stages: { ...existing?.stages, [stage]: status } };
             chapterProduction = {
               ...chapterProduction,
               chapters: [...(existing ? chapterProduction.chapters.slice(0, -1) : chapterProduction.chapters), chapter],
@@ -287,8 +310,22 @@ export function createWriteChaptersTool(
             report("");
           },
           onChapterComplete(result, completed, total) {
-            chapterProduction = { ...chapterProduction, completedCount: completed };
-            report(`Completed chapter ${result.chapterNumber} (${completed}/${total}).`);
+            const last = chapterProduction.chapters.at(-1);
+            const existing = last?.chapterNumber === result.chapterNumber ? last : undefined;
+            const chapter: ChapterProductionProgress["chapters"][number] = {
+              chapterNumber: result.chapterNumber,
+              stages: { ...existing?.stages, save: "completed" },
+              completion: {
+                qualityStatus: chapterQualityStatus(result.review.observations, result.review.unavailable || !result.review.reviewedContentHash),
+                stateProjection: result.pendingStateProjection ? "pending" : "applied",
+              },
+            };
+            chapterProduction = {
+              ...chapterProduction,
+              completedCount: completed,
+              chapters: [...(existing ? chapterProduction.chapters.slice(0, -1) : chapterProduction.chapters), chapter],
+            };
+            report(`Saved chapter ${result.chapterNumber} (${completed}/${total}).${result.pendingStateProjection ? " Story state is pending before continuation." : ""}`);
           },
         }));
         const first = results[0];
@@ -298,7 +335,13 @@ export function createWriteChaptersTool(
           status:checked.some(result=>result.delivery!.status==="needs_revision")?"needs_revision":"checks_passed",
           chapters:checked.map(result=>({chapterNumber:result.chapterNumber,...result.delivery})),
         }:undefined;
-        return textResult(`Completed ${results.length} chapter(s) for "${bookId}".`, {
+        const qualityStatus = chapterQualityStatus(observations, results.some((result) => result.review.unavailable || !result.review.reviewedContentHash));
+        const revisionApplied = results.some(result=>result.revisionApplied === true);
+        const revisionSummary = revisionApplied ? "Automatic prose changes were applied." : "No automatic prose changes were reported.";
+        const qualitySummary = qualityStatus === "needs_attention" ? "Quality review needs attention." : qualityStatus === "unavailable" ? "Quality review was unavailable." : "No unresolved quality issue was reported.";
+        const stateProjection = results.some(result => result.pendingStateProjection) ? "pending" : "applied";
+        const projectionSummary = stateProjection === "pending" ? " Story state is pending before continuation." : "";
+        return textResult(`Saved ${results.length} chapter(s) for "${bookId}". ${revisionSummary} ${qualitySummary}${projectionSummary}`, {
           kind: results.length === 1 ? "chapter_written" : "chapters_written",
           workId: bookId,
           bookId,
@@ -307,6 +350,9 @@ export function createWriteChaptersTool(
           endChapterNumber: results.at(-1)?.chapterNumber ?? params.startChapterNumber,
           completedCount: results.length,
           ...(results.at(-1)?.workCompleted ? { workCompleted: true } : {}),
+          revisionApplied,
+          qualityStatus,
+          stateProjection,
           chapterProduction,
           reviewedChapters: results.flatMap(result=>!result.review.unavailable&&result.review.reviewedContentHash
             ?[{chapterNumber:result.chapterNumber,contentHash:result.review.reviewedContentHash}]:[]),
@@ -318,6 +364,7 @@ export function createWriteChaptersTool(
                 chapterNumber: first.chapterNumber,
                 title: first.title,
                 wordCount: first.wordCount,
+                ...(first.openingReview ? { openingReview: first.openingReview } : {}),
                 ...(first.contextTrace ? { contextTrace: first.contextTrace } : {}),
               }
             : {}),
@@ -325,11 +372,52 @@ export function createWriteChaptersTool(
             chapterNumber: result.chapterNumber,
             title: result.title,
             wordCount: result.wordCount,
+            revisionApplied: result.revisionApplied === true,
+            qualityStatus: chapterQualityStatus(result.review.observations, result.review.unavailable || !result.review.reviewedContentHash),
             observations: result.review.observations,
+            ...(result.openingReview ? { openingReview: result.openingReview } : {}),
             ...(result.pendingStateProjection ? {pendingStateProjection:result.pendingStateProjection} : {}),
             ...(result.contextTrace ? { contextTrace: result.contextTrace } : {}),
           })),
         });
+    },
+  };
+}
+
+export function createDraftChapterOpeningTool(
+  pipeline: PipelineRunner,
+  activeBookId: string,
+  options: LongformToolOptions = {},
+): AgentTool<typeof DraftOpeningParams> {
+  return {
+    name: "draft_chapter_opening",
+    label: "Draft the first 500 characters",
+    description: "Draft only the first-chapter opening and independently assess its reading quality. Use for an opening-only request. It does not change the saved chapter or story state.",
+    parameters: DraftOpeningParams,
+    async execute(_toolCallId, params, signal) {
+      const bookId = resolveBookId("draft_chapter_opening", params.bookId, activeBookId);
+      const opening = await runPipeline(pipeline, signal, options, () => pipeline.draftChapterOpening(bookId, params.instruction?.trim() || undefined));
+      return textResult(opening.content, { kind: "chapter_opening_draft", workId: bookId, ...opening, openingReview: opening.review });
+    },
+  };
+}
+
+export function createReviewChapterOpeningTool(
+  pipeline: PipelineRunner,
+  activeBookId: string,
+  options: LongformToolOptions = {},
+): AgentTool<typeof ReviewOpeningParams> {
+  return {
+    name: "review_chapter_opening",
+    label: "Blind review of the first 500 characters",
+    description: "Assess an opening independently from the outline, author notes, later prose and full-chapter continuity review. Pass exact prose, not descriptions or prior review findings.",
+    parameters: ReviewOpeningParams,
+    async execute(_toolCallId, params, signal) {
+      const bookId = resolveBookId("review_chapter_opening", params.bookId, activeBookId);
+      const review = await runPipeline(pipeline, signal, options, () => reviewChapterOpening(
+        pipeline.createAgentContext("chapter-opening-reviewer", bookId), params.content, options.language ?? "zh",
+      ));
+      return textResult(review.summary, { kind: "chapter_opening_review", workId: bookId, openingReview: review });
     },
   };
 }
@@ -371,17 +459,45 @@ export function createReviseChapterTool(
   return {
     name: "revise_chapter",
     label: "Revise chapter",
-    description: "Revise one persisted chapter using source-bound edits by default. Default mode is spot-fix. For AIGC/Zhuque yellow or suspected excerpts, set mode=spot-fix and bind targetText to each flagged source excerpt so surrounding prose stays unchanged; several spans may be separate calls. Request rewrite mode only for an author-authorized whole-chapter rewrite. Check changedRegion for the actual edit and editPermission for the author's allowed original selections. A wider delegated instruction cannot change protected passages; do not keep retrying edits outside those selections. Use polish, rework or anti-detect only when the user asked for that kind of change, never to clear a fresh chapter's review observations.",
+    description: "Revise one persisted chapter using source-bound edits by default. Default mode is spot-fix. For AIGC/Zhuque yellow or suspected excerpts, set mode=spot-fix and bind targetText to each flagged source excerpt so surrounding prose stays unchanged; several spans may be separate calls. Use mode=regenerate only when the author explicitly asks to generate that existing chapter again from its plan and canon; do not pass targetText. Use rewrite for an author-authorized rewrite of the existing prose. Check changedRegion for the actual edit and editPermission for the author's allowed original selections. A wider delegated instruction cannot change protected passages; do not keep retrying edits outside those selections. Use polish, rework or anti-detect only when the user asked for that kind of change, never to clear a fresh chapter's review observations.",
     parameters: ReviseChapterParams,
     async execute(_toolCallId, params: Static<typeof ReviseChapterParams>, signal) {
         const bookId = resolveBookId("revise_chapter", params.bookId, activeBookId);
-        const mode = (params.mode ?? DEFAULT_REVISE_MODE) as ReviseMode;
         const skills = activatedSkills(options, "reviser");
+        if (params.selection && ((params.mode ?? DEFAULT_REVISE_MODE) !== "spot-fix" || params.targetText !== undefined)) {
+          throw Object.assign(new Error("Selected review issues require spot-fix mode and cannot be combined with a separate target text."), {code:"CHAPTER_REVIEW_SELECTION_MODE_INVALID"});
+        }
+        if (params.mode === "regenerate" && params.targetText !== undefined) {
+          throw Object.assign(new Error("regenerate mode replaces a complete chapter and cannot target a source excerpt."), {code:"CHAPTER_REGENERATE_TARGET_NOT_SUPPORTED"});
+        }
+        if (params.mode === "regenerate") {
+          const result = await runPipeline(pipeline, signal, options, () => pipeline.regenerateChapter(bookId, params.chapterNumber, params.instruction));
+          return textResult(
+            result.changed ? `Regenerated chapter ${result.chapterNumber} from its plan and canon.` : `Chapter ${result.chapterNumber} was unchanged.`,
+            {
+              kind: "chapter_revision",
+              workId: bookId,
+              bookId,
+              chapterNumber: result.chapterNumber,
+              mode: "regenerate",
+              wordCount: result.wordCount,
+              changed: result.changed,
+              revisionApplied: result.changed,
+              changedRegion: result.changedRegion,
+              observations: result.observations,
+              qualityStatus: chapterQualityStatus(result.observations, !result.reviewedContentHash),
+              reviewedChapters: result.reviewedContentHash ? [{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}] : [],
+              ...(result.delivery ? {delivery:result.delivery} : {}),
+              skillIds: skills.map((skill) => skill.skill.id),
+            },
+          );
+        }
+        const mode = (params.mode ?? DEFAULT_REVISE_MODE) as ReviseMode;
         const result = await runPipeline(
           pipeline,
           signal,
           options,
-          () => pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction,{targetText:params.targetText}),
+          () => pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction,{targetText:params.targetText},params.selection),
         );
         return textResult(
           result.changed ? `Revised chapter ${result.chapterNumber}.` : `Chapter ${result.chapterNumber} was unchanged.`,
@@ -396,6 +512,7 @@ export function createReviseChapterTool(
             changedRegion:result.changedRegion,
             ...(result.editPermission ? {editPermission:result.editPermission} : {}),
             observations: result.observations,
+            qualityStatus: chapterQualityStatus(result.observations, !result.reviewedContentHash),
             reviewedChapters:result.reviewedContentHash?[{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}]:[],
             ...(result.delivery?{delivery:result.delivery}:{}),
             skillIds: skills.map((skill) => skill.skill.id),

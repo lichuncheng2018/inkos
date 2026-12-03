@@ -184,6 +184,7 @@ describe("guardedPiNonStreaming", () => {
         modelOverrides: { writer: { reasoningEffort: "xhigh" } },
       }).createAgentContext("writer", "generic");
       const calls:string[]=[];
+      const prose = "Mara returns the sealed receipt. The owner has written \"Chapter 1: Return\" across the back in pencil. When he finally recognizes the handwriting, he stops counting the coins and brings the paper to the window. He checks the seal against the wax impression on the envelope before signing his name beneath hers.";
       fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
         const body=JSON.parse(String(init.body)),name=body.tools?.[0]?.function?.name??"plain_text";calls.push(name);
         expect(body.reasoning_effort).toBe("xhigh");
@@ -191,13 +192,23 @@ describe("guardedPiNonStreaming", () => {
           expect(body.messages[0].content).toContain("information gap");
           expect(body.messages[0].content).toContain("table of contents");
           const prompt=body.messages.findLast((message:{role:string})=>message.role==="user").content as string;
-          const [task, reference] = prompt.split("## Continuity reference");
+          // Reference material first; the plan, how to use it and the hand-in standard are read last.
+          const [reference, task] = prompt.split("## Current chapter plan");
+          expect(reference).toContain("Write chapter 1.");
+          expect(reference).toContain("## Continuity reference");
           expect(reference).toContain("Continuity notes (check only)");
           expect(reference).toContain("The safe contains three receipts.");
           expect(reference).toContain("Mara retains the sealed receipt");
           expect(task).toContain("The owner checks the seal before accepting the receipt.");
+          expect(task).toContain("## Goal\n- Return the receipt");
           expect(task).not.toContain("The safe contains three receipts.");
-          return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Chapter 1: Return\n\nMara returns the sealed receipt. The owner checks the seal and accepts it."}}]}));
+          const staging = task.indexOf("Choose the staging and dialogue");
+          expect(staging).toBeGreaterThan(task.indexOf("The owner checks the seal"));
+          expect(task.indexOf("Output the chapter directly")).toBeGreaterThan(staging);
+          expect(task).toContain("what it changes for the viewpoint character");
+          expect(task).toContain("summarize any necessary report of an event the reader already saw");
+          expect(task.trimEnd().endsWith("Add no commentary, preamble or notes.")).toBe(true);
+          return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{role:"assistant",content:`Chapter 1: Return\n\n${prose}`}}]}));
         }
         const args={factOps:{upsert:[]},hookOps:{upsert:[],resolve:[]},chapterSummary:{title:"Return",characters:"Mara",events:"Receipt returned",stateChanges:"Receipt returned.",hookActivity:"",mood:"calm",chapterType:"resolution"}};
         return new Response(JSON.stringify({choices:[{finish_reason:"tool_calls",message:{tool_calls:[{id:name,type:"function",function:{name,arguments:JSON.stringify(args)}}]}}]}));
@@ -205,7 +216,7 @@ describe("guardedPiNonStreaming", () => {
       const chapter=await new WriterAgent(writerContext).writeChapter({book:JSON.parse(original),bookDir:join(root,"works/generic/source"),chapterNumber:1,chapterIntent:"Return the receipt",chapterMemo:{chapter:1,goal:"Return the receipt",body:"## Scenes\nThe owner checks the seal before accepting the receipt.\n## Notes\nThe safe contains three receipts.",threadRefs:[]},contextPackage:{chapter:1,selectedContext:[{source:"story/parent_canon.md",reason:"Original ownership",excerpt:canon,protection:"protected"}]}});
       expect(chapter.chapterNumber).toBe(1);
       expect(chapter.title).toBe("Return");
-      expect(chapter.content).toBe("Mara returns the sealed receipt. The owner checks the seal and accepts it.");
+      expect(chapter.content).toBe(prose);
       expect(chapter.postSettlement).toBe("Receipt returned.");
       expect(calls).toEqual(["plain_text","submit_runtime_state_delta"]);
     }finally{evictAgentCache('initialization');await rm(root,{recursive:true,force:true});}
@@ -215,7 +226,8 @@ describe("guardedPiNonStreaming", () => {
     const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl, model: model.id, apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
     const title = language === "en" ? "The Train Beneath the Sea" : "海底列车";
     const instruction = language === "en" ? `Use the chapter title "${title}" exactly.` : `本章标题用「${title}」。`;
-    const prose = "车厢在隧道里摇晃。".repeat(500) + "\n\n车窗外，一条鱼游了过去。";
+    const opening = language === "en" ? "Mara shuts the book.\n\nChapter IV was the one she wanted to rewrite." : "她合上手稿。\n\n第3章要怎么写，她还没决定。";
+    const prose = opening + "\n\n" + "车厢在隧道里摇晃。".repeat(500) + "\n\n车窗外，一条鱼游了过去。";
     const plainRequests: Array<Array<{ role: string; content: string }>> = [];
     fetchWithProxyMock.mockImplementation(async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
@@ -469,6 +481,13 @@ describe("guardedPiNonStreaming", () => {
         const system=body.messages.filter((message:{role:string})=>message.role==='system').map((message:{content:string})=>message.content).join('\n');
         expect(system).toContain('procedure-displaces-scene');
         expect(system).toContain('cite the continuous span');
+        expect(system).toContain('prose-readability');
+        expect(system).toContain('Cite only the current chapter lines that need editing');
+        expect(system).toContain('makes the reader guess a result the viewpoint can already confirm');
+        expect(system).toContain('unrelated later concerns interrupt an urgent action');
+        expect(system).toContain('narration or inner speech repeats what the action or dialogue already makes clear');
+        expect(system).toContain("Judge even a memorable line in the context of the whole scene");
+        expect(system).toContain("reordering what the character learns, reacts to, or does within that scene");
         const input=JSON.parse(body.messages.findLast((message:{role:string})=>message.role==='user').content);
         expect(input.chapterNumber).toBe(3);
         const context=input.sources.find((source:{sourceId:string})=>source.sourceId==='governed-context');

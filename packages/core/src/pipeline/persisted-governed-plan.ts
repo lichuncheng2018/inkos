@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { z } from "zod";
 import type { PlanChapterOutput } from "../agents/planner.js";
+import { LengthSpecSchema, type LengthSpec } from "../models/length-governance.js";
 import {
   ChapterIntentSchema,
   ChapterMemoSchema,
@@ -19,7 +21,15 @@ const PersistedPlanSchema = z.object({
   memo: ChapterMemoSchema,
   plannerInputs: z.array(z.string()),
   readerReviewed: z.boolean().optional(),
+  capacity: z.object({ status: z.literal("enough"), reason: z.string(), suggestedTarget: z.number().int().positive().optional() }).optional(),
+  reviewedLength: LengthSpecSchema.optional(),
+  instructionHash: z.string().optional(),
 });
+
+function hashInstruction(instruction?: string): string | undefined {
+  const text = instruction?.trim();
+  return text ? createHash("sha256").update(text).digest("hex") : undefined;
+}
 
 const PLAN_AUTHORITIES = [
   "brief.md",
@@ -44,6 +54,8 @@ function intentPath(bookDir: string, chapterNumber: number): string {
 export async function savePersistedPlan(
   bookDir: string,
   plan: PlanChapterOutput,
+  reviewedLength?: LengthSpec,
+  instruction?: string,
 ): Promise<void> {
   const value = PersistedPlanSchema.parse({
     version: 2,
@@ -51,6 +63,9 @@ export async function savePersistedPlan(
     memo: plan.memo,
     plannerInputs: plan.plannerInputs,
     readerReviewed: plan.readerReviewed,
+    capacity: plan.capacity?.status === "enough" ? plan.capacity : undefined,
+    reviewedLength,
+    instructionHash: hashInstruction(instruction),
   });
   await writeFile(planPath(bookDir, plan.memo.chapter), `${JSON.stringify(value, null, 2)}\n`, "utf-8");
 }
@@ -58,7 +73,8 @@ export async function savePersistedPlan(
 export async function loadPersistedPlan(
   bookDir: string,
   chapterNumber: number,
-): Promise<PlanChapterOutput | null> {
+  instruction?: string,
+): Promise<(PlanChapterOutput & { readonly reviewedLength?: LengthSpec }) | null> {
   let raw: string;
   let planUpdatedAt: number;
   const path = planPath(bookDir, chapterNumber);
@@ -75,6 +91,8 @@ export async function loadPersistedPlan(
   if (persisted.memo.chapter !== chapterNumber || persisted.intent.chapter !== chapterNumber) {
     throw new Error(`Persisted plan chapter identity does not match chapter ${chapterNumber}.`);
   }
+  const instructionHash = hashInstruction(instruction);
+  if (instructionHash && instructionHash !== persisted.instructionHash) return null;
 
   const controlSources = ["author_intent.md", "current_focus.md"]
     .filter((source) => persisted.plannerInputs.includes(`story/${source}`));
@@ -102,6 +120,7 @@ export async function loadPersistedPlan(
     plannerInputs: persisted.plannerInputs,
     runtimePath: intentPath(bookDir, chapterNumber),
     ...(persisted.readerReviewed ? { readerReviewed: true } : {}),
+    ...(persisted.capacity ? { capacity: persisted.capacity, reviewedLength: persisted.reviewedLength } : {}),
   };
 }
 

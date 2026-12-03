@@ -8,6 +8,7 @@ import {recordExecutionEvidence} from './execution-evidence.js';
 import {HarnessIdSchema,WorkResourceIdSchema} from './contracts.js';
 import {textOffsetSelectionEditContract,textRangeEditContract,textSelectionEditContract,type TextEditRange} from '../utils/text-range-edits.js';
 import {splitSourceLines} from '../utils/source-text.js';
+import type {Observation} from '../models/observation.js';
 
 /** A tool operation may narrow author permission, never widen it. Build only
  * the intersecting slots so a writer cannot reset earlier permitted changes. */
@@ -91,6 +92,7 @@ interface PermissionInput {
   projectRoot:string; workId:string; artifactId:string; revisionId:string;
   originalContent:string; currentContent:string; authorRequest:string;
   selectorVersion?:number;
+  observations?:readonly Observation[];
   operation?:{key:string;select:()=>Promise<AuthorTextScope|RetainedLineOperation>};
   select:(source:string,authorRequest:string,step:AuthorScopeStep)=>Promise<AuthorTextScope>;
 }
@@ -99,7 +101,8 @@ export function resolveAuthorTextPermission(input:PermissionInput & {operation?:
 export function resolveAuthorTextPermission(input:PermissionInput):Promise<EditablePermission|RetainedLineOperation>;
 export async function resolveAuthorTextPermission(input:PermissionInput):Promise<EditablePermission|RetainedLineOperation>{
   const {projectRoot,workId,artifactId,revisionId,originalContent,currentContent,authorRequest}=input;
-  const key=createHash('sha256').update(JSON.stringify({version:input.selectorVersion??1,workId,artifactId,revisionId,originalContent,authorRequest})).digest('hex');
+  const key=createHash('sha256').update(JSON.stringify({version:input.selectorVersion??1,workId,artifactId,revisionId,originalContent,authorRequest,
+    ...(input.observations?.length?{observations:input.observations}:{})})).digest('hex');
   const permissionDir=join('.inkos','author-text-permissions',WorkResourceIdSchema.parse(workId),HarnessIdSchema.parse(artifactId));
   const relativePath=join(permissionDir,`${key}.json`);
   const step:AuthorScopeStep=async(name,parse,resolve)=>{
@@ -133,7 +136,10 @@ export async function resolveAuthorTextPermission(input:PermissionInput):Promise
     const merged:typeof ranges=[];
     for(const range of ranges){
       const previous=merged.at(-1);
-      if(previous&&previous.endOffset===range.startOffset){previous.endOffset=range.endOffset;previous.singleLine=previous.singleLine&&range.singleLine&&!/[\r\n]/u.test(originalContent.slice(previous.startOffset,previous.endOffset));}
+      const gap=previous&&range.startOffset>=previous.endOffset?originalContent.slice(previous.endOffset,range.startOffset):undefined;
+      // A blank line between selected paragraphs is not an anchor. After a
+      // rewrite it occurs throughout the passage and cannot locate either side.
+      if(previous&&gap!==undefined&&(gap.length===0||/^[\t \r\n]*$/u.test(gap))){previous.endOffset=range.endOffset;previous.singleLine=previous.singleLine&&range.singleLine&&!/[\r\n]/u.test(originalContent.slice(previous.startOffset,previous.endOffset));}
       else merged.push({...range});
     }
     let cursor=0;
@@ -145,7 +151,7 @@ export async function resolveAuthorTextPermission(input:PermissionInput):Promise
     for(const part of protectedParts.slice(1,-1)){const index=currentContent.indexOf(part,cursor);left.push(index);cursor=index+part.length;}
     cursor=currentContent.length-protectedParts.at(-1)!.length;
     for(let i=protectedParts.length-2;i>=1;i--){const part=protectedParts[i]!;const index=currentContent.lastIndexOf(part,cursor-part.length);right.unshift(index);cursor=index;}
-    if(left.some((position,index)=>position!==right[index]))throw Object.assign(new Error('The current text has multiple possible mappings to the original edit selections. Do not guess or widen the edit.'),{code:'ARTIFACT_EDIT_BASELINE_AMBIGUOUS',workId,artifactId,revisionId});
+    if(left.some((position,index)=>position!==right[index]))throw Object.assign(new Error('The current text has multiple possible mappings to the original edit selections. Do not guess or widen the edit. Start a new request against the current revision.'),{code:'ARTIFACT_EDIT_BASELINE_AMBIGUOUS',workId,artifactId,revisionId});
     cursor=protectedParts[0]!.length;
     const projected=merged.map((range,index)=>{
       const endOffset=index<left.length?left[index]!:currentContent.length-protectedParts.at(-1)!.length;

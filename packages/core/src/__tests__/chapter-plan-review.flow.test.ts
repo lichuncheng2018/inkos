@@ -58,6 +58,7 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
           summary: wantsReorder ? "Move the receipt forward." : "The scene works.",
           openingLine: 3,
           premiseOpeningLine: openingChoice ? 4 : null,
+          capacity: { status: "enough", reason: "The discovery and its consequence fit this chapter." },
           observations: wantsReorder && !openingChoice ? [problem] : [],
         }
       : replan ? revised : draft;
@@ -110,14 +111,22 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
     const writer = vi.spyOn(WriterAgent.prototype, "writeChapter").mockRejectedValue(new Error("Writing boundary reached"));
     const instruction = openingChoice ? "Write chapter one." : "Keep Mara in the shop.";
     const options = { startChapterNumber: 1, ...(cached ? {} : { externalContext: instruction }) };
-    await expect(runner.writeChapters(id, 1, options)).rejects.toThrow("Writing boundary reached");
+    const writing = runner.writeChapters(id, 1, options);
+    if (scenario === "review-fails") {
+      await expect(writing).rejects.toMatchObject({ code: "CHAPTER_PLAN_CAPACITY_UNAVAILABLE" });
+      expect(writer).not.toHaveBeenCalled();
+      expect(await state.loadChapterIndex(id)).toEqual([]);
+      return;
+    }
+    await expect(writing).rejects.toThrow("Writing boundary reached");
 
     const observed = calls.filter((call) => call.tool === "submit_chapter_plan_review");
     const planned = calls.filter((call) => call.tool === "submit_chapter_memo");
-    expect(observed).toHaveLength(1);
+    expect(observed).toHaveLength(scenario === "reorder" || openingChoice ? 2 : 1);
     expect(observed[0]).toMatchObject({ model: cached ? "reader-flash-fixture" : "plan-reader-fixture" });
     expect(observed[0]!.messages).toContain("shelves");
-    expect(observed[0]!.messages).not.toMatch(/FUTURE_NOTE|PRIVATE_AUTHOR_DIRECTION|Keep Mara in the shop|Write chapter one\./);
+    expect(observed[0]!.messages).toContain("FUTURE_NOTE");
+    expect(observed[0]!.messages).not.toMatch(/PRIVATE_AUTHOR_DIRECTION|Keep Mara in the shop|Write chapter one\./);
     expect(planned).toHaveLength(cached ? 0 : wantsReorder ? 2 : 1);
     if (!cached) {
       expect(planned[0]!.messages).toContain("PRIVATE_AUTHOR_DIRECTION");
@@ -136,12 +145,22 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
     expect(writer.mock.calls[0]?.[0].chapterMemo?.body).toBe(expected.body);
     expect(stored?.memo.body).toBe(expected.body);
     expect(stored?.intentMarkdown).toContain(expected.goal === draft.goal && cached ? "Mara sorts the shelves." : expected.goal);
-    expect(stored?.readerReviewed).toBe(scenario === "reorder" || openingChoice || cached ? true : undefined);
+    expect(stored?.readerReviewed).toBe(true);
     if (scenario === "reorder" || openingChoice || cached) {
       const requestCount = calls.length;
+      if (!cached) {
+        await expect(runner.writeChapters(id, 1, options)).rejects.toThrow("Writing boundary reached");
+        expect(calls).toHaveLength(requestCount);
+      }
       const parameters = await resolveWriteNextToolParameters({ projectRoot: root, bookId: id, instruction: "写下一章" });
       await expect(createWriteChaptersTool(runner, id).execute("write-next", parameters)).rejects.toThrow("Writing boundary reached");
       expect(calls).toHaveLength(requestCount);
+      if (!cached) {
+        await expect(runner.writeChapters(id, 1, { ...options, externalContext: "Keep Mara's receipt in sight." }))
+          .rejects.toThrow("Writing boundary reached");
+        expect(calls.slice(requestCount).find((call) => call.tool === "submit_chapter_memo")?.messages)
+          .toContain("Keep Mara's receipt in sight.");
+      }
     }
     expect(await readFile(join(bookDir, "chapters", "index.json"), "utf8")).toBe("[]");
   } finally {

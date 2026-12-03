@@ -15,6 +15,13 @@ export function recordExecutionEvidence(type: string, payload: Record<string, un
   storage.getStore()?.sink(type, payload);
 }
 
+/** The replacement is an unpublished draft. Keep the author request and logs,
+ * but do not bind automatic edits on it to the superseded manuscript's ranges. */
+export function withChapterDraftEvidence<T>(task: () => T): T {
+  const context = storage.getStore();
+  return context ? storage.run({ ...context, baselineWork: null }, task) : task();
+}
+
 export function currentExecutionProfile(): WorkProfile | undefined { return storage.getStore()?.profile; }
 export function currentExecutionWork(): WorkManifest | null { return storage.getStore()?.work ?? null; }
 /** The current user's request, independent of an agent's task paraphrase. */

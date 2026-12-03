@@ -15,7 +15,7 @@ describe("longform high-score generation and revision path", () => {
     const readerContract = active?.flatMap((item) => item.resources).find((resource) =>
       resource.path === "references/reader-contract-and-progression.md");
     expect(readerContract?.body).not.toMatch(/in chapter two, demonstrate/i);
-    expect(readerContract?.body).toContain("the first chapter when the author asks for it");
+    expect(readerContract?.body).toContain("In chapter one, show any payoff the author or outline promises actually happening");
 
     const zh = getPlannerMemoSystemPrompt("zh");
     const en = getPlannerMemoSystemPrompt("en");
@@ -28,20 +28,29 @@ describe("longform high-score generation and revision path", () => {
     expect(getPlannerMemoSystemPrompt("zh")).toContain("先定本章目标");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("每条事件都要推进目标、阻碍目标");
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("其余写当天的活计");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("手续和文书也一样");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("取出名称和实际作用");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("尚未取得的收益保留条件");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("三到五条，每条一句");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("人物当场的反应，以及他下一步能做的事因此有什么不同");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("不额外安排情绪或关系变化来装点结果");
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("章纲里不排体内感受、心理活动和感想");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("突破、首次运用功法术法");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("每章安排一处由事件推动的情绪或关系变化");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("感知或理解变化、关键选择或领悟、代价与结果");
-    expect(getPlannerMemoSystemPrompt("en")).toContain("sensory or understanding shift, the choice or insight, and its cost or result");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("不套用固定的目标、阻力、体感、领悟、代价顺序");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("不要把“每章安排一处由事件推动的情绪或关系变化”当成配额");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("人物反应只在影响下一步、关系或理解时列");
+    expect(getPlannerMemoSystemPrompt("zh")).not.toContain("接住结果的那一下");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("不要求每份所得都紧接着被使用");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("不强行追加期待");
+    expect(getPlannerMemoSystemPrompt("zh")).not.toContain("最后一拍只留下下一件");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("do not turn it into a fixed sequence of aim, resistance, sensation, insight and cost");
     expect(getPlannerMemoSystemPrompt("en")).toContain("First set the chapter goal");
     expect(getPlannerMemoSystemPrompt("en")).toContain("Every event advances the goal, obstructs it");
-    expect(getPlannerMemoSystemPrompt("en")).toContain("Paperwork is handled the same way");
-    expect(getPlannerMemoSystemPrompt("en")).toContain("immediate reaction, and what they can do differently now");
-    expect(getPlannerMemoSystemPrompt("en")).toContain("decisive process that produces it");
-    expect(getPlannerMemoSystemPrompt("en")).toContain("Give the chapter an earned emotional movement");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("the author's concrete effect or named future unlock");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("A reaction is not required after every result");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("do not require every gain to be immediately used");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("do not force a teaser");
+    expect(getPlannerMemoSystemPrompt("en")).not.toContain("last beat names only the next concrete thing");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("Show the visible result of progress");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("Keep future benefits conditional");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("Do not treat “Give the chapter an earned emotional movement” as a quota");
 
     const registry = createBuiltInWorkProfileRegistry();
     const longform = buildHarnessSystemPrompt({
@@ -49,8 +58,10 @@ describe("longform high-score generation and revision path", () => {
       work: null,
       language: "zh",
     });
-    expect(longform).toContain("只有用户提出进一步修订时，才再调用 revise_chapter");
+    expect(longform).toContain("只有用户提出进一步修订时，才调用 revise_chapter");
     expect(longform).toContain("若管线暂停，报告真实原因和候选恢复信息");
+    expect(longform).toContain("写章管线负责自动审核");
+    expect(longform).toContain("有原文依据的定点修订");
     expect(longform).not.toContain("写完一章后保持初稿");
     expect(longform).toContain("mode 必须是 spot-fix");
     expect(longform).toContain("朱雀");
@@ -58,12 +69,12 @@ describe("longform high-score generation and revision path", () => {
       profile: registry.require("longform-novel"),
       work: null,
       language: "en",
-    })).toContain("Call revise_chapter again only if the user asks for a further revision");
+    })).toContain("Call revise_chapter only if the user asks for a further revision");
     expect(buildHarnessSystemPrompt({
       profile: registry.require("longform-novel"),
       work: null,
       language: "en",
-    })).toContain("owns automatic review and any needed revision");
+    })).toContain("owns automatic review and any focused revisions grounded in the prose");
     expect(buildHarnessSystemPrompt({
       profile: registry.require("short-fiction"),
       work: null,
@@ -71,8 +82,9 @@ describe("longform high-score generation and revision path", () => {
     })).not.toContain("## 长篇正文");
 
     const pipeline = {} as never;
-    expect(createWriteChaptersTool(pipeline, "book").description).toContain("automatically reviews and revises prose as needed");
+    expect(createWriteChaptersTool(pipeline, "book").description).toContain("applies focused revisions supported by the cited source");
     expect(createWriteChaptersTool(pipeline, "book").description).toContain("stopped range preserves already published chapters");
+    expect(createWriteChaptersTool(pipeline, "book").description).toContain("Call revise_chapter separately only if the user requests a revision.");
     expect(createReviseChapterTool(pipeline, "book").description).toContain("Default mode is spot-fix");
     expect(createReviseChapterTool(pipeline, "book").description).toContain("AIGC/Zhuque");
   });

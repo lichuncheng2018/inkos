@@ -119,6 +119,11 @@ export const ProjectConfigSchema = z.object({
   detection: DetectionConfigSchema.optional(),
   researchSearch: ResearchSearchConfigSchema,
   modelOverrides: z.record(z.string(), ModelOverrideValueSchema).optional(),
+  chapterQuality: z.object({
+    openingReviewEnabled: z.boolean().optional(),
+    maxReplans: z.number().int().min(0).max(3).optional(),
+    maxOpeningRevisions: z.number().int().min(0).max(3).optional(),
+  }).strict().optional(),
   daemon: z.object({
     schedule: z.object({
       radarCron: z.string().default("0 */6 * * *"),

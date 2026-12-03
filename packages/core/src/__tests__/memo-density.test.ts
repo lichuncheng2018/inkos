@@ -80,6 +80,39 @@ describe("memo density", () => {
     expect(memoDensityFeedback(dense, "en")).toContain("Procedure fills the scenes");
   });
 
+  it("rejects a step list and a word-count schedule, and keeps resource figures", () => {
+    const steps = Array.from({ length: 13 }, (_, index) => `- 他走到第${index + 1}处看了看。`).join("\n");
+    const listed = assessMemoDensity(`## 场次\n${steps}\n## 备注\n- 灵石期末9块。`, "zh");
+    expect(listed.dense).toBe(true);
+    expect(listed.beats).toBe(13);
+    expect(memoDensityFeedback(listed, "zh")).toContain("流水账");
+
+    const scheduled = assessMemoDensity(`${sparseZh}\n- 全章目标2100字：50魂穿、100伤势、200绑定、500杀鼠。`, "zh");
+    expect(scheduled.pacingSchedule).toBe(true);
+    expect(memoDensityFeedback(scheduled, "zh")).toContain("删掉自行按字数切分的进度");
+
+    expect(assessMemoDensity(`${sparseZh}\n- 下品灵石期初6块，实收3块，期末9块。`, "zh").pacingSchedule).toBe(false);
+    expect(assessMemoDensity(`${sparseEn}\n- Reach the yard in the first 300 words, then the price by word 800, and the ending by 1200 words.`, "en").pacingSchedule).toBe(true);
+  });
+
+  it.each([
+    ["zh", "## 场次\n- 他挡开妖鼠并一指杀死。", "## 备注\n- 作者期限：前500字内击杀妖鼠。"],
+    ["en", "## Scenes\n- Mara opens the window.", "## Notes\n- Author deadline: Mara opens the window in the first 500 words."],
+  ] as const)("keeps an author-specified deadline separate from pacing schedules (%s)", (language, scenes, notes) => {
+    expect(assessMemoDensity(`${scenes}\n${notes}`, language).dense).toBe(false);
+  });
+
+  it.each([
+    ["zh", "## 场次\n- 他推开了门。\n## 备注", "最多5条"],
+    ["en", "## Scenes\n- Mara opens the door.\n## Notes", "at most 5"],
+  ] as const)("explains the retry when only the number of notes is excessive (%s)", (language, body, limit) => {
+    const notes = Array.from({ length: 5 }, (_, i) => `- ${i + 1}`);
+    expect(assessMemoDensity([body, ...notes].join("\n"), language).dense).toBe(false);
+    const report = assessMemoDensity([body, ...notes, "- 6"].join("\n"), language);
+    expect(report.dense).toBe(true);
+    expect(memoDensityFeedback(report, language)).toContain(limit);
+  });
+
   it("sends a dense memo back to the planner once and accepts the resubmission", async () => {
     const submissions: Array<string> = [];
     vi.spyOn(BaseAgent.prototype as never, "submitStructured" as never).mockImplementation((async (

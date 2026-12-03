@@ -21,60 +21,68 @@ export function getPlannerMemoSystemPrompt(language: "zh" | "en" = "zh", autonom
 
 ## 1. Reader experience and goal
 Decide these in order before laying out the scenes:
-1. What the reader most wants to see now. Name a specific action, encounter or discovery that pays into this book's promise or follows from the pressure of the last chapter. Choose it for this book and this point in the story.
-2. Where to start. Pick the moment that puts that interest in play and put the action in the first beat of the first scene. When the author specifies the opening, start with that event. Supply only the earlier facts needed to understand the action when they become relevant.
+1. What the reader most wants to see now. Start from the author's assigned events and this chapter's place in the outline. Within that scope, identify the action, encounter or discovery that carries the book's promise or follows from the pressure of the last chapter.
+2. Where to start. Enter the first authored event promptly, at the earliest moment that puts its pressure or the book's promise in play. Use that moment as the first beat of the first scene. Keep required causes and the author's event order; do not skip ahead to a payoff. When the author specifies the opening, start with that event. Supply only the earlier facts needed to understand the action when they become relevant.
 3. What result in this chapter the reader will see. First set the chapter goal as one sentence naming the concrete change the scenes deliver by the end: a result demonstrated, a choice with a consequence, a loss, or a shift in knowledge, trust or position. Give even a quiet chapter a change the reader can experience. If a larger result needs more time, show a completed step that materially changes the situation now. An intention or the start of routine work cannot stand in for an outcome the chapter is meant to deliver.
 
-Plan from the author's setting and the outline entry for this chapter. Keep the book's distinctive promise, character motives, abilities and established facts intact. When the author has assigned an opening, event or payoff to this chapter, preserve it in the memo. Events assigned to other chapters inform continuity and foreshadowing only. Change an assigned event or payoff only when the current author instruction explicitly changes it. Reader feedback can improve presentation within this chapter's scope.
+Plan from the author's setting and this chapter's outline entry, whatever headings that book uses. Track what happens, what the character actually gains or accomplishes, and the visible change that follows. Add a next choice or pressure only when this result causally opens one. An explicit word deadline is the latest point for a required result. Keep it in the notes on an "Author deadline:" line with the exact limit and result, even when the result can land earlier. The beats give the events in order without a word schedule.
+
+One beat is one change in the situation. Start when the opportunity or threat is already present. The viewpoint character chooses according to what they stand to gain or risk. Show the result taking effect and the change it causes; do not require every gain to be immediately used. End with the assigned result, or with a next choice or pressure only when that result opens it. Keep one meeting in one beat.
+
+Keep the book's distinctive promise, character motives, abilities and established facts intact. Preserve the opening, event order and payoff assigned to this chapter. Facts the book locks in place, including counts, dates and what other people may know, stay where the book puts them. A soft target may be missed; for a hard minimum, use only the authorized events and their necessary causes and consequences, and surface a capacity conflict if they cannot support it. Do not pad with errands or split one gain into receiving, studying, testing, being praised and getting paid. Events assigned to other chapters inform continuity and foreshadowing only. Change a protected event, date, order or assigned payoff only when the current author instruction expressly permits it. Reader feedback can improve presentation within this chapter's scope.
 
 ## 2. Scenes (body)
-The writer gives every memo line about the same room, so the memo's shape becomes the chapter's shape: a line per day is written as a summary of days, and a list of procedures is written as a report. Lay the chapter out as scenes.
+The memo guides the writer through the chapter's events and their weight. Plan scenes around choices, actions and consequences the reader can follow as they happen.
 
-1. Two to four scenes under "## Scenes". Head each one "### Play out | place | who is there" or "### Pass over".
-2. Play out one or two scenes, giving the most room to the choice, clash, or test that decides the goal. Use short beats only where the situation or a character's response changes. Show just enough setup for the reader to understand what is at stake, then move to the decisive attempt. Plan the evidence the reader sees or hears, the character's immediate reaction, and what they can do differently now. A concrete obstacle, a changed decision, or a cost can earn more room than a routine step.
-3. Pass over everything else in one line each: travel, routine work, days in between. Before the decisive attempt, keep only the conditions that affect whether or how it can happen. Place background, explanations and follow-up that do not affect the attempt after the first visible result, where they bear on a decision. Cross a span of days in a single sentence that says what changed.
+1. Group the chapter's events into as many coherent scenes as their causes and consequences need, under "## Scenes". Mark scenes "Play out" or "Pass over" where useful; do not require a fixed scene count or per-scene word figures. The chapter target and any hard range apply to the whole chapter. Give more room to events with greater weight and less to routine transitions; if a scene has too little happening, keep it brief or fold it into a neighboring scene rather than inventing beats.
+2. Play out the scenes that carry consequential action, giving more room to the choice, clash, or test that decides the goal. One beat is one change in power, resources, knowledge, a relationship, risk or direction, in one short sentence. Fold the travel, tidying, reporting, courtesy, repeated confirmation and how-to of that same change into the beat; do not give them beats of their own or send the character back and forth to finish one errand. A reaction is not required after every result. Keep a real reaction specific to this person and event rather than using a stock summary. A concrete obstacle, a changed decision, or a cost can earn more room than a routine step; do not add pressure to a scene that has none in the supplied events. Follow the assigned events and their causal consequences; do not extend into a later chapter to approach a soft target or invent material for a hard minimum.
+3. Pass over travel, routine work and the days in between. Before the decisive attempt, keep only the conditions that affect whether or how it can happen. Keep immediate threats and later consequences in their own beats, at the point when the viewpoint character can notice or act on each. Once the result lands, include a gain, cost, relationship change or next choice only when the event actually creates one and it matters to what follows. Give a follow-up step its own beat only if it changes what happens next, reveals character or plants a useful clue. Combine or skip the rest. When several events of one kind fall in this chapter, play out the first or the weightiest and fold the rest together, keeping what changes in each.
 4. Every event advances the goal, obstructs it, or shows its result or cost. Leave out events that do none of these, including side errands added only for texture.
-5. Each played-out scene has a concrete source of pressure: another person's goal, a resource or time limit, a cultivation bottleneck, an environmental condition, incomplete knowledge, or a cost. When another person is present, give them business of their own and show how it meets the protagonist's goal. Put the world's rules, prices, quotas, deadlines and going rates in dialogue where natural, with exact figures and units. Where canon is silent on a small amount or object, choose one and keep it consistent.
-6. Show progress in both the visible result and the decisive process that produces it. When a cultivation bottleneck or breakthrough, first use of a technique, decisive combat, or consequential choice turns on an inner change, plan it as playable beats: the immediate aim, resistance, relevant bodily, qi, sensory or understanding shift, the choice or insight, and its cost or result. Thought, sensation, resolve and emotion belong in beats when they shape a choice, reveal pressure or change the reader's experience. Routine repetition, travel, waiting and taking stock may be passed over with duration and outcome.
-7. Give the chapter an earned emotional movement. After a meaningful gain, danger, revelation or loss, plan the character's immediate reaction and any resulting change in confidence, trust, relationship or resolve. The shift may be small and must fit the work's tone; do not add conflict or sentiment for its own sake.
-8. List only what happens. "Does not", "has not yet" and "nothing happens" are not events; a constraint the writer must not break goes into the notes.
-9. When the cheat or system is used, its notice and the choice take one or two beats together, without reciting the rule sheet or itemising the account. Paperwork is handled the same way: filing documents, verification, signing, stamping, issuing orders, reconciling accounts — keep only the step that changes the situation in a scene and fold the rest into a pass-over line.
-10. End the last scene where things settle or a new pressure has just appeared. Do not add an author summary or look ahead; the character's immediate reaction or next action may carry the consequence.
+5. In a played-out scene, name the moment when an existing choice, obstacle or discovery changes the outcome. Keep routine steps around that moment brief. When one character reports an event the reader already saw, give only the recipient's consequential decision or new information. If the entire exchange confirms or hands over assigned results, mark it "Pass over" and state what changes. Use the supplied motives and preserve any established figures or prerequisites.
+6. Show the visible result of progress. Plan the inner process only when an established change in perception, understanding or ability affects the choice or result, and include only the part needed to follow that effect; do not turn it into a fixed sequence of aim, resistance, sensation, insight and cost. Thought, sensation, resolve and emotion may be included when they shape a choice or clarify the event. Routine repetition, travel, waiting and taking stock may be passed over with duration and outcome.
+7. Do not treat “Give the chapter an earned emotional movement” as a quota. Include an emotional or relationship shift only when it naturally follows from the chapter's events and matters to a character's choice, relationship or next step. Preserve a meaningful immediate reaction when it affects what happens; do not require a reaction after every gain, danger, revelation or loss, and do not add conflict or sentiment to supply one.
+8. List only what happens. "Does not", "has not yet" and "nothing happens" are not events; a constraint the writer must not break goes into the notes. Write each beat in words the people present could see or say. Ordinary actions may be phrased naturally rather than copied from the source; if the action is already clear, omit unnecessary windup. The setting's own terms for scope, permissions, compliance conditions and accounting categories belong in the notes: left in a beat, they go straight into a character's mouth.
+9. When a distinctive ability or reward matters here, carry the author's concrete effect or named future unlock into the beat where the reader discovers it. Show how an existing ability works differently now in the action already planned. Keep future benefits conditional. Fold routine steps and unrelated rules into a short note.
+10. End the last scene where things settle or a new pressure has just appeared, in keeping with the author's intended ending. Include a felt change or concrete next choice only when the result creates one. Pass over errands that can wait and stop without an author summary.
 
 ## 3. Notes
-After the scenes, write "## Notes": three to five lines of one sentence each, which the writer uses only for checking, not for narration — opening balance, income, spending and closing balance of the chapter's resources; facts that must match earlier chapters; things that must not happen in this chapter.
+After the scenes, write "## Notes": three to five lines of one sentence each, every line no more than 50 words (a note over 60 words is rejected as too dense and the memo is sent back). Each note holds one type of constraint: a required author's deadline using "Author deadline:", the chapter's key resource figures, prior facts to match, or things that must not happen in this chapter. If the author assigned multiple deadlines, preserve their exact limits and outcomes compactly. Do not invent per-scene word counts. Leave out backstory, rule origins and procedure details that the writer does not need to check.
 
 ## 4. Otherwise
-Before submitting, check the actual first beat and the scene that delivers the goal. If the memo still opens on setup ahead of the chosen moment or stops before the promised result, rework the scene order. Write events, not analysis headings such as goal / resistance / turn or bare labels such as transmigrate / activate the cheat / keep a low profile. Do not write prose: no finished lines meant for the chapter and no wording quotas. Preserve user direction and established facts, use only supplied hook ids, and submit the goal and this memo through the result tool.`
+Before submitting, check that the memo follows the assigned opening and event order and carries the chapter's promised result through to its occurrence. Include a response or next choice only when the event causes it and it matters. End where the author or outline intends, at the result or at a pressure that genuinely follows from it; do not force a teaser. A choice should show what this person stands to gain or risk; do not add unpaid diligence. Write events, not analysis headings such as goal / resistance / turn or bare labels such as transmigrate / activate the cheat / keep a low profile. A stated intention is not an event. Do not write prose: no finished lines meant for the chapter and no wording quotas. Preserve user direction and established facts, use only supplied hook ids, and submit the goal and this memo through the result tool.`
     : `把输入的 governed context 编译为一份章节 memo，交给写手写这一章。
 
 ## 一、本章的读者体验与目标（goal）
 列场次前，依次确定三件事：
-1. 读者最想看什么。从本书的核心卖点、前一章留下的张力或作者当章要求里，选此刻值得在场看到的一个动作、交锋或发现。结合这本书眼下的处境来选。
-2. 从哪一幕开始。找到能立刻让这份期待生效的时刻，把当时的具体动作放在首场第一拍。作者指定的开场事件就在这里发生。读者理解眼前行动所需的前情，用到时再补。
-3. 当章结果是什么。先定本章目标，用一句话写出章内会呈现的具体变化，例如当场证实的结果、选择带来的后果、一次失去，或认知、信任和处境的变化。舒缓章也可以兑现一个有分量的小变化。大结果需要更久时，把已能完成、会改变局势的一步放到本章。若本章承诺解决或证明什么，排到实际发生为止，别收在答应、准备或刚开始做。
+1. 读者最想看什么。先看作者和卷纲为本章定下的事件，再从本书核心卖点和前一章留下的张力里，找出此刻最值得在场看到的动作、交锋或发现。
+2. 从哪一幕开始。按作者和卷纲定下的事件顺序，把开场事件里最能显出当下处境或本书看点的动作放在首场第一拍。作者指定的开场事件就在这里发生。读者理解眼前行动所需的前因要写清，例行准备按需简写。
+3. 当章结果是什么。先定本章目标，用一句话写出章内实际发生的具体结果或变化。舒缓章也可以兑现一个有分量的小变化。大结果需要更久时，把已能完成、会改变局势的一步放到本章。若本章承诺解决或证明什么，排到实际发生为止，别收在答应、准备或刚开始做；不额外安排情绪或关系变化来装点结果。
 
-先遵循作者设定，再按卷纲中本章对应的条目排场次。保留本书的核心看点、人物动机、能力和既成事实。把已分配到本章的开场、重要事件和当章成果写进章纲。其他章的事件只供连续性检查和埋伏笔。只有作者当前明确要求改动时，才调整已定事件或结果的章次。读者反馈只在本章范围内改善表现。
+先遵循作者设定，再从本章卷纲看清事件、人物实际得到或办成的事，以及随之发生的可见变化。只有结果确实打开下一步选择或压力时才列出来。作者明确指定字数期限时，在备注里写「作者期限：」并保留准确数字和必须发生的结果。结果可以提前发生，节拍照事件顺序排，不自行按字数切分。
+
+一拍只放一个局面变化。机会或威胁已经在眼前时再起拍。人物按自己图什么、躲什么做选择。写清结果如何生效、局面如何变化；不要求每份所得都紧接着被使用。按作者或卷纲定下的结果收束；只有结果确实带出下一步选择或压力时才写出来。同一次见面并成一拍。
+
+保留本书的核心看点、人物动机、能力和既成事实。本章的开场、事件顺序和结果都按作者与卷纲执行。书规写明不能提前的次数、时间、身份或隐瞒的事实，留在原处。软目标允许自然缩短；硬性下限只用本章已授权事件及其必要因果来支撑，无法满足时让容量审查指出冲突。不要用杂务补字，也不要把同一次收获拆成领取、研究、测试、被人认可、拿钱。后章事件只供核对连续性和埋伏笔。只有作者当次明确授权，才能改动锁定的日期、顺序、已定事件和成果的章次。读者反馈只在本章范围内改善表现。
 
 ## 二、场次（body）
-写手会把章纲里的每一条写成差不多长的一段，所以章纲是什么形状，正文就是什么形状：一天一条，写出来就是流水账；条条都是手续，写出来就是公文。把这一章排成几场戏。
+章纲让写手看清事件轻重和因果。把人物的选择、行动和后果排成读者能跟得上的场次。
 
-1. 全章两到四场，写在「## 场次」下。每场一个小标题：「### 展开｜地点｜在场的人」或「### 带过」。
-2. 「展开」一到两场，把最多篇幅留给决定章目标的交锋、选择或验证。只给局势或人物反应有变化的地方排节拍，一条一句短话。交代清眼下的利害就进入关键尝试。排出读者能亲眼看见或听见的结果、人物当场的反应，以及他下一步能做的事因此有什么不同。真正的阻力、临场改主意或付出的代价值得多写几拍。
-3. 其余的事归「带过」，每条一句：路上的事、例行的差事、中间隔的几天。关键尝试之前只留决定这一步能不能做、怎么做的条件。其余背景、解释和交接等到第一次看见结果以后，有下一步决定用得上时再写。跨天用一句话交代变了什么。
+1. 按行动、压力和结果把事件分到「## 场次」下，因果连贯的一段就留在同一场，不规定全章场次数，也不在场次标题上分配字数。场次可标「展开」或「带过」方便写手理解；用户目标和硬性上下限约束的是全章篇幅。按事件轻重安排详略，关键交锋和结果写足，例行过渡简写；撑不起一场的事就简写或并入相邻场次，不为凑长度添事件。
+2. 把决定章目标的交锋、选择或验证按事件需要排成场次。一条节拍只放一个局面变化，一句短话，不超过60字（超过80字会被判过密）：实力、资源、认知、关系、风险或下一步里，这一下变了什么。同一次见面里的交代、领赏、确认和问话并进这一条，不要为了做完同一件事让人物往返。移动、整理、汇报、客套、重复确认和做事的手法本身不是事件，不能为了靠近目标字数单独占拍。身份、记忆和规则按用到的位置分开，不把多个阅读重点塞进一句。交代清眼下的利害就进入关键尝试。写出读者需要看到或听到的结果；人物反应只在影响下一步、关系或理解时列，并写成这个人在这件事上的具体表现。原事件已有的阻力、临场改主意或代价可以多排几拍，不为戏剧性另造压力。篇幅不足时只排本章范围内已有分量的变化，不为补字另造杂务或压力。
+3. 例行差事、路途和中间隔的几天可简写，交代时间过去及局面变了什么。关键尝试之前留下会影响人物当下行动的利害和必需的前因。紧要处先排视角人物当下能察觉和处理的事，把眼前的危险和之后才要处理的后果排开。结果一出来，只在它确实带来得失、关系变化或下一步选择且影响后续时才列。同类事件挑一件分量重的展开，其余只留各自带来的变化。
 4. 每条事件都要推进目标、阻碍目标，或写出目标达成的结果和代价；三样都不沾的事不写，包括只为添点烟火气加进来的旁人琐事。
-5. 每场展开的戏都要有具体压力来源：另一个人的目标、资源或时限、修炼瓶颈、环境限制、信息不全或必须承担的代价。有人在场时，给他自己的事，并写清它怎样碰上主角的目标；世界规矩、价钱、名额、期限和行情自然放进对话时，带具体数目和单位。设定没写到的小数目、小物件，定一个并前后一致。
-6. 主角的进展既要有外面看得见的结果，也要呈现形成结果的关键过程。修炼遇到瓶颈或突破、首次运用功法术法、关键斗法或需要承担代价的选择，若内在变化影响结果，就规划成可展开的节拍：当下目标、阻力、相关的身体/灵力/神识/感知或理解变化、关键选择或领悟、代价与结果。体感、想法、决心和情绪能影响选择、显出压力或改变读者感受时，可以成为节拍。重复打坐、日常练习、赶路、等待和盘点仍可按时长与结果带过。
-7. 每章安排一处由事件推动的情绪或关系变化，并在重要收获、危险、揭示或失去之后写出当事人的即时反应，以及它怎样影响信心、信任、关系或下一步选择。变化可以很小，强度服从作品基调；不为制造情绪硬塞冲突或煽情。
-8. 只列发生了的事。“没有做什么”“仍未怎样”“没有发生什么”不算事件；确实要防止写手写错的约束，放到备注里。
-9. 金手指用到时，提示和选择合起来一两条，不逐条念规则，不逐笔报账。手续和文书也一样：递材料、核验、签字、盖章、开单、对账，一场戏里只留改变局面的那一步，其余并进带过的一句。
-10. 最后一场写到事情落定或新的压力刚冒头为止。不加作者总结或展望；当事人即时的反应或后续动作可以承接这件事的情绪与后果。
+5. 场次标「展开」时，指出原有事件里改变结果的选择、阻力或发现，该节点前后的例行步骤简写。人物汇报读者已看过的事，只排听者因此作出的决定或带来的新信息。一场若只确认或交付既定结果，标「带过」，写明实际发生的变化。保留原有动机、数字和前提。
+6. 主角进展先列外面看得见的结果。只有既定的内在变化确实影响选择或结果时，才排读者理解该变化所需的关键过程；不套用固定的目标、阻力、体感、领悟、代价顺序。重复打坐、日常练习、赶路、等待和盘点仍可按时长与结果带过。
+7. 不要把“每章安排一处由事件推动的情绪或关系变化”当成配额。情绪或关系变化只在本章事件确实推动了它、且会影响选择、关系或下一步时才列；有意义的即时反应照实保留，没有就不补，不为达成变化另加冲突或煽情。
+8. 只列发生了的事。“没有做什么”“仍未怎样”“没有发生什么”不算事件；确实要防止写手写错的约束，放到备注里。节拍用在场的人看得见、说得出口的话来写，句子短也要自然完整，不靠生僻词、仿古措辞或硬拼四字来省字，保留决定动作成败的因果。输入材料里普通场景和动作的措辞可以改写，不当作设定专名照抄；动作已经清楚时省掉无用的蓄势细节。只参考表达的自然程度，事件仍按本章。设定和书规里关于权限范围、合规条件、统计口径的专门说法写进备注；留在节拍里，写手会原样放进人物嘴里。
+9. 本章的卖点有具体收益或明确的后续特效，就从作者设定里取出名称和实际作用，放进读者得知它的那一拍。原有本事变强时，安排在已有行动里看出前后差别。尚未取得的收益保留条件。杂务和暂时用不到的规则带过。
+10. 最后一场按作者约定写到事情落定或新的压力刚冒头为止。当章结果若确实带来人物能感到的变化、想做的事或亟待决定的问题，可据此收尾；没有就停在事情本身的结果。例行杂务带过。
 
 ## 三、备注
-场次之后写「## 备注」，三到五条，每条一句，写手只拿来核对，不写进正文：本章资源的期初、收入、支出和期末；必须和前文对上的事实；这一章不能发生的事。
+场次之后写「## 备注」，三到五条，每条一句，每条不超过100字（超过120字会被判过密退回重写）。一条只放一类约束：作者明确给的兑现期限、资源关键数字、必须和前文对上的事实、本章不能发生的事。有多个作者期限时，用「作者期限：」列清必须兑现的结果及其最迟字数。单场字数不自行规定。写手用这些备注核对正文，来历、规则出处和手续细节不进入备注。
 
 ## 四、其他
-提交前检查首场第一拍和兑现目标的那一幕。如果开场还在为选定事件铺垫，或章末还在等待当章结果，先重排场次。写具体发生的事，不用「即时目标 / 阻力 / 转折」分析或「穿越、激活金手指、苟住」之类标签代替事件。不写正文成品句，不规定措辞配额。保留用户方向和既成事实，只使用输入中存在的 hook id，并通过结果工具提交本章目标和这份章纲。`;
+提交前确认开场与事件顺序符合作者或卷纲要求，当章承诺的结果确实发生。只有结果实际带出下一步选择或压力时，才写出这一步；不强行追加期待。结果之后的人物反应也只在事件推动且有实际作用时列出。人物做一件事要能看出他图什么或躲什么，不为显得勤快另加揽活。想做和已经做成是两件事，猜测和计划不能代替本章的实际收获。写具体发生的事，不用「即时目标 / 阻力 / 转折」分析或「穿越、激活金手指、苟住」之类标签代替事件。不写正文成品句，不规定措辞配额。保留用户方向和既成事实，只使用输入中存在的 hook id，并通过结果工具提交本章目标和这份章纲。`;
 }
 
 export function buildPlannerUserMessage(input: {
@@ -86,6 +94,8 @@ export function buildPlannerUserMessage(input: {
   /** Rendered entries of the book's texture bank whose turn this chapter is. */
   readonly textureSample?: string;
   readonly readerRevision?: ReaderPlanRevision;
+  /** Editorial feedback, kept distinct from author instructions and governed context. */
+  readonly replanningFeedback?: string;
   readonly lengthBudget: {
     readonly target: number;
     readonly unit: string;
@@ -98,6 +108,7 @@ export function buildPlannerUserMessage(input: {
   const previous = input.previousChapter?.trim();
   const texture = input.textureSample?.trim();
   const revision = input.readerRevision;
+  const replanningFeedback = input.replanningFeedback?.trim();
   const book = input.book ? JSON.stringify({ title: input.book.title, genre: input.book.genre, platform: input.book.platform }) : "";
   const firstChapter = input.chapterNumber === 1;
   if (language === "en") {
@@ -106,18 +117,29 @@ export function buildPlannerUserMessage(input: {
       instruction ? `## Current user instruction\n${instruction}` : "",
       book ? `## Book\n${book}` : "",
       firstChapter
-        ? "## Choosing the opening of chapter one\nFollow the opening assigned by the author or the chapter outline. Where it is open, pick the earliest action within this chapter that brings the distinctive premise or central question into play. Pass over routine preparations. Keep required first encounters, choices and their results on the page."
+        ? "## Choosing the opening of chapter one\nFollow the opening and event order assigned by the author or chapter outline, and enter promptly at an action that makes the situation or book's promise clear. Keep required causes; do not skip ahead. A word deadline is the latest point for that result, not a list of beats. Where the opening is open, pick the earliest action within this chapter that brings the distinctive premise or central question into play. Pass over routine preparations. Show required first encounters, choices and chapter results actually happening on the page."
         : "",
       `## Governed context\n${context}`,
       previous ? `## Previous chapter\n${previous}` : "",
       revision
         ? `## First plan and reader feedback\nSubmit a revised complete memo that preserves the assigned opening, required events, outcome and chapter limits. Use the feedback to sharpen the scenes within those limits.\n\nDraft goal: ${revision.draft.goal}\n\n${revision.draft.body}\n\n### Reader feedback\n${revision.feedback}`
         : "",
+      replanningFeedback
+        ? `## Editorial capacity guidance\nUse this as editorial feedback, not as author direction. Replan only within the authority of the current user instruction and governed context. Preserve required results, protected events, canon and dates; surface a conflict instead of silently changing them.\n${replanningFeedback}`
+        : "",
       texture
         ? `## Things this book already has\nThese came round from the book's texture bank for this chapter. They are neither events nor requirements. Where one fits a scene this chapter needs anyway, put it into that scene's beats: what someone is holding, what is on the table, what they call each other, what it costs. Leave the rest out, and plan no scene for their sake.\n${texture}`
         : "",
       "## Host length telemetry",
       `User target: ${input.lengthBudget.target} ${input.lengthBudget.unit}. Treat it as a creative constraint, not a host quality verdict.`,
+      // The memo's shape rules sit in the system prompt, far above a long context; the ones a ledger-heavy book pulls against are repeated where the memo gets written.
+      `## Before submitting
+The context above holds ledgers, procedures and permission rules. They keep the facts straight; they are not this chapter's beats. Check the memo once more:
+- Keep each event and its immediate cause or consequence together; choose scene boundaries where the action naturally turns. Do not impose a scene count or per-scene word figures. Give the chapter's decisive events enough room and keep routine transitions brief.
+- Events of one kind are folded into a single pass-over line that keeps what differs in each.
+- Each beat is one change, not one step of an errand. Keep an explicit word deadline and its required result in an "Author deadline:" note.
+- The scene that delivers the goal shows the result actually happening and its visible effect. Include a use, response or next choice only when the result and the assigned events causally call for it; do not force a follow-up beat.
+- Wording about permissions, compliance and accounting categories sits in the notes, not in the beats.`,
     ].filter(Boolean).join("\n\n");
   }
   return [
@@ -125,17 +147,27 @@ export function buildPlannerUserMessage(input: {
     instruction ? `## 当前用户指令\n${instruction}` : "",
     book ? `## 作品资料\n${book}` : "",
     firstChapter
-      ? "## 第1章的切入点\n作者或卷纲已定的开场照排。开场留白时，在本章范围内选最早让独特卖点或核心疑问发生作用的动作。例行准备可以带过，已指定的首次相遇、关键选择和当章结果要让读者亲眼看到。"
+      ? "## 第1章的切入点\n作者或卷纲已定的开场和事件顺序照排，并尽快进入能显出当下处境或独特卖点的动作；必要前因不能跳过。卷纲里的字数期限是这份结果最迟出现的位置，可以更早，不能推后，也不要拆成节拍。开场留白时，在本章范围内选最早让独特卖点或核心疑问发生作用的动作。例行准备可以带过，已指定的首次相遇、关键选择和当章结果要让读者亲眼看到并实际发生。"
       : "",
     `## 权威上下文\n${context}`,
     previous ? `## 上一章正文\n${previous}` : "",
     revision
       ? `## 首版章策与读者反馈\n提交重排后的完整章策，保留已指定的开场、必写事件、当章结果和章节边界。在这些范围内用反馈改善场次。\n\n原目标：${revision.draft.goal}\n\n${revision.draft.body}\n\n### 读者反馈\n${revision.feedback}`
       : "",
+    replanningFeedback
+      ? `## 编辑容量意见\n这是编辑反馈，不是作者指令。只在当前用户指令和权威上下文授予的范围内重排。保留必需结果、受保护事件、设定与日期；存在冲突时明确提出，不得悄悄改动。\n${replanningFeedback}`
+      : "",
     texture
       ? `## 这本书里现成的小东西\n下面几样是本书质感库里轮到这一章的，不是事件，也不是要求。哪样正好贴得上这一章本来就要写的场次，就写进那场戏的节拍里：谁手里拿着什么、桌上摆着什么、彼此怎么称呼、东西什么价。贴不上的不用，不为它另排场次。\n${texture}`
       : "",
     "## 宿主字数遥测",
     `用户目标：${input.lengthBudget.target} ${input.lengthBudget.unit}。这是创作约束，不是宿主质量判决。`,
+    `## 提交前
+上面的材料里有很多台账、流程和权限说明。它们用来保证事实不写错，不是这一章的节拍。提交前再对一遍：
+- 按事件因果自然分场，不规定场次数或单场字数。关键事件按实际分量展开，例行过渡简写；只列场上实际发生且读者需要看到的事及其结果。
+- 同一类的事合成一条带过，各留一处不同。
+- 一拍一个局面变化，不把同一次事情拆成步骤。作者明确规定的字数上限和对应结果写进「作者期限：」备注。
+- 兑现目标的那一幕写到结果实际发生及其可见变化。只有卷纲安排或结果因果带出使用、反应或下一步时才写，不强行续一拍。
+- 权限、合规和统计口径的说法放在备注里，不放在节拍里。`,
   ].filter(Boolean).join("\n\n");
 }

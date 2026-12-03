@@ -26,16 +26,20 @@ import {
   type ReaderPlanRevision,
 } from "./planner-prompts.js";
 import { ComposerAgent } from "./composer.js";
+import type { ChapterPlanCapacityGuidance, ChapterPlanReviewResult } from "./chapter-plan-reviewer.js";
 
 export interface PlanChapterInput {
   readonly book: BookConfig;
   readonly bookDir: string;
   readonly chapterNumber: number;
+  readonly lengthSpec?: LengthSpec;
   readonly externalContext?: string;
   readonly existingPlan?: PlanChapterOutput;
   readonly productionPlan?: ContextPackage["selectedContext"][number];
   readonly recentStory?: ContextPackage["selectedContext"][number];
-  readonly reviewMemo?: (memo: ChapterMemo, previousEnding?: string) => Promise<string>;
+  readonly reviewMemo?: (memo: ChapterMemo, previousEnding?: string) => Promise<ChapterPlanReviewResult>;
+  /** Editorial guidance from a prior capacity review; never treated as author direction. */
+  readonly replanningFeedback?: string;
 }
 
 export interface PlanChapterOutput {
@@ -45,6 +49,8 @@ export interface PlanChapterOutput {
   readonly plannerInputs: ReadonlyArray<string>;
   readonly runtimePath: string;
   readonly readerReviewed?: boolean;
+  readonly capacity?: ChapterPlanCapacityGuidance;
+  readonly capacityReviewUnavailable?: string;
 }
 
 interface PlanChapterMemoInput {
@@ -54,6 +60,7 @@ interface PlanChapterMemoInput {
   readonly currentInstruction?: string;
   readonly textureSample?: string;
   readonly readerRevision?: ReaderPlanRevision;
+  readonly replanningFeedback?: string;
   readonly language?: "zh" | "en";
   readonly lengthSpec: LengthSpec;
   readonly autonomous?: boolean;
@@ -91,28 +98,55 @@ export class PlannerAgent extends BaseAgent {
     let prepared: ReturnType<PlannerAgent["prepareMemoInput"]> | undefined;
     const prepare = () => prepared ??= this.prepareMemoInput(input, seedMaterials);
     const existing = input.existingPlan;
-    let memo = existing?.memo ?? await this.planChapterMemo((await prepare()).request);
+    let memo = existing?.memo ?? await this.planChapterMemo({ ...(await prepare()).request, replanningFeedback: input.replanningFeedback });
     let readerReviewed = false;
+    let capacity: ChapterPlanCapacityGuidance | undefined;
+    let capacityReviewUnavailable: string | undefined;
     if (input.reviewMemo) {
       const isEnglish = input.book.language === "en";
+      let review: ChapterPlanReviewResult | undefined;
       try {
-        const feedback = await input.reviewMemo(memo, seedMaterials.previousEndingExcerpt);
+        review = await input.reviewMemo(memo, seedMaterials.previousEndingExcerpt);
         this.ctx.signal?.throwIfAborted();
-        if (feedback.trim()) {
-          this.log?.info(isEnglish ? "Reworking the chapter plan once from reader feedback." : "根据读者反馈重排一次章策。");
-          const { request } = await prepare();
-          memo = await this.planChapterMemo({ ...request, readerRevision: { draft: memo, feedback } });
-        }
+        capacity = review.capacity;
         readerReviewed = true;
+        if (input.lengthSpec && !capacity) {
+          capacityReviewUnavailable = "The chapter plan review did not return a capacity judgment.";
+        }
       } catch (error) {
         this.ctx.signal?.throwIfAborted();
         if (error instanceof Error && error.name === "AbortError") throw error;
         const reason = error instanceof Error ? error.message : String(error);
+        if (input.lengthSpec) {
+          capacity = undefined;
+          capacityReviewUnavailable = reason;
+        }
         this.log?.warn(isEnglish ? `Chapter plan review could not be applied; using the original plan: ${reason}` : `章策读者审查未能应用，沿用原章策：${reason}`);
+      }
+      const feedback = review?.feedback.trim();
+      if (feedback && (!input.lengthSpec || capacity?.status === "enough")) {
+        try {
+          this.log?.info(isEnglish ? "Reworking the chapter plan once from reader feedback." : "根据读者反馈重排一次章策。");
+          const { request } = await prepare();
+          const revised = await this.planChapterMemo({ ...request, readerRevision: { draft: memo, feedback }, replanningFeedback: input.replanningFeedback });
+          const revisedCapacity = input.lengthSpec ? (await input.reviewMemo(revised, seedMaterials.previousEndingExcerpt)).capacity : undefined;
+          this.ctx.signal?.throwIfAborted();
+          if (!input.lengthSpec || revisedCapacity?.status === "enough") {
+            memo = revised;
+            capacity = revisedCapacity ?? capacity;
+          }
+        } catch (error) {
+          this.ctx.signal?.throwIfAborted();
+          if (error instanceof Error && error.name === "AbortError") throw error;
+          const reason = error instanceof Error ? error.message : String(error);
+          this.log?.warn(isEnglish ? `Keeping the reviewed chapter plan: ${reason}` : `保留已审查的章策：${reason}`);
+        }
       }
     }
     this.ctx.signal?.throwIfAborted();
-    if (existing && memo === existing.memo) return readerReviewed ? { ...existing, readerReviewed: true } : existing;
+    if (existing && memo === existing.memo) {
+      return input.reviewMemo ? { ...existing, readerReviewed, capacity, capacityReviewUnavailable } : existing;
+    }
 
     const intent = ChapterIntentSchema.parse({ chapter: input.chapterNumber, goal: memo.goal });
     const runtimePath = join(runtimeDir, `chapter-${String(input.chapterNumber).padStart(4, "0")}.intent.md`);
@@ -125,6 +159,8 @@ export class PlannerAgent extends BaseAgent {
       plannerInputs: (await prepare()).plannerInputs,
       runtimePath,
       ...(readerReviewed ? { readerReviewed: true } : {}),
+      ...(capacity ? { capacity } : {}),
+      ...(capacityReviewUnavailable ? { capacityReviewUnavailable } : {}),
     };
   }
 
@@ -198,7 +234,7 @@ export class PlannerAgent extends BaseAgent {
         currentInstruction: input.externalContext,
         textureSample,
         language: input.book.language,
-        lengthSpec: buildLengthSpec(input.book.chapterWordCount, input.book.language),
+        lengthSpec: input.lengthSpec ?? buildLengthSpec(input.book.chapterWordCount, input.book.language, input.book),
       },
     };
   }
@@ -264,6 +300,7 @@ export class PlannerAgent extends BaseAgent {
       currentInstruction: input.currentInstruction,
       textureSample: input.textureSample,
       readerRevision: input.readerRevision,
+      replanningFeedback: input.replanningFeedback,
       lengthBudget: {
         target: input.lengthSpec.target,
         unit: input.lengthSpec.countingMode === "en_words" ? "words" : "字",

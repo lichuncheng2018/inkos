@@ -158,6 +158,8 @@ export function buildPipelineConfig(
     projectRoot: root,
     defaultLLMConfig: config.llm,
     modelOverrides: config.modelOverrides,
+    openingReviewEnabled: config.chapterQuality?.openingReviewEnabled ?? config.language === "zh",
+    chapterQualityLimits: config.chapterQuality,
     notifyChannels: extra?.notifyChannels ?? config.notify,
     radarSources: extra?.radarSources,
     externalContext: extra?.externalContext,

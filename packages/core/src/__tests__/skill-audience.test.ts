@@ -115,6 +115,7 @@ describe("built-in long-form skills by audience", () => {
     expect(writer!.skill.body).not.toContain("## Chapter planning");
     expect(writer!.skill.body).not.toContain("## State settlement");
     expect(writer!.skill.body).not.toContain("中文正文里常见的机器痕迹");
+    expect(writer!.skill.body).not.toContain("章纲备注里的台账只用来核对");
     expect(writer!.resources).toEqual([]);
 
     const [settler] = (await hydrateActivatedSkillGuidance([{ skill: craft, resources: [] }], "写下一章", "settler"))!;
@@ -132,7 +133,7 @@ describe("built-in long-form skills by audience", () => {
     const reviewerVoice = skillBodyForAudience(voice.body, "reviewer");
     expect(reviewerVoice).toContain("## 审稿与修订");
     expect(reviewerVoice).toContain("修仙质感");
-    expect(reviewerVoice).toContain("把有效铺垫、斗法过程、收获的喜悦与关系余波留足");
+    expect(reviewerVoice).toContain("有效铺垫和斗法过程按这场的分量留足");
     for (const audience of ["writer", "reviser", "reviewer"]) {
       const body = skillBodyForAudience(voice.body, audience);
       expect(body).toContain("普通正文每段最多80字");

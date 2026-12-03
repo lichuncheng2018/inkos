@@ -113,6 +113,8 @@ import {
   createBookFoundationTool,
   createWriteChaptersTool,
   chapterProductionFromDetails,
+  firstPendingChapterProjection,
+  loadRuntimeStateSnapshot,
   resolveWriteNextToolParameters,
   createFoundationRevisionTool,
   createReviewChapterTool,
@@ -172,6 +174,7 @@ import {
   type ConfirmedCapabilityBinding,
   BOOK_PLATFORM,
   PlatformSchema,
+  chapterRevisionIssues,
 } from "@actalk/inkos-core";
 import { isConfirmedProductionAction } from "../shared/confirmed-production.js";
 import { summarizeToolResult } from "../shared/tool-result.js";
@@ -2776,6 +2779,8 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       projectRoot: root,
       defaultLLMConfig: currentConfig.llm,
       modelOverrides: currentConfig.modelOverrides,
+      openingReviewEnabled: currentConfig.chapterQuality?.openingReviewEnabled ?? currentConfig.language === "zh",
+      chapterQualityLimits: currentConfig.chapterQuality,
       notifyChannels: currentConfig.notify,
       logger,
       onContextCompression: (event) => {
@@ -2949,7 +2954,18 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       const book = await state.loadBookConfig(id);
       const chapters = await state.loadChapterIndex(id);
       const nextChapter = await state.getNextChapterNumber(id);
-      return c.json({ book, chapters, nextChapter });
+      const bookDir = state.bookDir(id);
+      const firstMarkedChapter = chapters.reduce<number | undefined>((first, chapter) =>
+        chapter.pendingStateProjection ? Math.min(first ?? chapter.number, chapter.number) : first, undefined);
+      const continuation = await loadRuntimeStateSnapshot(bookDir).then(async (live) => {
+        const firstPendingChapter = await firstPendingChapterProjection(bookDir, chapters, live);
+        return firstPendingChapter === undefined
+          ? { status: "ready" as const }
+          : { status: "pending" as const, firstPendingChapter };
+      }).catch(() => firstMarkedChapter === undefined
+        ? { status: "unavailable" as const }
+        : { status: "pending" as const, firstPendingChapter: firstMarkedChapter });
+      return c.json({ book, chapters, nextChapter, continuation });
     } catch {
       return c.json({ error: `Book "${id}" not found` }, 404);
     }
@@ -3094,6 +3110,36 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       const content = await readFile(join(chaptersDir, match), "utf-8");
       const latestChapter = (await state.getNextChapterNumber(id)) - 1;
       return c.json({ chapterNumber: num, filename: match, content, latestChapter });
+    } catch {
+      return c.json({ error: "Chapter not found" }, 404);
+    }
+  });
+
+  app.get("/api/v1/books/:id/chapters/:num/revision-issues", async (c) => {
+    const id = c.req.param("id");
+    const num = Number(c.req.param("num"));
+    if (!isSafeBookId(id)) return c.json({ error: "Invalid book id" }, 400);
+    if (!Number.isInteger(num) || num < 1) return c.json({ error: "Invalid chapter number" }, 400);
+    try {
+      const bookDir = state.bookDir(id);
+      const [files, index, book] = await Promise.all([
+        readdir(join(bookDir, "chapters")),
+        state.loadChapterIndex(id),
+        state.loadBookConfig(id),
+      ]);
+      const chapter = index.find((item) => item.number === num);
+      const filename = files.find((file) => file.startsWith(String(num).padStart(4, "0")) && file.endsWith(".md"));
+      if (!chapter || !filename) return c.json({ error: "Chapter not found" }, 404);
+      const content = await readFile(join(bookDir, "chapters", filename), "utf-8");
+      const { reviewedContentHash, issues } = chapterRevisionIssues(content, num, chapter, book.language);
+      return c.json({
+        chapterNumber: num,
+        reviewedContentHash,
+        issues: issues.map(({ id: issueId, code, summary, evidence, category, assessment, executable, reason }) => ({
+          id: issueId, code, summary, evidence, category, assessment, executable,
+          ...(reason ? { reason } : {}),
+        })),
+      });
     } catch {
       return c.json({ error: "Chapter not found" }, 404);
     }
@@ -5776,8 +5822,26 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   app.post("/api/v1/books/:id/revise/:chapter", async (c) => {
     const id = c.req.param("id");
-    const chapterNum = parseInt(c.req.param("chapter"), 10);
-    const body = await c.req.json<{ mode?: string; brief?: string }>();
+    const chapterNum = Number(c.req.param("chapter"));
+    const bodyValue = await c.req.json<unknown>();
+    if (!bodyValue || typeof bodyValue !== "object" || Array.isArray(bodyValue)) {
+      return c.json({ error: "Invalid revision request" }, 400);
+    }
+    const body = bodyValue as {
+      mode?: string;
+      brief?: string;
+      selection?: { reviewedContentHash: string; issueIds: string[] } | null;
+    };
+    if (Object.prototype.hasOwnProperty.call(body, "selection")) {
+      const selected = body.selection;
+      if (!isSafeBookId(id) || !Number.isInteger(chapterNum) || chapterNum < 1
+        || !selected || typeof selected.reviewedContentHash !== "string" || !selected.reviewedContentHash
+        || !Array.isArray(selected.issueIds) || selected.issueIds.length === 0
+        || selected.issueIds.some((issueId) => typeof issueId !== "string" || !issueId)
+        || new Set(selected.issueIds).size !== selected.issueIds.length) {
+        return c.json({ error: "Invalid review issue selection", code: "CHAPTER_REVIEW_SELECTION_INVALID" }, 400);
+      }
+    }
 
     broadcast("revise:start", { bookId: id, chapter: chapterNum });
     try {
@@ -5787,15 +5851,20 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       }));
       const skills = await resolveStudioProfileSkills(root, "longform-novel", { includeRecommended: true });
       const normalizedMode = body.mode ?? DEFAULT_REVISE_MODE;
+      const brief = body.brief?.trim();
+      const instruction = normalizedMode === "regenerate"
+        ? [`Replan and regenerate the entire chapter ${chapterNum} from author canon.`, brief].filter(Boolean).join("\n")
+        : brief || "Revise the chapter using its current review observations.";
       const action = await executeExplicitCapabilityTool({
         projectRoot: root,
         binding: { capabilityId: "longform", actionId: "revise_chapter", profileId: "longform-novel", risk: "recoverable-write" },
         tool: createReviseChapterTool(pipeline, id, { workerSkills: () => skills }),
         parameters: {
-          instruction: body.brief?.trim() || "Revise the chapter using its current review observations.",
+          instruction,
           bookId: id,
           chapterNumber: chapterNum,
           mode: normalizedMode,
+          ...(body.selection ? { selection: body.selection } : {}),
         },
         workId: id,
       });
@@ -5803,6 +5872,10 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       return c.json(action.data ?? action);
     } catch (e) {
       broadcast("revise:error", { bookId: id, error: String(e) });
+      const code = (e as { code?: string })?.code;
+      if (code?.startsWith("CHAPTER_REVIEW_SELECTION_")) {
+        return c.json({ error: String(e), code }, code === "CHAPTER_REVIEW_SELECTION_MODE_INVALID" ? 400 : 409);
+      }
       return c.json({ error: String(e) }, 500);
     }
   });

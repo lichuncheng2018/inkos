@@ -4,13 +4,16 @@ import type { ChapterProductionProgress as Progress, ChapterProductionStage } fr
 import type { Message, ToolExecution } from "../../store/chat/types";
 
 const stages: ReadonlyArray<[ChapterProductionStage, string, string]> = [
-  ["prepare", "准备", "Prepare"],
+  ["prepare", "规划本章", "Plan chapter"],
+  ["replan", "重新规划", "Replan"],
   ["draft", "写正文", "Draft"],
+  ["draft-revision", "重写正文", "Redraft"],
   ["review", "审稿", "Review"],
   ["cleanup", "去 AI 味", "Prose cleanup"],
   ["reader", "读者模拟与修订", "Reader pass"],
   ["final-check", "章纲复核", "Plan recheck"],
-  ["save", "保存", "Save"],
+  ["opening-check", "黄金500字复核", "Opening review"],
+  ["save", "保存正文", "Save prose"],
 ];
 
 const stageStatus = {
@@ -60,6 +63,7 @@ export function ChapterProductionProgress({ execution, progress, isZh }: {
   const incomplete = completedCount < requestedCount;
   const running = incomplete && isRunning(execution);
   const interrupted = incomplete && execution.status === "error";
+  const completion = selected?.completion;
   const chapterLabel = (number: number) => isZh ? `第 ${number} 章` : `Chapter ${number}`;
 
   return (
@@ -99,7 +103,7 @@ export function ChapterProductionProgress({ execution, progress, isZh }: {
         {stages.map(([stage, zh, en]) => {
           const recorded = selected?.stages[stage];
           const state = recorded === "running" && !running ? "interrupted" : recorded
-            ?? (stage === "final-check" && selected?.stages.save ? "skipped" : interrupted ? "unstarted" : "pending");
+            ?? (selected?.stages.save ? "skipped" : interrupted ? "unstarted" : "pending");
           const [Icon, statusZh, statusEn, color, animation] = stageStatus[state];
           const label = isZh ? zh : en;
           const status = isZh ? statusZh : statusEn;
@@ -113,6 +117,20 @@ export function ChapterProductionProgress({ execution, progress, isZh }: {
           );
         })}
       </ol>
+      {completion && (
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1" aria-live="polite">
+          <span className={completion.qualityStatus === "checks_passed" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
+            {completion.qualityStatus === "checks_passed" ? (isZh ? "正文检查通过" : "Prose checks passed")
+              : completion.qualityStatus === "needs_attention" ? (isZh ? "正文需注意" : "Prose needs attention")
+              : (isZh ? "正文检查不可用" : "Prose checks unavailable")}
+          </span>
+          <span className={completion.stateProjection === "pending" ? "text-amber-700 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}>
+            {completion.stateProjection === "pending" ? (isZh ? "状态投影待同步" : "Story state projection pending")
+              : selected === current ? (isZh ? "状态已同步，可续写" : "Story state synchronized, ready to continue")
+              : (isZh ? "本章状态已同步" : "Chapter state synchronized")}
+          </span>
+        </div>
+      )}
     </section>
   );
 }

@@ -19,6 +19,7 @@ import {exportedRevisionDownloads} from '../../shared/tool-result';
 import { tr } from "../../lib/app-language";
 import { chatSelectors, useChatStore } from "../../store/chat";
 import { usePreferencesStore } from "../../store/preferences";
+import { QuickChapterRevision } from "../QuickChapterRevision";
 import {
   NarrativeForecastPreview,
   getNarrativeForecastPreviewDetails,
@@ -323,8 +324,120 @@ interface ChapterObservationDetails {
 
 interface ChapterRevisionDetails {
   readonly chapterNumber?: number;
+  readonly mode?: string;
   readonly changed: boolean;
   readonly observations: ReadonlyArray<ChapterObservationDetails>;
+}
+
+interface ChapterProductionSummaryDetails {
+  readonly bookId?: string;
+  readonly revisionChapters: ReadonlyArray<number>;
+  readonly qualityStatus?: "checks_passed" | "needs_attention" | "unavailable";
+  readonly deliveryStatus?: "checks_passed" | "needs_revision";
+  readonly stateProjection?: "pending" | "applied";
+  readonly revisionApplied?: boolean;
+  readonly openingReview?: {
+    readonly verdict: "pass" | "revise";
+    readonly summary: string;
+    readonly checks: ReadonlyArray<{ readonly name: string; readonly assessment: string; readonly evidence: string; readonly reason: string }>;
+  };
+}
+
+function getChapterProductionSummaryDetails(exec: ToolExecution): ChapterProductionSummaryDetails | null {
+  if (exec.tool.split("__").at(-1) !== "write_chapters" || !exec.details || typeof exec.details !== "object" || Array.isArray(exec.details)) return null;
+  const details = exec.details as Record<string, unknown>;
+  if (details.kind !== "chapter_written" && details.kind !== "chapters_written") return null;
+  const delivery = details.delivery && typeof details.delivery === "object" && !Array.isArray(details.delivery)
+    ? details.delivery as Record<string, unknown>
+    : {};
+  const qualityStatus = details.qualityStatus === "checks_passed" || details.qualityStatus === "needs_attention" || details.qualityStatus === "unavailable"
+    ? details.qualityStatus
+    : undefined;
+  const deliveryStatus = delivery.status === "checks_passed" || delivery.status === "needs_revision" ? delivery.status : undefined;
+  const stateProjection = details.stateProjection === "pending" || details.stateProjection === "applied"
+    ? details.stateProjection
+    : Array.isArray(details.chapters) && details.chapters.some((chapter) => chapter?.pendingStateProjection?.status === "degraded") ? "pending" : undefined;
+  const revisionApplied = typeof details.revisionApplied === "boolean" ? details.revisionApplied : undefined;
+  const rawOpening = details.openingReview && typeof details.openingReview === "object" && !Array.isArray(details.openingReview)
+    ? details.openingReview as Record<string, unknown>
+    : undefined;
+  const rawChecks = rawOpening?.checks && typeof rawOpening.checks === "object" && !Array.isArray(rawOpening.checks)
+    ? rawOpening.checks as Record<string, unknown>
+    : undefined;
+  const checks = rawChecks ? Object.entries(rawChecks).flatMap(([name, value]) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const check = value as Record<string, unknown>;
+    return typeof check.assessment === "string" && typeof check.evidence === "string" && typeof check.reason === "string"
+      ? [{name, assessment: check.assessment, evidence: check.evidence, reason: check.reason}] : [];
+  }) : [];
+  const verdict: "pass" | "revise" | undefined = rawOpening?.verdict === "pass" || rawOpening?.verdict === "revise"
+    ? rawOpening.verdict : undefined;
+  const openingReview: ChapterProductionSummaryDetails["openingReview"] = verdict
+    ? {verdict, summary: typeof rawOpening?.summary === "string" ? rawOpening.summary : "", checks}
+    : undefined;
+  const bookId = stringField(details, "workId") ?? stringField(details, "bookId") ?? exec.args?.bookId;
+  const chapters = Array.isArray(details.chapters) && details.chapters.length ? details.chapters : [details];
+  const revisionChapters = chapters.flatMap((chapter: unknown) => {
+    if (!chapter || typeof chapter !== "object" || Array.isArray(chapter)) return [];
+    const record = chapter as Record<string, unknown>;
+    const chapterNumber = numberField(record, "chapterNumber");
+    const openingNeedsAttention = record.openingReview && typeof record.openingReview === "object" &&
+      (record.openingReview as Record<string, unknown>).verdict === "revise";
+    return chapterNumber !== undefined && Number.isSafeInteger(chapterNumber) && chapterNumber > 0 &&
+      (record.qualityStatus === "needs_attention" || openingNeedsAttention)
+      ? [chapterNumber] : [];
+  });
+  return {bookId: typeof bookId === "string" ? bookId : undefined, revisionChapters, qualityStatus, deliveryStatus, stateProjection, revisionApplied, openingReview};
+}
+
+export function ChapterProductionSummary({ exec }: { exec: ToolExecution }) {
+  const details = getChapterProductionSummaryDetails(exec);
+  if (!details || (details.qualityStatus === undefined && details.deliveryStatus === undefined && details.stateProjection === undefined && details.revisionApplied === undefined && details.openingReview === undefined && details.revisionChapters.length === 0)) return null;
+  const attention = details.qualityStatus === "needs_attention" || details.deliveryStatus === "needs_revision" || details.stateProjection === "pending";
+  const { bookId, revisionChapters } = details;
+  return (
+    <div data-testid="chapter-production-summary" className={`mx-3 mb-3 mt-1 rounded-xl border px-3 py-2.5 ${attention ? "border-amber-500/30 bg-amber-500/5" : "border-border/50 bg-secondary/20"}`}>
+      <div className="text-[13px] font-semibold text-foreground">{tr("章节检查", "Chapter checks")}</div>
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+        {details.qualityStatus && <span className={details.qualityStatus === "needs_attention" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}>
+          {tr("质量", "Quality")}: {details.qualityStatus === "needs_attention" ? tr("需注意", "Needs attention") : details.qualityStatus === "unavailable" ? tr("未能检查", "Unavailable") : tr("未发现未解决问题", "No unresolved issues reported")}
+        </span>}
+        {details.deliveryStatus && <span className={details.deliveryStatus === "needs_revision" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}>
+          {tr("篇幅", "Length")}: {details.deliveryStatus === "needs_revision" ? tr("超出要求范围", "Outside required range") : tr("符合要求范围", "Within required range")}
+        </span>}
+        {details.stateProjection && <span className={details.stateProjection === "pending" ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"}>
+          {details.stateProjection === "pending" ? tr("状态投影待同步", "Story state projection pending") : tr("状态已同步，可续写", "Story state synchronized, ready to continue")}
+        </span>}
+        {details.revisionApplied !== undefined && <span className="text-muted-foreground">
+          {details.revisionApplied ? tr("最终正文经过自动修订", "Automatic revision is reflected in final prose") : tr("最终正文无需自动修订", "Final prose needed no automatic revision")}
+        </span>}
+      </div>
+      {details.openingReview && <div className="mt-2 rounded-lg border border-border/40 bg-background/55 px-2.5 py-2">
+        <div className="text-[12px] font-medium text-foreground">
+          {tr("黄金500字复核", "Opening review")}: {details.openingReview.verdict === "pass" ? tr("通过", "Passed") : tr("仍需处理", "Needs attention")}
+        </div>
+        {details.openingReview.summary && <p className="mt-1 text-[12px] text-muted-foreground">{details.openingReview.summary}</p>}
+        {details.openingReview.checks.length > 0 && <ul className="mt-1 space-y-1 text-[12px] text-muted-foreground">
+          {details.openingReview.checks.map((check) => <li key={check.name}>
+            <span className="font-medium text-foreground">{check.name}</span>: {check.reason} <span>“{check.evidence}”</span>
+          </li>)}
+        </ul>}
+      </div>}
+      {bookId && revisionChapters.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {revisionChapters.map((chapterNumber) => (
+            <QuickChapterRevision
+              key={`${bookId}:${chapterNumber}`}
+              bookId={bookId}
+              chapterNumber={chapterNumber}
+              showChapterNumber
+              disabled={exec.status !== "completed"}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface ChapterStateResyncDetails {
@@ -357,6 +470,7 @@ export function getChapterRevisionDetails(exec: ToolExecution): ChapterRevisionD
   if (details.kind !== "chapter_revision") return null;
   return {
     chapterNumber: numberField(details, "chapterNumber"),
+    mode: stringField(details, "mode"),
     changed: details.changed === true,
     observations: parseChapterObservations(details.observations),
   };
@@ -412,7 +526,7 @@ function ChapterRevisionPreview({ exec }: { exec: ToolExecution }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[15px] font-semibold text-foreground">
-          {details.chapterNumber ? tr(`第 ${details.chapterNumber} 章修订`, `Chapter ${details.chapterNumber} revision`) : tr("章节修订", "Chapter revision")}
+          {details.chapterNumber ? tr(`第 ${details.chapterNumber} 章${details.mode === "regenerate" ? "重新生成" : "修订"}`, details.mode === "regenerate" ? `Chapter ${details.chapterNumber} regeneration` : `Chapter ${details.chapterNumber} revision`) : tr("章节修订", "Chapter revision")}
         </div>
         <div className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${changed ? "bg-emerald-500/15 text-emerald-600" : "bg-secondary text-muted-foreground"}`}>
           {changed ? tr("已更新", "Updated") : tr("无变化", "No change")}
@@ -1006,6 +1120,7 @@ function PipelineExecution({
       <PlayEditPreview exec={exec} />
       <ExportDownloadPreview exec={exec}/>
       <ChapterContextTracePreview exec={exec} />
+      <ChapterProductionSummary exec={exec} />
       <ChapterRevisionPreview exec={exec} />
       <ChapterStateResyncPreview exec={exec} />
       <NarrativeForecastPreview

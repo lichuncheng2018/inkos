@@ -1,6 +1,7 @@
 import { access, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import type { ChapterMeta } from "../models/chapter.js";
+import { openingReviewForContent } from "../utils/opening-review-history.js";
 import {
   archiveChapterVersion,
   type ChapterVersionSource,
@@ -304,6 +305,7 @@ function recordManualEditObservation(
   chapterNumber: number,
   issue: string,
   wordCount?: number,
+  content?: string,
 ): ReadonlyArray<ChapterMeta> {
   const now = new Date().toISOString();
   return index.map((chapter) => chapter.number === chapterNumber
@@ -311,6 +313,7 @@ function recordManualEditObservation(
         ...chapter,
         updatedAt: now,
         ...(typeof wordCount === "number" ? { wordCount } : {}),
+        ...(content ? openingReviewForContent(chapter, content) : {}),
         provenance: "edited" as const,
         observations: [
           ...chapter.observations.filter((existing) => existing.code !== "manual-edit-review"),
@@ -361,6 +364,7 @@ async function executeChapterReplace(
     request.chapterNumber,
     "Chapter content was replaced by an explicit edit action.",
     roughChapterLength(fullText),
+    fullText,
   );
   await deps.saveChapterIndex(request.bookId, updatedIndex);
 
@@ -399,6 +403,7 @@ async function executeChapterLocalEdit(
     request.chapterNumber,
     "Chapter content was changed by an explicit local edit action.",
     roughChapterLength(nextContent),
+    nextContent,
   );
   await deps.saveChapterIndex(request.bookId, updatedIndex);
 

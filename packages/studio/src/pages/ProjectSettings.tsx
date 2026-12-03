@@ -287,12 +287,18 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
         <p className="text-xs text-muted-foreground">{t("settings.toolDetailsDefaultOpenHint")}</p>
       </SettingsCard>
 
-      <SettingsCard
-        title={isZh ? "Agent Skills" : "Agent Skills"}
-        description={isZh ? "导入标准 SKILL.md 专业能力包。Chat 可以按意图自主使用，也可以在输入框用 + 号强制启用。" : "Import standard SKILL.md expertise packages. Chat can choose a skill from intent, or you can force one from the + menu."}
-        icon={<Bot size={18} />}
-      >
-        <div className="space-y-3">
+      <details className="group rounded-2xl border border-border/50 bg-card/70 p-5 shadow-sm">
+        <summary className="flex cursor-pointer list-none items-start gap-3 [&::-webkit-details-marker]:hidden">
+          <span className="mt-0.5 rounded-xl bg-primary/10 p-2 text-primary"><Bot size={18} aria-hidden="true" /></span>
+          <span className="flex-1">
+            <span className="block text-base font-bold">Agent Skills</span>
+            <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+              {isZh ? "导入标准 SKILL.md 专业能力包。Chat 可以按意图自主使用，也可以在输入框用 + 号强制启用。" : "Import standard SKILL.md expertise packages. Chat can choose a skill from intent, or you can force one from the + menu."}
+            </span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" className="mt-1 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-4 space-y-3">
           {skillsData?.diagnostics?.length ? (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
               <div className="font-semibold">{isZh ? "部分外部 Skill 未加载" : "Some external skills were not loaded"}</div>
@@ -371,85 +377,10 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
             </div>
           )}
         </div>
-      </SettingsCard>
+      </details>
 
       {/* Model routing — per-agent model overrides */}
       <SettingsCard title={t("settings.modelOverrides")} description={t("settings.modelOverridesHint")} icon={<Bot size={18} />}>
-        <div className="rounded-xl border border-border/60 bg-secondary/20 p-3 space-y-2">
-          <div>
-            <div className="text-sm font-semibold">{t("settings.globalDefaultModel")}</div>
-            <p className="mt-1 text-xs text-muted-foreground">{t("settings.globalDefaultModelHint")}</p>
-          </div>
-          <div className="grid items-start gap-2 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
-            {routeServices.length > 0 ? (
-              <select
-                value={defaultService}
-                onChange={(e) => {
-                  const service = e.target.value;
-                  const models = routeServices.find((entry) => entry.id === service)?.models ?? [];
-                  setDefaultService(service);
-                  setDefaultModel((model) => models.includes(model) ? model : "");
-                  setManualDefaultModel(false);
-                }}
-                aria-label={t("settings.routeService")}
-                className={`${fieldClass} min-w-0`}
-              >
-                <option value="" disabled>{t("settings.routeService")}</option>
-                {defaultService && !defaultServiceConfig && <option value={defaultService}>{defaultService}</option>}
-                {routeServices.map((service) => <option key={service.id} value={service.id}>{service.label}</option>)}
-              </select>
-            ) : (
-              <input
-                value={defaultService}
-                onChange={(e) => setDefaultService(e.target.value)}
-                placeholder={t("settings.serviceId")}
-                className={`${fieldClass} font-mono`}
-              />
-            )}
-            <div className="min-w-0 space-y-2">
-              {defaultModelOptions.length > 0 && (
-                <select
-                  value={manualDefaultModel ? MANUAL_MODEL_OPTION : defaultModel}
-                  onChange={(e) => {
-                    const model = e.target.value;
-                    setManualDefaultModel(model === MANUAL_MODEL_OPTION);
-                    if (model !== MANUAL_MODEL_OPTION) setDefaultModel(model);
-                  }}
-                  aria-label={t("settings.selectModel")}
-                  className={`${fieldClass} min-w-0`}
-                >
-                  <option value="" disabled>{t("settings.selectModel")}</option>
-                  {defaultModel && !manualDefaultModel && !defaultModelOptions.includes(defaultModel) && (
-                    <option value={defaultModel}>{defaultModel}</option>
-                  )}
-                  {defaultModelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
-                  <option value={MANUAL_MODEL_OPTION}>{t("settings.manualModel")}</option>
-                </select>
-              )}
-              {(manualDefaultModel || defaultModelOptions.length === 0) && (
-                <input
-                  value={defaultModel}
-                  onChange={(e) => setDefaultModel(e.target.value)}
-                  placeholder={t("settings.modelId")}
-                  className={`${fieldClass} font-mono`}
-                />
-              )}
-            </div>
-            <button
-              onClick={() => runSave("default-model", async () => {
-                await putApi("/project/default-model", {
-                  service: defaultService.trim() || undefined,
-                  defaultModel: defaultModel.trim(),
-                });
-                await Promise.all([refetchDefaultModel(), refetchServiceConfig()]);
-              }, t("settings.saved"))}
-              disabled={saving === "default-model" || !defaultModel.trim()}
-              className={`rounded-lg px-4 py-2 text-sm font-bold ${c.btnPrimary} disabled:opacity-40`}
-            >
-              {saving === "default-model" ? t("config.saving") : t("config.save")}
-            </button>
-          </div>
-        </div>
         {overrideRows.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">{t("settings.noOverrides")}</p>
         ) : (
@@ -566,6 +497,81 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
           <button onClick={nav.toServices} className={`rounded-lg px-4 py-2 text-sm font-bold ${c.btnSecondary}`}>
             {t("settings.openModelConfig")}
           </button>
+        </div>
+        <div className="rounded-xl border border-border/60 bg-secondary/20 p-3 space-y-2">
+          <div>
+            <div className="text-sm font-semibold">{t("settings.globalDefaultModel")}</div>
+            <p className="mt-1 text-xs text-muted-foreground">{t("settings.globalDefaultModelHint")}</p>
+          </div>
+          <div className="grid items-start gap-2 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
+            {routeServices.length > 0 ? (
+              <select
+                value={defaultService}
+                onChange={(e) => {
+                  const service = e.target.value;
+                  const models = routeServices.find((entry) => entry.id === service)?.models ?? [];
+                  setDefaultService(service);
+                  setDefaultModel((model) => models.includes(model) ? model : "");
+                  setManualDefaultModel(false);
+                }}
+                aria-label={t("settings.routeService")}
+                className={`${fieldClass} min-w-0`}
+              >
+                <option value="" disabled>{t("settings.routeService")}</option>
+                {defaultService && !defaultServiceConfig && <option value={defaultService}>{defaultService}</option>}
+                {routeServices.map((service) => <option key={service.id} value={service.id}>{service.label}</option>)}
+              </select>
+            ) : (
+              <input
+                value={defaultService}
+                onChange={(e) => setDefaultService(e.target.value)}
+                placeholder={t("settings.serviceId")}
+                className={`${fieldClass} font-mono`}
+              />
+            )}
+            <div className="min-w-0 space-y-2">
+              {defaultModelOptions.length > 0 && (
+                <select
+                  value={manualDefaultModel ? MANUAL_MODEL_OPTION : defaultModel}
+                  onChange={(e) => {
+                    const model = e.target.value;
+                    setManualDefaultModel(model === MANUAL_MODEL_OPTION);
+                    if (model !== MANUAL_MODEL_OPTION) setDefaultModel(model);
+                  }}
+                  aria-label={t("settings.selectModel")}
+                  className={`${fieldClass} min-w-0`}
+                >
+                  <option value="" disabled>{t("settings.selectModel")}</option>
+                  {defaultModel && !manualDefaultModel && !defaultModelOptions.includes(defaultModel) && (
+                    <option value={defaultModel}>{defaultModel}</option>
+                  )}
+                  {defaultModelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
+                  <option value={MANUAL_MODEL_OPTION}>{t("settings.manualModel")}</option>
+                </select>
+              )}
+              {(manualDefaultModel || defaultModelOptions.length === 0) && (
+                <input
+                  value={defaultModel}
+                  onChange={(e) => setDefaultModel(e.target.value)}
+                  placeholder={t("settings.modelId")}
+                  className={`${fieldClass} font-mono`}
+                />
+              )}
+            </div>
+            <button
+              onClick={() => runSave("default-model", async () => {
+                await putApi("/project/default-model", {
+                  service: defaultService.trim() || undefined,
+                  defaultModel: defaultModel.trim(),
+                });
+                await Promise.all([refetchDefaultModel(), refetchServiceConfig()]);
+              }, t("settings.saved"))}
+              disabled={saving === "default-model" || !defaultModel.trim()}
+              className={`rounded-lg px-4 py-2 text-sm font-bold ${c.btnPrimary} disabled:opacity-40`}
+            >
+              {saving === "default-model" ? t("config.saving") : t("config.save")}
+            </button>
+          </div>
         </div>
       </SettingsCard>
 

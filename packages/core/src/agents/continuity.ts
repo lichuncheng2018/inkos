@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { BaseAgent } from "./base.js";
 import { SourcedReviewIndexToolSchema } from "./review-tool.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
-import { renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
+import { isAuthorDeadlineNote, renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { numberReviewSource, resolveObservationSources, type Observation } from "../models/observation.js";
 import {loadWorkManifest} from '../harness/work-store.js';
 import {readArtifactRevision} from '../harness/artifact-reader.js';
@@ -13,7 +13,10 @@ import { chapterOpeningExcerpt, resolveLengthCountingMode } from "../utils/lengt
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 
 export const PROCEDURE_DISPLACES_SCENE = "procedure-displaces-scene";
+export const PROSE_READABILITY = "prose-readability";
 export const CHAPTER_PLAN_DEVIATION = "chapter-plan-deviation";
+export const CHAPTER_STRUCTURE_ISSUE = "chapter-structure-issue";
+export const SCENE_STRUCTURE_ISSUE = "scene-structure-issue";
 export const OPENING_QUALITY = "opening-quality";
 export const CHAPTER_OUTCOME = "chapter-outcome";
 export const CHAPTER_CANON = "chapter-canon";
@@ -79,15 +82,21 @@ export class ContinuityAuditor extends BaseAgent {
   ): Promise<AuditResult> {
     const isEnglish = options.language === "en";
     const reviewProtocol = isEnglish
-      ? "Audit this chapter against the activated review Skill and supplied governed context. Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid."
-      : "按已激活的审稿 Skill 和权威上下文审查本章。为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。";
+      ? "Audit this chapter against the activated review Skill and supplied governed context. Review the chapter as a whole. Leave numerical word-position deadlines to the writing stage. Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid."
+      : "按已激活的审稿 Skill 和权威上下文审查全章。事件须在第几字前发生，留给写作环节处理。为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。";
     const sceneReview = isEnglish
-      ? `Read each exchange as a whole. If several lines or paragraphs enumerate procedures or background without changing anyone's choice, risk or next action, report a quality issue as ${PROCEDURE_DISPLACES_SCENE} and cite the continuous span in the current chapter. Identify the consequential fact or action to keep and what can be passed over. Do not flag a technical detail or figure that actually drives the decision.`
-      : `把一场交涉连起来读。若连续多句或多段在逐项念流程、账目或设定，却没有改变谁的决定、风险或下一步行动，用 ${PROCEDURE_DISPLACES_SCENE} 报一条正文质量问题，引用当前章节里受影响的连续行。说清哪条事实或动作改变了局面、必须留下，哪些交代可以带过。不要因为出现技术细节或数字就报问题。`;
+      ? `Read the exchange or aftermath as a whole. Use the local code only if the existing scene order can stay. When consecutive passages turn into a record of routine tasks or accounts, empty gestures between replies, or question-and-answer exposition without changing a choice, risk, feeling or relationship, report it as ${PROCEDURE_DISPLACES_SCENE} and cite the continuous span in the current chapter, limited to the passages that need the repair. Identify the consequential fact or action to keep and which routine steps can be passed over. Leave genuine character beats and details that drive a decision alone.`
+      : `把一场交涉或事后的收尾连起来读。能保留场次组织、只需删减局部时，找出连续几段只在逐项记杂务、账目或设定的地方，也留意对白间反复出现的无用动作、只为交接设定的问答和重复说明的心声。这些内容如果没有影响人物的选择、风险、情绪或关系，又拖住了这场戏，用 ${PROCEDURE_DISPLACES_SCENE} 报一条正文质量问题。引用本章发生问题的最短连续范围。指出哪个事实、决定或人物反应要留下，哪几步可以带过。能显出人物、影响决定或留下有效线索的细节照留。`;
+    const readabilityReview = isEnglish
+      ? `Read from the scene's chosen viewpoint. If stilted wording, unclear action or references, an unexpected shift in viewpoint, or a dump of background forces the reader to stop and work out what happened, report a local prose issue with code ${PROSE_READABILITY}-<distinct label>. Use the same code when the character treats information they cannot know as fact, unrelated later concerns interrupt an urgent action, or narration or inner speech repeats what the action or dialogue already makes clear. Also use it when unnecessary description makes the reader guess a result the viewpoint can already confirm and the scene is meant to settle. Judge even a memorable line in the context of the whole scene. Check whether what the character knows, feels, says and does fits the circumstances and what they have had time to understand. Flag an unsupported change in attitude or mood, immediate acceptance of a major change they do not yet understand, or thoughts and jokes that serve only as a transition. Identify the concrete mismatch and keep credible composure or humor. Cite only the current chapter lines that need editing, and name what breaks the scene there. This code is for wording or presentation that can be fixed without changing established events or facts. Preserve uncertainty the scene needs, effective details, and necessary terms.`
+      : `跟着这一场的视角人物读。如果生硬用词、指代不明、动作接不上、视角突然跳转，或一口气堆背景，让读者停下来猜发生了什么，用 ${PROSE_READABILITY}-具体短标签 报局部表达问题。人物把无从得知的事当事实、急事没处理完就插入与当下无关的后续盘算、旁白或心声重复解释动作和对白已经说清的意思，也用这个代码。人物能确认、场面也需要点明的结果，如果仍用多余的描写让读者猜，也要指出。把单看出彩的句子也放回整场戏，核对人物知道什么、此刻的情绪、言语和行动是否接得上眼前的事。留意尚未弄明白重大变化就若无其事、态度或情绪突然变了却看不出缘由，以及只为接下一段而冒出来的念头或调侃。说清哪句和处境不相称，保留有依据的冷静或幽默。只引用本章需要改的原文行，指出具体哪句打断了场面。这类问题必须能在保持事实和情节的前提下修顺。保留有效的细节、人物反应、必要术语以及场景确实需要的悬念。`;
+    const structuralReview = isEnglish
+      ? `Classify structural issues before minor prose edits. Use ${CHAPTER_STRUCTURE_ISSUE} with assessment issue when the chapter lacks a consequential attempt or outcome, the ending breaks its causal progression, or multiple routine sequences displace the story's meaningful choices or consequences even though the required outcomes are present. A brief payoff followed by an extended chain of errands or confirmations can be structural without violating the plan. Use ${SCENE_STRUCTURE_ISSUE} with assessment issue if the solution is restructuring one exchange or scene, such as merging separate trips for the same result, restoring a missing causal turn, or reordering what the character learns, reacts to, or does within that scene so their response makes sense. If cutting a few redundant lines can repair the problem without reorganizing the scene, use the local prose code instead. Cite current draft lines that demonstrate the problem and identify the choices, changes, useful emotion or atmosphere to preserve. Quiet scenes, stylistic preferences and deliberate open questions alone do not qualify. Missing or forbidden plan events use ${CHAPTER_PLAN_DEVIATION}.`
+      : `先判断结构，再挑局部表达。用 ${CHAPTER_STRUCTURE_ISSUE} 报 issue 的情形：全章缺少会改变局面的尝试或结果，章末因果脱节，或多个例行场面占据主要篇幅，让有分量的选择、反应和后果没有得到展开。即便章纲该写的结果都出现了，核心结果刚兑现、大段篇幅只剩奔走交接或重复确认，仍可构成此问题。一个场景内须重排或合并场面才能解决的，用 ${SCENE_STRUCTURE_ISSUE} 报 issue，例如为同一结果来回见人、两段对话重复同一个转折、缺失决定结果的行动，或必须调整人物知情、反应与行动的顺序，才能让这一场成立。删掉少量冗句即可解决的才报局部问题。引用能说明问题的当前正文，并指出须保留的选择、后果、情绪或氛围。有意留白、安静场景和文风偏好本身不算问题。章纲事件漏写或越界用 ${CHAPTER_PLAN_DEVIATION}。`;
     const planSourceId = `chapter-${chapterNumber}-plan`;
     const planReview = isEnglish
-      ? `Use ${planSourceId} as the approved scope of this chapter. Compare the draft against the memo's opening, required scenes, outcome and limits. Report ${CHAPTER_PLAN_DEVIATION} with assessment "issue" if it skips or replaces a required event or outcome, treats an unwritten prerequisite as already established, or adds a consequential plot event outside the assigned chapter scope. Foreshadowing, minor connective details and phrasing are allowed. Cite the applicable plan lines and the conflicting draft passage. When an event is missing, cite the nearest draft lines showing where it was skipped or replaced.`
-      : `以 ${planSourceId} 为本章已确定的范围，核对开场、必写场景、章末结果和限制。漏写或替换必写事件或结果、把未写前置情节当作已经发生、增加超出本章范围并改变剧情状态的重要事件时，用 ${CHAPTER_PLAN_DEVIATION} 报 issue。合理伏笔、衔接细节和措辞差异可以保留。引用对应章纲行和冲突正文；若是漏写，引用可见跳过或替代发生的相邻正文行。`;
+      ? `Use ${planSourceId} as the approved scope of this chapter. Compare the draft against the memo's opening, required scenes, outcome and limits. Report ${CHAPTER_PLAN_DEVIATION} with assessment "issue" if it skips or replaces a required event or outcome, treats an unwritten prerequisite as already established, or adds a consequential plot event outside the assigned chapter scope. A required event changes power, resources, knowledge, a relationship, risk or direction. Omitting travel, tidying, courtesy, repeated confirmation or how-to is not a deviation. Foreshadowing, minor connective details and phrasing are allowed. Cite the applicable plan lines and the conflicting draft passage. When an event is missing, cite the nearest draft lines showing where it was skipped or replaced.`
+      : `以 ${planSourceId} 为本章已确定的范围，核对开场、必写场景、章末结果和限制。漏写或替换必写事件或结果、把未写前置情节当作已经发生、增加超出本章范围并改变剧情状态的重要事件时，用 ${CHAPTER_PLAN_DEVIATION} 报 issue。必写的是改变实力、资源、认知、关系、风险或下一步的事。漏掉赶路、整理、客套、重复确认或手法演示不算偏离。合理伏笔、衔接细节和措辞差异可以保留。引用对应章纲行和冲突正文；若是漏写，引用可见跳过或替代发生的相邻正文行。`;
     const primarySourceId = "chapter-" + chapterNumber;
     const precedingSourceId = "chapter-" + (chapterNumber - 1);
     const autonomousChecks = new Map<string, string>();
@@ -102,7 +111,9 @@ export class ContinuityAuditor extends BaseAgent {
     }
     const systemPrompt = [
       reviewProtocol,
+      !options.planOnly && !options.autonomous && structuralReview,
       !options.planOnly && sceneReview,
+      !options.planOnly && readabilityReview,
       options.chapterMemo && !options.autonomous && planReview,
       options.autonomous && "This is a publication gate. Report issue for material reading friction, padding, broken character logic, weak outcome, or a hard contradiction. Use story-structure for an incoherent premise, sequence or chapter boundary that needs scene replanning. Cite the smallest complete passage a revision should address. A stylistic preference with no material impact is an observation. Use resolved for each required check that passes, unavailable when evidence cannot settle it. Let the story determine a natural endpoint. A length exception alone is never a quality issue.",
       options.planOnly && (isEnglish ? "Check only chapter plan compliance." : "此轮只核对正文是否符合章纲。"),
@@ -115,7 +126,8 @@ export class ContinuityAuditor extends BaseAgent {
     if (openingExcerpt) sources.set(openingSourceId, openingExcerpt);
     if (options.chapterMemo) {
       const memo = renderMemoAsNarrativeBlock(options.chapterMemo, options.language);
-      sources.set(planSourceId, [memo.task, memo.notes].filter(Boolean).join("\n\n"));
+      const reviewNotes = memo.notes.split("\n").filter(line => !isAuthorDeadlineNote(line, options.language)).join("\n").trim();
+      sources.set(planSourceId, [memo.task, reviewNotes].filter(Boolean).join("\n\n"));
     }
     if (!options.planOnly) {
       sources.set("governed-context", renderNarrativeSelectedContext(
@@ -196,6 +208,12 @@ export class ContinuityAuditor extends BaseAgent {
               throw Object.assign(new Error("Chapter plan deviations require citations to both the chapter plan and draft."), { code: "CHAPTER_PLAN_EVIDENCE_REQUIRED" });
             }
           }
+          for (const observation of observations.filter(item => item.assessment === "issue"
+            && (item.code === CHAPTER_STRUCTURE_ISSUE || item.code === SCENE_STRUCTURE_ISSUE))) {
+            if (!observation.sourceRefs.some(ref => ref.sourceId === primarySourceId)) {
+              throw Object.assign(new Error("Structural issues require a citation to the current draft."), { code: "CHAPTER_STRUCTURE_EVIDENCE_REQUIRED" });
+            }
+          }
           for(const observation of observations.filter(item=>item.category==='scope'&&item.assessment==='issue')){
             const ids=new Set(observation.sourceRefs.map(ref=>ref.sourceId));
             if(!comparison||comparison.before.revisionId===comparison.after.revisionId||!ids.has(comparison.sourceId)||!ids.has(primarySourceId))throw Object.assign(new Error('A scope violation requires distinct verified before/current sources and citations to both.'),{code:'REVIEW_SCOPE_EVIDENCE_REQUIRED'});
@@ -258,7 +276,13 @@ export class ContinuityAuditor extends BaseAgent {
       ? [...result.observations.filter(item => item.code !== CHAPTER_TIMELINE), chronology]
       : result.observations;
     return {
-      observations: observations.map(observation => ({...observation,targetHash:reviewedContentHash,...(options.autonomous ? { origin:"automatic-review" as const } : {})})),
+      observations: observations.map(observation => ({
+        ...observation,
+        ...(!observation.category && (observation.code === CHAPTER_STRUCTURE_ISSUE || observation.code === SCENE_STRUCTURE_ISSUE)
+          ? { category: "quality" as const } : {}),
+        targetHash: reviewedContentHash,
+        ...(options.autonomous ? { origin: "automatic-review" as const } : {}),
+      })),
       summary: result.summary,
       tokenUsage: timeline ? { promptTokens: usage.promptTokens + timeline.usage.promptTokens,
         completionTokens: usage.completionTokens + timeline.usage.completionTokens,

@@ -65,7 +65,8 @@ it('resumes the closest rejected revision after recreation without adopting it o
  const root=await mkdtemp(join(tmpdir(),'inkos-revision-recovery-')),source='source '.repeat(30),sourcePath=join(root,'accepted.md');
  await writeFile(sourcePath,source);
  const spec=buildLengthSpec(10,'en',{minChapterLength:8,maxChapterLength:12});
- const input={projectRoot:root,bookId:'work',chapterNumber:2,source,authorRequest:'Revise chapter two in 8 to 12 words.',lengthSpec:spec};
+ const reviewIdentity=(observations:readonly string[])=>JSON.stringify({content:source,observations});
+ const input={projectRoot:root,bookId:'work',chapterNumber:2,source:reviewIdentity(['current finding']),authorRequest:'Revise chapter two in 8 to 12 words.',lengthSpec:spec};
  let calls=0,resuming=false;
  const server=createServer(async(req,res)=>{
   const chunks:Buffer[]=[];for await(const c of req)chunks.push(Buffer.from(c));const body=JSON.parse(Buffer.concat(chunks).toString());
@@ -93,6 +94,7 @@ it('resumes the closest rejected revision after recreation without adopting it o
   expect((await chapterRevisionCandidate({...input,lengthSpec:{...spec,maxChapterLength:10}})).current()).toBeUndefined();
   expect((await chapterRevisionCandidate({...input,authorRequest:'A different task.'})).current()).toBeUndefined();
   expect((await chapterRevisionCandidate({...input,source:'Another source.'})).current()).toBeUndefined();
+  expect((await chapterRevisionCandidate({...input,source:reviewIdentity(['changed finding'])})).current()).toBeUndefined();
   resuming=true;
   const result=await new ReviserAgent(ctx).reviseChapter(root,source,2,[],'rewrite',undefined,{...options,candidateText:restored.current()!.content,onCandidate:restored.record});
   expect(result.wordCount).toBe(11);

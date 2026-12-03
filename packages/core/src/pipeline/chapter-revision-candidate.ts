@@ -17,11 +17,19 @@ const CandidateReview = z.object({ summary: z.string(), reviewedContentHash: z.s
 const SavedCandidate=z.object({version:z.union([z.literal(1),z.literal(2)]),identity:z.string(),title:z.string().optional(),content:z.string().min(1),count:z.number().int().nonnegative(),distance:z.number().nonnegative(),reviewRank:z.number().nonnegative().optional(),review:CandidateReview.optional(),settlementInput:SettlementInput.optional()}).strict();
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 
+function candidatePath(bookId:string,chapterNumber:number){
+  return join('.inkos','chapter-revision-candidates',assertSafeBookId(bookId),`${chapterNumber}.json`);
+}
+
+export async function removeChapterCandidate(projectRoot:string,bookId:string,chapterNumber:number){
+  await rm(join(projectRoot,candidatePath(bookId,chapterNumber)),{force:true});
+}
+
 /** Rejected prose is recovery input, never the accepted chapter. A changed
  * source, author request or hard length bounds start a different operation.
  * A coordinator's soft length hint must not discard useful unfinished prose. */
 export async function chapterRevisionCandidate(input:{projectRoot:string;bookId:string;chapterNumber:number;source:string;authorRequest:string;lengthSpec:LengthSpec}){
-  const relativePath=join('.inkos','chapter-revision-candidates',assertSafeBookId(input.bookId),`${input.chapterNumber}.json`);
+  const relativePath=candidatePath(input.bookId,input.chapterNumber);
   const path=join(input.projectRoot,relativePath);
   const {countingMode,minChapterLength,maxChapterLength}=input.lengthSpec;
   const identity=createHash('sha256').update(JSON.stringify([

@@ -4,10 +4,13 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComposerAgent, type OutlineSectionSelectionRequest } from "../agents/composer.js";
 import { PlannerAgent } from "../agents/planner.js";
+import { buildPlannerUserMessage, getPlannerMemoSystemPrompt } from "../agents/planner-prompts.js";
 import { createLLMClient } from "../llm/provider.js";
 import type { BookConfig } from "../models/book.js";
+import type { LengthSpec } from "../models/length-governance.js";
 import type { ContextPackage } from "../models/input-governance.js";
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
+import { buildLengthSpec } from "../utils/length-metrics.js";
 
 const client = createLLMClient({
   service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
@@ -82,9 +85,52 @@ describe("planning context", () => {
     expect(selected.selectedContext.find((entry) => entry.source === "runtime/chapter_memo")?.excerpt).toBe(`goal=${goal}`);
   });
 
-  async function planWith(files: Record<string, string>, externalContext?: string): Promise<{
+  it("keeps chapter length constraints without assigning scene counts or per-scene quotas", () => {
+    for (const language of ["zh", "en"] as const) {
+      const prompt = getPlannerMemoSystemPrompt(language);
+      expect(prompt).toMatch(/fixed scene count|不规定全章场次数/);
+      expect(prompt).toMatch(/per-scene word figures|场次标题上分配字数/);
+      expect(prompt).toMatch(/chapter target and any hard range|用户目标和硬性上下限/);
+      expect(prompt).not.toMatch(/Two to four scenes|全章两到四场|各场加起来等于/);
+      expect(prompt).not.toMatch(/scene headings add up to the target|各场标题里的字数加起来等于/);
+    }
+    const firstChapter = buildPlannerUserMessage({
+      chapterNumber: 1,
+      contextPackage: { chapter: 1, selectedContext: [] },
+      lengthBudget: { target: 1000, unit: "words" },
+      language: "en",
+    });
+    expect(firstChapter).toContain("Keep required causes; do not skip ahead");
+    expect(firstChapter).toContain("chapter results actually happening on the page");
+    const englishChapterPrompt = buildPlannerUserMessage({
+      chapterNumber: 2,
+      contextPackage: { chapter: 2, selectedContext: [] },
+      lengthBudget: { target: 1000, unit: "words" },
+      language: "en",
+    });
+    expect(englishChapterPrompt).toContain("only when the result and the assigned events causally call for it");
+    expect(englishChapterPrompt).not.toContain("immediately used");
+    expect(englishChapterPrompt).not.toContain("last beat names the next concrete thing");
+    const chineseChapterPrompt = buildPlannerUserMessage({
+      chapterNumber: 2,
+      contextPackage: { chapter: 2, selectedContext: [] },
+      lengthBudget: { target: 1000, unit: "字" },
+      language: "zh",
+    });
+    expect(chineseChapterPrompt).toContain("只有卷纲安排或结果因果带出使用、反应或下一步时才写");
+    expect(chineseChapterPrompt).not.toContain("立刻办成一件事");
+    expect(chineseChapterPrompt).not.toContain("最后一拍只留下下一件");
+  });
+
+  async function planWith(
+    files: Record<string, string>,
+    externalContext?: string,
+    bookInput: BookConfig = book,
+    lengthSpec?: LengthSpec,
+  ): Promise<{
     readonly goal: string;
     readonly memoContext: ContextPackage;
+    readonly target: number;
   }> {
     const { root, bookDir } = await tempBook();
     await writeStory(bookDir, files);
@@ -102,14 +148,29 @@ describe("planning context", () => {
       };
     });
     let memoContext: ContextPackage | undefined;
+    let target = 0;
     vi.spyOn(PlannerAgent.prototype, "planChapterMemo").mockImplementation(async (input) => {
       memoContext = input.contextPackage;
+      target = input.lengthSpec.target;
       return { chapter: input.chapterNumber, goal: "Deliver the letter.", body: "The courier delivers the letter.", threadRefs: [] };
     });
 
-    await new PlannerAgent({ client, model: "fixture", projectRoot: root }).planChapter({ book, bookDir, chapterNumber: 1, externalContext });
-    return { goal, memoContext: memoContext! };
+    await new PlannerAgent({ client, model: "fixture", projectRoot: root }).planChapter({
+      book: bookInput, bookDir, chapterNumber: 1, externalContext, lengthSpec,
+    });
+    return { goal, memoContext: memoContext!, target };
   }
+
+  it.each([
+    { spec: undefined, expected: 700 },
+    { spec: buildLengthSpec(600, "en", { maxChapterLength: 700 }), expected: 600 },
+  ])("plans for $expected words under book and chapter constraints", async ({ spec, expected }) => {
+    const { target } = await planWith({
+      "author_intent.md": "A courier earns trust one delivery at a time.",
+      "current_focus.md": "Deliver the sealed letter.",
+    }, undefined, { ...book, maxChapterLength: 700 }, spec);
+    expect(target).toBe(expected);
+  });
 
   it("does not repeat a brief that author intent already copies", async () => {
     const brief = "# Brief\nA courier earns trust one delivery at a time.";

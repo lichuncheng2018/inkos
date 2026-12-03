@@ -36,6 +36,10 @@ export function renderMemoAsNarrativeBlock(
   return { task: sections.join("\n\n"), notes };
 }
 
+export function isAuthorDeadlineNote(line: string, language: "zh" | "en"): boolean {
+  return (language === "en" ? /^\s*[-*]\s+Author deadline:/i : /^\s*[-*]\s+作者期限[:：]/u).test(line);
+}
+
 export function buildNarrativeIntentBrief(
   chapterIntent: string,
   _language: "zh" | "en" = "zh",

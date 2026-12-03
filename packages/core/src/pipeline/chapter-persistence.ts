@@ -1,6 +1,8 @@
 import type { AuditResult } from "../agents/continuity.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import type { LengthTelemetry, LengthSpec } from "../models/length-governance.js";
+import type { OpeningReview } from "./opening-review.js";
+import { openingReviewForContent } from "../utils/opening-review-history.js";
 
 export interface ChapterPersistenceUsage {
   readonly promptTokens: number;
@@ -12,6 +14,9 @@ export async function persistChapterArtifacts(params: {
   readonly chapterNumber: number;
   readonly chapterTitle: string;
   readonly auditResult: AuditResult;
+  readonly openingReview?: OpeningReview;
+  readonly chapterContent?: string;
+  readonly language?: "zh" | "en";
   readonly finalWordCount: number;
   readonly lengthTelemetry?: LengthTelemetry;
   readonly lengthSpec?: LengthSpec;
@@ -25,6 +30,13 @@ export async function persistChapterArtifacts(params: {
 }): Promise<{ readonly entry: ChapterMeta }> {
   const existingIndex = await params.loadChapterIndex();
   const now = params.now?.() ?? new Date().toISOString();
+  const previous = existingIndex.find((chapter) => chapter.number === params.chapterNumber);
+  const openingReviewState = params.chapterContent !== undefined
+    ? openingReviewForContent(previous ?? {}, params.chapterContent, params.language ?? "zh", params.openingReview)
+    : {
+        openingReview: params.openingReview ?? previous?.openingReview,
+        openingReviewHistory: previous?.openingReviewHistory,
+      };
   const entry: ChapterMeta = {
     number: params.chapterNumber,
     title: params.chapterTitle,
@@ -34,6 +46,7 @@ export async function persistChapterArtifacts(params: {
     observations: [...params.auditResult.observations],
     ...(params.productionSources ? { productionSources: params.productionSources } : {}),
     ...(params.auditResult.reviewedContentHash ? { reviewedContentHash: params.auditResult.reviewedContentHash } : {}),
+    ...openingReviewState,
     provenance: "generated",
     pendingStateProjection: params.pendingStateProjection,
     lengthTelemetry: params.lengthTelemetry,

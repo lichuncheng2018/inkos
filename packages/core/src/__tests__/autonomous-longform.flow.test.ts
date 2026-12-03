@@ -14,8 +14,9 @@ import { createWriteChaptersTool } from "../harness/tools/longform-production.js
 import { createWorkManifest, loadWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { createLLMClient } from "../llm/provider.js";
 import { produceAutonomousChapter } from "../pipeline/autonomous-chapter.js";
-import { productionPlanPath } from "../pipeline/production-plan.js";
+import { productionPlanPath, readProductionPlan } from "../pipeline/production-plan.js";
 import { PipelineRunner } from "../pipeline/runner.js";
+import { listChapterVersions } from "../state/chapter-workspace.js";
 import { StateManager } from "../state/manager.js";
 import { createInitialRuntimeState, loadRuntimeStateSnapshot } from "../state/runtime-state-store.js";
 import * as atomic from "../utils/atomic-file-set.js";
@@ -155,6 +156,63 @@ it("continues a short draft without rewriting and consumes the reconciled stage 
   const manifest = await loadWorkManifest(f.root, bookId);
   expect(manifest.artifacts.some(artifact => artifact.revisions.some(revision =>
     artifact.currentRevisionId === revision.id && revision.path.endsWith("/1/production_plan.json")))).toBe(true);
+});
+
+it("regenerates the latest published chapter from an isolated checkpoint and keeps the accepted version on review failure", async () => {
+  const f = await fixture();
+  await f.pipeline.writeChapters(bookId, 2);
+  const firstPath = join(f.bookDir, "chapters", "0001_潮钟.md");
+  const latestPath = join(f.bookDir, "chapters", "0002_潮钟.md");
+  const planPath = join(f.bookDir, productionPlanPath(2));
+  const readPublished = async () => ({
+    files: await Promise.all([firstPath, latestPath, planPath].map(path => readFile(path, "utf8"))),
+    index: await f.state.loadChapterIndex(bookId),
+    runtime: await loadRuntimeStateSnapshot(f.bookDir),
+    manifest: await loadWorkManifest(f.root, bookId),
+  });
+  const original = await readPublished();
+  const replacement = chapterTwo.replace("港口的另一盏灯亮了。", "两艘夜渡靠上了新码头。");
+  let stagedBookDir: string | undefined;
+  f.writer.mockImplementationOnce(async ({ bookDir, chapterNumber, candidateDraft, onCandidate }) => {
+    stagedBookDir = bookDir;
+    expect(bookDir).not.toBe(f.bookDir);
+    expect(chapterNumber).toBe(2);
+    expect(candidateDraft).toBeUndefined();
+    expect((await loadRuntimeStateSnapshot(bookDir)).manifest.lastAppliedChapter).toBe(1);
+    expect(await readFile(join(bookDir, "chapters", "0001_潮钟.md"), "utf8")).toBe(original.files[0]);
+    await expect(readFile(join(bookDir, "chapters", "0002_潮钟.md"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    const draft = { title: "临时标题", content: replacement, tokenUsage: usage };
+    await onCandidate?.(draft);
+    return draft;
+  });
+  f.auditor.mockImplementationOnce(async (_dir, content, chapter, _genre, options) => {
+    expect(await readPublished()).toEqual(original);
+    expect(options.publication?.previousChapter?.trim()).toBe(short + "\n\n" + extension);
+    return reviewed(content, chapter, undefined, [CHAPTER_TIMELINE]);
+  });
+
+  const result = await f.pipeline.regenerateChapter(bookId, 2, "重排开闸后的渡船进港过程");
+  const published = await readPublished();
+  const hash = chapterReviewContentHash(replacement, 2);
+  expect(result).toMatchObject({ chapterNumber: 2, changed: true, reviewedContentHash: hash });
+  expect(published.files[0]).toBe(original.files[0]);
+  expect(published.files[1]).toContain(replacement);
+  expect(published.files[1]).not.toContain("临时标题");
+  expect(published.index[0]).toEqual(original.index[0]);
+  expect(published.index[1]).toMatchObject({ reviewedContentHash: hash });
+  expect(published.runtime.manifest.lastAppliedChapter).toBe(2);
+  expect(await readProductionPlan(f.bookDir, 2, published.runtime)).toMatchObject({
+    source: expect.stringContaining("/2/production_plan.json"),
+    excerpt: expect.stringContaining(hash),
+  });
+  expect(await listChapterVersions(f.bookDir, 2)).toMatchObject([{ source: "regeneration" }]);
+  await expect(readdir(stagedBookDir!)).rejects.toMatchObject({ code: "ENOENT" });
+
+  f.writer.mockResolvedValueOnce({ title: "潮钟", content: chapterTwo, tokenUsage: usage });
+  f.auditor.mockResolvedValueOnce({ unavailable: true, observations: [], summary: "审核暂不可用" });
+  await expect(f.pipeline.regenerateChapter(bookId, 2)).rejects.toMatchObject({ code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE" });
+  expect(await readPublished()).toEqual(published);
+  expect(await listChapterVersions(f.bookDir, 2)).toHaveLength(1);
 });
 
 it("protects the approved opening during focused revision and reviews the actually published text", async () => {

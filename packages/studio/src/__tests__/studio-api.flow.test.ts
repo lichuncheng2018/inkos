@@ -368,6 +368,33 @@ describe("Studio API mini-flows", () => {
     expect(await reread.json()).toMatchObject({ book: { platform: "起点中文网" } });
   });
 
+  it("reports a saved chapter with pending state until its authoritative projection catches up", async () => {
+    const id = "continuation-book";
+    const source = join(root, "works", id, "source");
+    const stamp = "2026-09-09T00:00:00.000Z";
+    await mkdir(join(source, "chapters"), {recursive:true});
+    await writeFile(join(source, "book.json"), JSON.stringify({
+      id, title:"Fixture", platform:"local", genre:"general", status:"active", targetChapters:10,
+      chapterWordCount:1000, language:"en", createdAt:stamp, updatedAt:stamp,
+    }));
+    const chapter = {number:1, title:"Prose", wordCount:4, createdAt:stamp, updatedAt:stamp, observations:[], provenance:"generated"};
+    const indexPath = join(source, "chapters", "index.json");
+    await writeFile(join(source, "chapters", "0001_prose.md"), "# Prose\n\nThe chapter remains saved.\n");
+    await writeFile(indexPath, JSON.stringify([{
+      ...chapter, pendingStateProjection:{status:"degraded",lastAppliedChapter:0,missingStages:["state-projection"],code:"UNAVAILABLE"},
+    }]));
+    const app = createStudioServer({} as never, root);
+    const readBook = async () => (await app.request(`/api/v1/books/${id}`)).json();
+    expect(await readBook()).toMatchObject({chapters:[{number:1}], nextChapter:2, continuation:{status:"pending",firstPendingChapter:1}});
+
+    const runtime = await core.createInitialRuntimeState({bookDir:source,language:"en"});
+    await writeFile(indexPath, JSON.stringify([chapter]));
+    expect(await readBook()).toMatchObject({nextChapter:2,continuation:{status:"pending",firstPendingChapter:1}});
+
+    await core.saveRuntimeStateSnapshot(source, {...runtime,manifest:{...runtime.manifest,lastAppliedChapter:1}});
+    expect(await readBook()).toMatchObject({nextChapter:2,continuation:{status:"ready"}});
+  });
+
   it("lists initialized books while preserving an unfinished Work in the canonical library", async () => {
     for (const id of ["ready-book", "unfinished-book"]) {
       const initial = createInitialWorkManifestWrite({

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {ComposerAgent} from '../agents/composer.js';
+import {PlannerAgent} from '../agents/planner.js';
 import {PipelineRunner} from '../pipeline/runner.js';
 import {createLLMClient} from '../llm/provider.js';
 import {loadRuntimeStateSnapshot} from '../state/runtime-state-store.js';
@@ -20,7 +21,7 @@ import { syncWorkSourceArtifacts } from "../harness/source-sync.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import {loadChaptersFromPath} from '../agent/chapter-import-source.js';
-import {createWriteChaptersTool, resolveWriteNextToolParameters} from '../harness/tools/longform-production.js';
+import {createReviseChapterTool,createWriteChaptersTool, resolveWriteNextToolParameters} from '../harness/tools/longform-production.js';
 import {executeExplicitCapabilityTool} from '../harness/explicit-action.js';
 import {actionFailureFacts} from '../harness/action-observation.js';
 import {buildExportArtifact} from '../interaction/export-artifact.js';
@@ -50,7 +51,8 @@ describe("long-form harness mini-flow", () => {
     await createInitialRuntimeState({bookDir,language:'en'});
     await state.saveChapterIndex(id,[]);
     await mkdir(join(bookDir,'story/runtime'),{recursive:true});
-    for(const chapter of [1,2])await savePersistedPlan(bookDir,{intent:{chapter,goal:'Continue the departure.'},memo:{chapter,goal:'Continue the departure.',body:'Continue the departure.',threadRefs:[]},intentMarkdown:'Continue the departure.',runtimePath:`runtime/chapter-${chapter}.intent.md`,plannerInputs:[],readerReviewed:true});
+    for(const chapter of [1,2])await savePersistedPlan(bookDir,{intent:{chapter,goal:'Continue the departure.'},memo:{chapter,goal:'Continue the departure.',body:'Continue the departure.',threadRefs:[]},intentMarkdown:'Continue the departure.',runtimePath:`runtime/chapter-${chapter}.intent.md`,plannerInputs:[],readerReviewed:true,
+      capacity:{status:'enough',reason:'The departure establishes the next step.'}},{target:10,countingMode:'en_words'});
     const staged=await syncWorkSourceArtifacts({projectRoot:root,workId:id,accept:false,writes:[{relativePath:`works/${id}/source/notes.md`,content:'An unrelated candidate.'}]});
     const note=staged.artifacts.find(a=>a.revisions.some(r=>r.path==='source/notes.md'))!;
     // Only model decisions are fixtures; chapter persistence, state, batch
@@ -72,7 +74,7 @@ describe("long-form harness mini-flow", () => {
     },undefined,updates)).rejects.toMatchObject({code:'MODEL_UNAVAILABLE'});
     expect(updates).toHaveBeenLastCalledWith(expect.objectContaining({ details: { chapterProduction: {
       startChapterNumber:1,requestedCount:2,completedCount:1,chapters:[
-        {chapterNumber:1,stages:expect.objectContaining({review:'completed',cleanup:'unavailable',save:'completed'})},
+        {chapterNumber:1,stages:expect.objectContaining({review:'completed',cleanup:'unchanged',save:'completed'})},
         {chapterNumber:2,stages:{prepare:'completed',draft:'running'}},
       ],
     } } }));
@@ -222,6 +224,76 @@ describe("long-form harness mini-flow", () => {
       await runner.reviewChapter(bookId,1);
       expect(seen.at(-1)).toEqual({});expect((await state.loadChapterIndex(bookId))[0]!.observations).toEqual([]);
     } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+  },20000);
+
+  it('revises the current review findings through the chapter tool and saves only their source passages',async()=>{
+    const root=await tempRoot(),id='review-reference',state=new StateManager(root),bookDir=state.bookDir(id),now=new Date().toISOString();
+    const original='The witness closes the ledger.\n\nThe witness leaves the room.';
+    const replacement='The witness pockets the key and leaves the room.';
+    const updatedReplacement='The witness takes the ledger and leaves the room.';
+    const authorRequest='修订上面观察发现的问题';
+    await saveWorkManifest(root,createWorkManifest({id,title:'Return',profileId:'longform-novel',language:'en'}));
+    await state.saveBookConfig(id,{id,title:'Return',genre:'general',platform:'other',status:'active',targetChapters:1,chapterWordCount:20,minChapterLength:1,maxChapterLength:30,language:'en',createdAt:now,updatedAt:now});
+    await mkdir(join(bookDir,'story/outline'),{recursive:true});
+    for(const [name,content] of Object.entries({'outline/story_frame.md':'The witness leaves with the key.','outline/volume_map.md':'One departure scene.','book_rules.md':'Preserve the ledger closing.','book_rules.json':JSON.stringify({version:'2',prohibitions:[],enableFullCastTracking:false,allowedDeviations:[]})}))await writeFile(join(bookDir,'story',name),content);
+    await createInitialRuntimeState({bookDir,language:'en'});await state.saveChapterIndex(id,[]);await state.snapshotState(id,0);
+    vi.spyOn(ComposerAgent.prototype,'selectTaskContext').mockResolvedValue({chapter:1,selectedContext:[]});
+    vi.spyOn(ContinuityAuditor.prototype,'auditChapter').mockResolvedValue({summary:'',observations:[]});
+    vi.spyOn(StateValidatorAgent.prototype,'validate').mockResolvedValue({consistent:true,reconciliationRequired:false,observations:[]});
+    const revise=vi.spyOn(ReviserAgent.prototype,'reviseChapter');
+    const requests:any[]=[];
+    let proseResponses=0;
+    const server=createServer(async(req,res)=>{
+      const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));const body=JSON.parse(Buffer.concat(chunks).toString());requests.push(body);
+      res.writeHead(200,{'Content-Type':'application/json'});
+      if(!body.tools?.length){proseResponses++;res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:proseResponses===1?replacement:updatedReplacement}}]}));return;}
+      const name=settlementFixtureTool(body),delta=chapterOutput(1).runtimeStateDelta!,{chapter:_chapter,...summary}=delta.chapterSummary!;
+      const args=name==='submit_chapter_length_bounds'?{target:0,minimum:0,maximum:0,sourceQuote:''}
+        :name==='submit_edit_location'?{location:{kind:'reference',targets:[{quote:'观察发现的问题'}]}}
+        :name==='submit_author_target_scopes'?{target_0:{selections:[{unitId:'p2.l1',text:'The witness leaves the room.'}],reason:'The current review identifies only the departure.'}}
+        :{factOps:delta.factOps,hookOps:delta.hookOps,chapterSummary:{...summary,title:'Return'},postSettlement:'The witness is outside.'};
+      res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'review-'+requests.length,type:'function',function:{name,arguments:JSON.stringify(args)}}]}}]}));
+    });server.listen(0,'127.0.0.1');await once(server,'listening');
+    try{
+      const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,apiFormat:'chat',stream:false,thinkingBudget:0});
+      const pipeline=new PipelineRunner({projectRoot:root,client,model:'fixture'});
+      await pipeline.importChapters({bookId:id,chapters:[{title:'Return',content:original}],resumeFrom:1});
+      const index=await state.loadChapterIndex(id),targetHash=chapterReviewContentHash(original,1);
+      const finding={code:'departure-choice',summary:'Make the witness taking the key visible in the final departure.',assessment:'issue' as const,category:'quality' as const,targetHash,evidence:[],sourceRefs:[{sourceId:'chapter-1',quote:'The witness leaves the room.'}]};
+      const observations=[finding,{...finding,code:'departure-voice',assessment:'observation' as const}];
+      index[0]!.observations=[...observations,{...finding,code:'old-edition',targetHash:'sha256:old'},{...finding,code:'resolved',assessment:'resolved'},{...finding,code:'execution',category:'execution'}];
+      await state.saveChapterIndex(id,index);
+      await syncWorkSourceArtifacts({projectRoot:root,workId:id,accept:true});
+      vi.spyOn(WriterAgent.prototype,'settleChapterState')
+        .mockRejectedValueOnce(Object.assign(new Error('Fixture settlement unavailable'),{code:'FIXTURE_SETTLEMENT_UNAVAILABLE'}))
+        .mockRejectedValueOnce(Object.assign(new Error('Fixture settlement unavailable'),{code:'FIXTURE_SETTLEMENT_UNAVAILABLE'}));
+      requests.length=0;
+      const execute=()=>executeExplicitCapabilityTool({projectRoot:root,workId:id,authorRequest,
+        binding:{capabilityId:'longform',actionId:'revise_chapter',profileId:'longform-novel',risk:'recoverable-write'},
+        tool:createReviseChapterTool(pipeline,id),parameters:{chapterNumber:1,mode:'spot-fix',instruction:authorRequest}});
+      await expect(execute()).rejects.toMatchObject({code:'FIXTURE_SETTLEMENT_UNAVAILABLE'});
+      await expect(execute()).rejects.toMatchObject({code:'FIXTURE_SETTLEMENT_UNAVAILABLE'});
+      expect(revise).toHaveBeenCalledTimes(1);
+      const interrupted=(await state.loadChapterIndex(id))[0]!;
+      interrupted.observations=[{...finding,code:'updated-review',summary:'The witness must keep the ledger visible when leaving.'}];
+      await state.saveChapterIndex(id,[interrupted]);
+      requests.length=0;
+      await execute();
+      expect(revise).toHaveBeenCalledTimes(2);
+      expect(revise.mock.calls[0]![3]).toEqual(observations);
+      const updatedObservations=interrupted.observations;
+      expect(revise.mock.calls[1]![3]).toEqual(updatedObservations);
+      expect(revise.mock.calls[1]![6]!.candidateText).toBeUndefined();
+      for(const name of ['submit_edit_location','submit_author_target_scopes']){
+        const request=requests.find(body=>body.tools?.[0]?.function.name===name);
+        expect(JSON.parse(request.messages.findLast((message:{role:string})=>message.role==='user').content)).toMatchObject({authorRequest,observations:updatedObservations});
+      }
+      const {chapterDocumentBody}=await import('../utils/chapter-document.js');
+      expect(chapterDocumentBody(await readFile(join(bookDir,'chapters/0001_Return.md'),'utf8'),1,'Return','en')).toBe(original.replace('The witness leaves the room.',updatedReplacement));
+      expect((await loadRuntimeStateSnapshot(bookDir)).manifest.lastAppliedChapter).toBe(1);
+      const work=await loadWorkManifest(root,id),chapter=work.artifacts.find(artifact=>artifact.kind==='chapter')!;
+      expect(chapter.revisions.find(revision=>revision.id===chapter.currentRevisionId)?.status).toBe('current');
+    }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   },20000);
 
   it('reviews and replays an imported chapter without replanning its story or advancing its state twice',async()=>{

@@ -79,7 +79,14 @@ it('reviews a native chapter against its episode baseline and prevents delivery 
   const auditor=new ContinuityAuditor({client,model:'fixture',projectRoot:root,bookId:'book'}),deliveries=new TurnArtifactDeliveries();
   for(const [index,body] of ['Eli closes the gallery.\n\nShe checks the time on her watch.\n','Nora opens the gallery.\n\nShe checks the time on her watch.\n'].entries()){
    const current=await syncWorkSourceArtifacts({projectRoot:root,workId:'book',accept:true,writes:[{relativePath:path,content:'# Chapter 1: Closing\n\n'+body}]});
-   const review=await withExecutionEvidence(()=>{},()=>auditor.auditChapter('',body,1,undefined,{language:'en',contextPackage:{chapter:1,selectedContext:[]}}),undefined,before,'Change only the final paragraph, preserving the first paragraph; review the result.');
+   const review=await withExecutionEvidence(()=>{},()=>auditor.auditChapter('',body,1,undefined,{
+    language:'en',contextPackage:{chapter:1,selectedContext:[]},
+    chapterMemo:{chapter:1,goal:'Nora opens the gallery.',body:'## Scenes\n- Nora opens the gallery.\n## Notes\n- Author deadline: Nora opens the gallery by word 500.\n- Nora has the key.',threadRefs:[]},
+   }),undefined,before,'Change only the final paragraph, preserving the first paragraph; review the result.');
+   const planSource=inputs[index].sources.find((source:{sourceId:string})=>source.sourceId==='chapter-1-plan');
+   expect(JSON.stringify(planSource)).toContain('Nora has the key.');
+   expect(JSON.stringify(planSource)).not.toContain('Author deadline');
+   expect(inputs[index]).not.toHaveProperty('authorDeadlineCutoffs');
    expect(review.reviewedArtifact).toEqual({workId:'book',artifactId:current.artifacts[0]!.id,revisionId:current.artifacts[0]!.currentRevisionId});
    expect(inputs[index].comparison).toMatchObject({scope:'episode_start',before:{revisionId:before.artifacts[0]!.currentRevisionId},after:{revisionId:current.artifacts[0]!.currentRevisionId}});
    deliveries.observe(ActionResultSchema.parse({status:'success',summary:review.summary,artifacts:[],observations:review.observations,data:{kind:'chapter_review',workId:'book',reviewedArtifact:review.reviewedArtifact,observations:review.observations}}));

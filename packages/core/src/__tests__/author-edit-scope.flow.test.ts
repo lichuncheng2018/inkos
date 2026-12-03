@@ -430,6 +430,21 @@ it('projects repeated edits onto current text and preserves earlier changes outs
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
+it('projects a follow-up edit when selected paragraphs are separated only by blank lines',async()=>{
+ const {resolveAuthorTextPermission}=await import('../harness/author-text-permission.js');
+ const root=await mkdtemp(join(tmpdir(),'inkos-blank-anchor-'));
+ const original='Opening stays.\n\nAlpha paragraph.\n\nBeta paragraph.\n\nClosing stays.\n';
+ const resolve=(currentContent:string)=>resolveAuthorTextPermission({projectRoot:root,workId:'gallery',artifactId:'chapter',revisionId:'original',originalContent:original,currentContent,authorRequest:'Trim the two middle paragraphs only.',select:async()=>({wholeDocument:false,selections:[{unitId:'p2',text:''},{unitId:'p3',text:''}],reason:'The two middle paragraphs.'})});
+ try{
+  const initial=await resolve(original);
+  const revised=initial.apply({selection_0_text:'Alpha one.\n\nAlpha two.\n',selection_1_text:'Beta now.\n\nStill beta.\n'});
+  const resumed=await resolve(revised);
+  expect(resumed.ranges.map(range=>range.content)).toEqual(['Alpha one.\n\nAlpha two.\n\nBeta now.\n\nStill beta.\n']);
+  expect(resumed.apply({selection_0_text:'One short bridge.\n'})).toBe('Opening stays.\n\nOne short bridge.\n\nClosing stays.\n');
+  expect(resumed.originalSelectionTexts).toEqual(['Alpha paragraph.\n','Beta paragraph.\n']);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 it('selects a bounded chapter operation inside whole-chapter permission before writing',async()=>{
  const {ReviserAgent}=await import('../agents/reviser.js');
  const {buildLengthSpec}=await import('../utils/length-metrics.js');

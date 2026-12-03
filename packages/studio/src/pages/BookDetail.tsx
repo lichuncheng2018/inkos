@@ -7,6 +7,7 @@ import { useNewSSEMessages, type SSEMessage } from "../hooks/use-sse";
 import { useColors } from "../hooks/use-colors";
 import { deriveBookActivity, shouldRefetchBookView } from "../hooks/use-book-activity";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { QuickChapterRevision } from "../components/QuickChapterRevision";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +24,7 @@ import { chaptersNewestFirst } from "../lib/chapter-list";
 import { genreCategoriesForLanguage, joinGenre, splitGenre, type GenreParts } from "../lib/genre";
 import { GenreFields } from "../components/GenreFields";
 import { cn } from "../lib/utils";
+import type { ChapterMeta } from "@actalk/inkos-core";
 import {
   ChevronDown,
   ChevronLeft,
@@ -54,17 +56,6 @@ interface PhoneSyncStatusView {
   readonly retryAt?: string;
 }
 
-interface ChapterMeta {
-  readonly number: number;
-  readonly title: string;
-  readonly wordCount: number;
-  readonly observations: ReadonlyArray<{
-    readonly code: string;
-    readonly summary: string;
-  }>;
-  readonly provenance: "generated" | "imported" | "edited";
-}
-
 interface BookData {
   readonly book: {
     readonly id: string;
@@ -81,9 +72,12 @@ interface BookData {
   };
   readonly chapters: ReadonlyArray<ChapterMeta>;
   readonly nextChapter: number;
+  readonly continuation?:
+    | { readonly status: "ready" | "unavailable" }
+    | { readonly status: "pending"; readonly firstPendingChapter: number };
 }
 
-type ReviseMode = "spot-fix" | "polish" | "rewrite" | "rework" | "anti-detect";
+type ReviseMode = "spot-fix" | "polish" | "rewrite" | "rework" | "anti-detect" | "regenerate";
 
 const REVISE_MODES: ReadonlyArray<{
   readonly mode: ReviseMode;
@@ -94,6 +88,7 @@ const REVISE_MODES: ReadonlyArray<{
   { mode: "polish", label: "book.polish", tip: "book.polishTip" },
   { mode: "rewrite", label: "book.rewrite", tip: "book.rewriteTip" },
   { mode: "rework", label: "book.rework", tip: "book.reworkTip" },
+  { mode: "regenerate", label: "book.regenerate", tip: "book.regenerateTip" },
   { mode: "anti-detect", label: "book.antiDetect", tip: "book.antiDetectTip" },
 ];
 
@@ -149,6 +144,7 @@ export function BookDetail({
   const activity = useMemo(() => deriveBookActivity(sse.messages, bookId), [bookId, sse.messages]);
   const writing = writeRequestPending || activity.writing;
   const latestPersistedChapter = data ? data.nextChapter - 1 : 0;
+  const firstPendingChapter = data?.continuation?.status === "pending" ? data.continuation.firstPendingChapter : undefined;
 
   useEffect(() => {
     const recent = sse.messages.at(-1);
@@ -220,7 +216,7 @@ export function BookDetail({
 
   const handleRevise = async (chapterNum: number, mode: ReviseMode) => {
     const brief = window.prompt(
-      mode === "spot-fix" ? t("book.spotFixBriefPrompt") : t("book.reviseBriefPrompt"),
+      mode === "regenerate" ? t("book.regenerateTip") : mode === "spot-fix" ? t("book.spotFixBriefPrompt") : t("book.reviseBriefPrompt"),
       "",
     );
     if (brief === null) return;
@@ -254,10 +250,10 @@ export function BookDetail({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ brief: brief.trim() || undefined }),
       });
-      refetch();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Sync failed");
     } finally {
+      refetch();
       setSyncingChapters((prev) => prev.filter((n) => n !== chapterNum));
     }
   };
@@ -526,7 +522,7 @@ export function BookDetail({
         <div className="flex flex-wrap gap-2">
           <button
             onClick={handleWriteNext}
-            disabled={writing}
+            disabled={writing || firstPendingChapter !== undefined}
             className="flex items-center gap-2 px-5 py-2.5 text-sm font-bold bg-primary text-primary-foreground rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20 disabled:opacity-50"
           >
             {writing ? <div className="w-4 h-4 border-2 border-primary-foreground/20 border-t-primary-foreground rounded-full animate-spin" /> : <Zap size={16} />}
@@ -542,6 +538,24 @@ export function BookDetail({
           </button>
         </div>
       </div>
+
+      {chapters.length > 0 && data.continuation && (
+        <div role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", data.continuation.status === "ready" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
+          {firstPendingChapter !== undefined
+            ? <>
+                <span>{t("book.continuationPending").replace("{n}", String(firstPendingChapter))}</span>
+                <button
+                  type="button"
+                  onClick={() => handleSync(firstPendingChapter)}
+                  disabled={writing || syncingChapters.length > 0}
+                  className="font-semibold underline underline-offset-2 disabled:opacity-50"
+                >
+                  {syncingChapters.includes(firstPendingChapter) ? t("common.loading") : t("book.syncState")}
+                </button>
+              </>
+            : <span>{t(data.continuation.status === "ready" ? "book.continuationReady" : "book.continuationUnavailable")}</span>}
+        </div>
+      )}
 
       {(writing || activity.lastError) && (
         <div
@@ -826,6 +840,11 @@ export function BookDetail({
             <tbody className="divide-y divide-border/30">
               {displayedChapters.map((ch, index) => {
                 const staggerClass = `stagger-${Math.min(index + 1, 5)}`;
+                const proseFindings = ch.observations.filter(({ category, scope, code }) =>
+                  (category === undefined || category === "quality") && scope !== "state-projection" &&
+                  code !== "state-validation" && code !== "state-sync-required" && code !== "upstream-revision");
+                const proseNeedsAttention = proseFindings.some(({ assessment }) => assessment === "issue");
+                const proseReviewUnavailable = proseFindings.some(({ code, assessment }) => code === "review-unavailable" || assessment === "unavailable");
                 return (
                 <tr key={ch.number} className={`group hover:bg-primary/[0.02] transition-colors fade-in ${staggerClass}`}>
                   <td className="px-6 py-4 text-muted-foreground/60 font-mono text-xs">{ch.number.toString().padStart(2, '0')}</td>
@@ -839,13 +858,27 @@ export function BookDetail({
                   </td>
                   <td className="px-6 py-4 text-muted-foreground font-medium tabular-nums text-xs">{(ch.wordCount ?? 0).toLocaleString()}</td>
                   <td className="px-6 py-4">
-                    <ActionTip label={t("book.review")} description={t("book.reviewTip")}>
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-tight cursor-help ${ch.observations.length > 0 ? "text-amber-600 bg-amber-500/10" : "text-emerald-600 bg-emerald-500/10"}`}>
-                        {ch.observations.length > 0
-                          ? `${ch.observations.length} ${t("book.observations")}`
-                          : t("book.currentRevision")}
-                      </span>
-                    </ActionTip>
+                    <div className="flex flex-col items-start gap-1">
+                      <ActionTip label={t("book.review")} description={t("book.reviewTip")}>
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-tight cursor-help ${proseNeedsAttention || proseReviewUnavailable ? "text-amber-700 bg-amber-500/10 dark:text-amber-400" : "text-muted-foreground bg-secondary"}`}>
+                          {proseNeedsAttention ? t("book.proseNeedsAttention") : proseReviewUnavailable ? t("book.proseReviewUnavailable")
+                            : proseFindings.length > 0 ? `${proseFindings.length} ${t("book.observations")}` : t("book.currentRevision")}
+                        </span>
+                      </ActionTip>
+                      {ch.openingReview && (
+                        <span title={ch.openingReview.summary} className={cn("px-2.5 text-[11px]", ch.openingReview.verdict === "pass" ? "text-emerald-700 dark:text-emerald-400" : ch.openingReview.verdict === "revise" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+                          {t(ch.openingReview.verdict === "pass" ? "book.openingReviewPassed" : ch.openingReview.verdict === "revise" ? "book.openingReviewNeedsAttention" : "book.openingReviewRecorded")}
+                        </span>
+                      )}
+                      {(proseNeedsAttention || ch.openingReview?.verdict === "revise") && (
+                        <QuickChapterRevision
+                          key={`${bookId}:${ch.number}`}
+                          bookId={bookId}
+                          chapterNumber={ch.number}
+                          disabled={writing || revisingChapters.includes(ch.number) || rewritingChapters.includes(ch.number) || syncingChapters.includes(ch.number)}
+                        />
+                      )}
+                    </div>
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex gap-1.5 justify-end opacity-0 group-hover:opacity-100 transition-opacity">

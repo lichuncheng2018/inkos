@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { previousChapterTail, renderWriterContext, selectWriterContext } from "../utils/writer-context.js";
 import { splitChapterMemoBody } from "../utils/narrative-control.js";
 
-const entry = (source: string, excerpt: string) => ({ source, reason: "selected", excerpt, protection: "compressible" as const });
+const entry = (source: string, excerpt: string, protection: "protected" | "compressible" = "compressible") => ({ source, reason: "selected", excerpt, protection });
 const fact = (subject: string, object: string, from: number, until?: number) => entry(
   `runtime/current_state#${subject}`,
   [`subject: ${subject}`, "predicate: 持有", `object: ${object}`, `validFromChapter: ${from}`, ...(until === undefined ? [] : [`validUntilChapter: ${until}`])].join("\n"),
@@ -27,10 +27,92 @@ describe("chapter memo writer projection", () => {
     expect(splitChapterMemoBody("## Scenes\nReturn it.\n## Notes\nNo payment yet.\n## Ending\nThe owner closes the door.")).toEqual({
       scenes: "## Scenes\nReturn it.\n\n## Ending\nThe owner closes the door.", notes: "No payment yet.",
     });
+    const legacy = "## 场次\n### 展开｜茶馆｜约700字\n盯梢的人认出了账房。\n### 展开｜旧宅｜约1200字\n他拿回账册。\n## 备注\n账册没有损坏。";
+    expect(splitChapterMemoBody(legacy)).toEqual({
+      scenes: "## 场次\n### 展开｜茶馆｜约700字\n盯梢的人认出了账房。\n### 展开｜旧宅｜约1200字\n他拿回账册。",
+      notes: "账册没有损坏。",
+    });
   });
 });
 
 describe("writer context view", () => {
+  it("projects an indexed author brief while retaining chapter facts, voice, and protected canon", () => {
+    const intent = [
+      "# 创书文档",
+      "| 叙事基调 | 从容、克制 |",
+      "## 3. 叙事视角", "第三人称贴近陈平。",
+      "# 章卡",
+      "## 第1章：钥匙", "陈平用养气丹换到柴房钥匙。",
+      "## 第2章：商队", "富商会说出暗号。",
+      "# 连续性", "每章结算后台账本和登记流程。",
+    ].join("\n");
+    const entries = [
+      entry("story/author_intent.md", intent, "protected"),
+      entry("story/current_focus.md", "先把眼前的交换写实。", "protected"),
+      entry("story/outline/story_frame.md#document", "全书规划", "protected"),
+      entry("story/outline/volume_map.md#chapter1", "## 第1章\n陈平换到钥匙。", "protected"),
+      entry("story/parent_canon.md", "传承只能由主角本人触发。", "protected"),
+      fact("陈平", "养气丹一枚", 0),
+    ];
+    const scoped = selectWriterContext(entries, { chapterNumber: 1, memo, hasStructuredBookRules: true });
+    expect(scoped.direction.find(item => item.source === "story/current_focus.md")?.excerpt).toBe("先把眼前的交换写实。");
+    const authorExcerpt = scoped.direction.find(item => item.source === "story/author_intent.md")?.excerpt;
+    expect(authorExcerpt).toContain("从容、克制");
+    expect(authorExcerpt).toContain("第三人称贴近陈平。");
+    expect(authorExcerpt).toContain("陈平用养气丹换到柴房钥匙。");
+    expect(authorExcerpt).not.toMatch(/暗号|后台账本/u);
+    const reference = renderWriterContext(scoped, "zh");
+    expect(reference).toContain("传承只能由主角本人触发。");
+    expect(reference).toContain("养气丹一枚");
+    expect(reference).not.toContain("全书规划");
+    expect(scoped.outline).toEqual([]);
+    expect(selectWriterContext(entries, { chapterNumber: 1, memo }).direction[0]?.excerpt).toContain("后台账本");
+  });
+
+  it("keeps global author direction and the active chapter without handing the writer later chapter scenes", () => {
+    const source = [
+      "全书用第一人称。",
+      "## 设定", "三次强化后可以永久维持。",
+      "## 第1章：初试", "一次强化等于三十日苦练。",
+      "### 场内证据", "第一次当场挡住剑气。",
+      "## 第2章：重试", "富商会说出暗号。",
+      "### 场内证据", "把暗号交给商队。",
+      "## 第二卷：外出（第51—100章）", "暗线交给千帆商会。",
+      "## 文风", "沿用人物平时说话的口气。",
+    ].join("\n");
+    const direction = selectWriterContext([entry("story/author_intent.md", source)], { chapterNumber: 1, memo }).direction[0]?.excerpt;
+    expect(direction).toContain("全书用第一人称。");
+    expect(direction).toContain("三次强化后可以永久维持。");
+    expect(direction).toContain("第一次当场挡住剑气。");
+    expect(direction).toContain("沿用人物平时说话的口气。");
+    expect(direction).not.toContain("暗号");
+    expect(direction).not.toContain("千帆商会");
+  });
+
+  it("keeps standing and current-chapter intent plus selected protected canon while excluding other chapter sections", () => {
+    const distant = Array.from({ length: 80 }, (_, index) => `第2章细纲补充 ${index}：商队以后会使用暗号。`).join("\n");
+    const intent = [
+      "全书采用第一人称，主角只叙述自己当下知道的事。",
+      "## 固定设定", "门派每月初一发放俸禄。",
+      "## 第1章：开篇", "主角必须亲手救下受伤的孩子。",
+      "## 第2章：商队", distant,
+    ].join("\n");
+    const canon = entry("story/parent_canon.md", "传承只能由主角本人触发。", "protected");
+    const view = selectWriterContext([
+      entry("story/author_intent.md", intent, "protected"),
+      canon,
+    ], { chapterNumber: 1, memo });
+    const direction = view.direction[0]!.excerpt!;
+    const rendered = renderWriterContext(view, "zh");
+
+    expect(direction).toContain("全书采用第一人称");
+    expect(direction).toContain("门派每月初一发放俸禄");
+    expect(direction).toContain("亲手救下受伤的孩子");
+    expect(direction).not.toContain("商队以后会使用暗号");
+    expect(direction.length).toBeLessThan(intent.length / 2);
+    expect(rendered).toContain("传承只能由主角本人触发");
+  });
+
   const entries = [
     entry("runtime/chapter_memo", "memo text"),
     entry("story/style_guide.md", "style text"),

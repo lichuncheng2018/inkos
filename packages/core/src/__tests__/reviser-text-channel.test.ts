@@ -3,6 +3,11 @@ import type { Model } from "@mariozechner/pi-ai";
 import { createLLMClient } from "../llm/provider.js";
 import { ReviserAgent } from "../agents/reviser.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
+import type { Observation } from "../models/observation.js";
 
 const fetchWithProxyMock = vi.hoisted(() => vi.fn());
 
@@ -34,9 +39,9 @@ const toolCall = (name: string, args: unknown) => new Response(JSON.stringify({ 
   id: name, type: "function", function: { name, arguments: JSON.stringify(args) },
 }] } }] }));
 
-function reviser() {
+function reviser(projectRoot = "/tmp") {
   const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl, model: model.id, apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
-  return new ReviserAgent({ client, model: model.id, projectRoot: "/tmp" });
+  return new ReviserAgent({ client, model: model.id, projectRoot });
 }
 
 /** Queue one response per model request and keep the request bodies. */
@@ -54,6 +59,65 @@ const context = { chapter: 1, selectedContext: [] };
 
 describe("reviser plain-text prose channel", () => {
   beforeEach(() => { fetchWithProxyMock.mockReset(); });
+
+  it("resolves the previous review against its chapter and retries a formerly empty scope with those findings", async () => {
+    const root = await mkdtemp(join(tmpdir(), "inkos-review-reference-"));
+    const original = "门外有人敲门。\n\n他把四笔收入逐项复算，又把余额重新算了一遍。\n\n木子一口气念完了整套设备规划。\n\n他起身去开门。\n";
+    const authorRequest = "修订审查发现的问题";
+    const findings: Observation[] = [
+      { code: "repeated-accounting", assessment: "issue", category: "quality", summary: "第二段重复念账，保留金额，减少复算。", evidence: [], targetHash: chapterReviewContentHash(original, 1), sourceRefs: [{ sourceId: "chapter-1", quote: "他把四笔收入逐项复算，又把余额重新算了一遍。" }] },
+      { code: "setting-recital", assessment: "observation", category: "quality", summary: "第三段设备规划像念设定，改为自然对白，不添加事件。", evidence: [], targetHash: chapterReviewContentHash(original, 1), sourceRefs: [{ sourceId: "chapter-1", quote: "木子一口气念完了整套设备规划。" }] },
+    ];
+    const requests: RequestBody[] = [];
+    fetchWithProxyMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const request = JSON.parse(String(init.body)); requests.push(request);
+      const name = request.tools?.[0]?.function.name;
+      if (name === "submit_edit_location") return toolCall(name, { location: { kind: "reference", targets: [{ quote: "审查发现的问题" }] } });
+      if (name === "submit_author_target_scopes") {
+        const input = JSON.parse(request.messages.findLast((message: {role:string}) => message.role === "user").content);
+        return toolCall(name, { target_0: { selections: input.observations?.length ? findings.map((finding, index) => ({ unitId: `p${index + 2}.l1`, text: finding.sourceRefs![0]!.quote })) : [], reason: input.observations?.length ? "仅定位作者要求修订的当前审查意见。" : "未提供审查意见，无法定位。" } });
+      }
+      return text("【第1处】\n他确认了到账金额，收起手机。\n【第2处】\n木子说\"老板，挣够了再换电脑。\"");
+    });
+    const options = { language: "zh" as const, chapterTitle: "来客", contextPackage: context, proseChannel: "text" as const,
+      authorSource: { workId: "work", artifactId: "chapter-1", revisionId: "accepted", content: original, request: authorRequest } };
+    try {
+      await expect(reviser(root).reviseChapter(root, original, 1, [], "spot-fix", undefined, options)).rejects.toMatchObject({ code: "ARTIFACT_EDIT_TARGET_NOT_FOUND" });
+      const ignored: Observation[] = [
+        { ...findings[0]!, code: "old-edition", targetHash: "sha256:old" },
+        { ...findings[0]!, code: "already-resolved", assessment: "resolved" },
+        { ...findings[0]!, code: "review-unavailable", assessment: "unavailable" },
+        { ...findings[0]!, code: "story-state", category: "execution" },
+      ];
+      const result = await reviser(root).reviseChapter(root, original, 1, [...findings, ...ignored], "spot-fix", undefined, options);
+      expect(result.revisedContent).toBe("门外有人敲门。\n\n他确认了到账金额，收起手机。\n\n木子说\"老板，挣够了再换电脑。\"\n\n他起身去开门。\n");
+      expect(result.editPermission?.selectedOriginalText).toEqual(findings.map(finding => finding.sourceRefs![0]!.quote));
+      const locating = requests.filter(request => (request.tools?.[0] as {function?:{name:string}})?.function?.name === "submit_edit_location");
+      expect(locating).toHaveLength(2);
+      expect(JSON.parse(userText(locating[1]!))).toMatchObject({ authorRequest, observations: findings });
+      const selection = [...requests].reverse().find(request => (request.tools?.[0] as {function?:{name:string}})?.function?.name === "submit_author_target_scopes")!;
+      expect(JSON.parse(userText(selection))).toMatchObject({ authorRequest, observations: findings });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("keeps an explicit passage restriction when another review finding points outside it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "inkos-review-boundary-"));
+    const original = "他复算了一遍收入。\n\n木子念完了设备清单。\n";
+    const authorRequest = "只修订第一段的观察问题，第二段保持原样。";
+    const findings: Observation[] = [{ code: "setting-recital", assessment: "observation", category: "quality", summary: "第二段像念清单。", evidence: [], targetHash: chapterReviewContentHash(original, 1) }];
+    const requests = serve([
+      toolCall("submit_edit_location", { location: { kind: "paragraphs", boundary: "first", count: 1 } }),
+    ]);
+    try {
+      await expect(reviser(root).reviseChapter(root, original, 1, findings, "spot-fix", undefined, {
+        language: "zh", contextPackage: context, proseChannel: "text", targetText: "木子念完了设备清单。",
+        authorSource: { workId: "work", artifactId: "chapter-1", revisionId: "accepted", content: original, request: authorRequest },
+      })).rejects.toMatchObject({ code: "ARTIFACT_EDIT_OPERATION_BOUNDARY" });
+      expect(requests).toHaveLength(1);
+      expect(JSON.parse(userText(requests[0]!))).toMatchObject({ authorRequest, observations: findings });
+      expect(requests[0]!.messages.filter(message => message.role === "system").map(message => message.content).join("\n")).toContain("Preserve every explicit author restriction");
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
 
   it("answers a selected passage as plain text and keeps every byte around it", async () => {
     const selected = "他把三枚铜钱排在桌上，先数一遍，再数一遍，待确认无误，便收入袖中。";
@@ -87,7 +151,7 @@ describe("reviser plain-text prose channel", () => {
     ].join("\n") + "\n";
     const requests = serve([
       toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 3, endLine: 3 }, { startLine: 1, endLine: 1 }] }),
-      text("好的，重写如下。\n\n【第1处】\n老周把规矩说了个大概。\n中间这一段没有人标出来，照原样留着。\n\n【第2处】\n“还剩七文。”他把钱袋系紧。"),
+      text("好的，重写如下。\n\n**【第1处】**\n老周把规矩说了个大概。\n中间这一段没有人标出来，照原样留着。\n\n### 【第2处】\n“还剩七文。”他把钱袋系紧。"),
     ]);
     const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, { language: "zh", contextPackage: context, proseChannel: "text" });
 
@@ -103,6 +167,44 @@ describe("reviser plain-text prose channel", () => {
       "“还剩七文。”他把钱袋系紧。",
       "结尾这一段也照原样留着，不许改动。",
     ].join("\n") + "\n");
+  });
+
+  it("lets cleanup omit a fully cited redundant passage and preserves neighboring lines", async () => {
+    const redundant = "他这才明白，她已经决定留下来了。";
+    const original = ["她把车票撕了。", redundant, "门口的大巴开走了。"].join("\r\n");
+    const requests = serve([text("[[OMIT]]")]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "zh", contextPackage: context, proseChannel: "text",
+      cleanupQuotes: [redundant],
+      revisionPlan: { sharedDecisions: "省掉重复解释。", targetLines: [{ startLine: 2, endLine: 2 }] },
+    });
+    expect(requests).toHaveLength(1);
+    expect(userText(requests[0]!)).not.toContain("和原文相当");
+    expect(result.revisedContent).toBe("她把车票撕了。\r\n门口的大巴开走了。");
+  });
+
+  it("keeps an uncited fact on the same line when cleanup proposes dropping the whole passage", async () => {
+    const original = "She tore the ticket. She clearly meant to stay.\nThe bus left.";
+    const requests = serve([text("[[OMIT]]"), text("She tore the ticket.")]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "en", contextPackage: context, proseChannel: "text",
+      cleanupQuotes: ["She clearly meant to stay."],
+      revisionPlan: { sharedDecisions: "Cut the recap.", targetLines: [{ startLine: 1, endLine: 1 }] },
+    });
+    expect(requests).toHaveLength(2);
+    expect(result.revisedContent).toBe("She tore the ticket.\nThe bus left.");
+  });
+
+  it("requires an explicit omission and preserves a nonempty chapter", async () => {
+    const original = "门响了，门外有人敲门。";
+    const requests = serve([text(" "), text("[[OMIT]]"), text("门外有人敲门。")]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "zh", contextPackage: context, proseChannel: "text",
+      cleanupQuotes: [original],
+      revisionPlan: { sharedDecisions: "省掉重复解释。", targetLines: [{ startLine: 1, endLine: 1 }] },
+    });
+    expect(requests).toHaveLength(3);
+    expect(result.revisedContent).toBe("门外有人敲门。");
   });
 
   it("sends an incomplete draft back with the reason and uses the corrected one", async () => {
@@ -130,9 +232,12 @@ describe("reviser plain-text prose channel", () => {
   it("states the length gap in words and keeps the nearest complete rewrite", async () => {
     const attempts = ["one two three four five six seven", "```\nChapter 1: Kept\n\none two three four five six\n```", "one two three four five six seven eight nine"];
     const requests = serve(attempts.map((attempt) => text(attempt)));
+    const candidates: string[] = [];
     const spec = buildLengthSpec(4, "en", { minChapterLength: 3, maxChapterLength: 4 });
     const options = { language: "en" as const, contextPackage: context, lengthSpec: spec, chapterTitle: "Kept", proseChannel: "text" as const };
-    const result = await reviser().reviseChapter("/tmp", "alpha beta gamma delta epsilon", 1, [], "rewrite", undefined, { ...options, keepNearestLength: true });
+    const result = await reviser().reviseChapter("/tmp", "alpha beta gamma delta epsilon", 1, [], "rewrite", undefined, {
+      ...options, keepNearestLength: true, onCandidate: async (candidate) => { candidates.push(candidate); },
+    });
 
     expect(requests).toHaveLength(3);
     expect(requests.every((request) => (request.tools ?? []).length === 0)).toBe(true);
@@ -140,6 +245,7 @@ describe("reviser plain-text prose channel", () => {
     expect(requests[0]!.messages.find((message) => message.role === "system")!.content).toContain("Reply with the complete revised chapter as plain prose");
     expect(requests[1]!.messages.at(-1)!.content).toContain("the chapter would come to 7 words; write at least 3 fewer");
     expect(result).toMatchObject({ revisedContent: "one two three four five six", wordCount: 6 });
+    expect(candidates).toEqual([attempts[0], "one two three four five six", attempts[2]]);
 
     serve(attempts.map((attempt) => text(attempt)));
     await expect(reviser().reviseChapter("/tmp", "alpha beta gamma delta epsilon", 1, [], "rewrite", undefined, options))

@@ -12,29 +12,48 @@ export function buildWriterSystemPrompt(
   styleGuide: string,
   languageOverride?: "zh" | "en",
   lengthSpec?: LengthSpec,
+  scope: "chapter" | "opening" = "chapter",
 ): string {
   const language = languageOverride ?? book.language;
   const resolvedLength = lengthSpec ?? buildLengthSpec(book.chapterWordCount, language);
+  const title = book.title?.trim();
+  const autonomous = scope === "chapter" && book.autonomousLongform;
   const sections = language === "en"
     ? [
-        `Write one chapter for the active ${book.genre} Work on ${book.platform} using the activated professional Skills.`,
-        governedContract("en", book.autonomousLongform),
-        lengthContract(resolvedLength, "en"),
+        scope === "opening"
+          ? `Write only the opening of chapter one of ${title ? `"${title}"` : "the active Work"}, a ${book.genre} serial for ${book.platform}.`
+          : `Write one chapter of ${title ? `"${title}"` : "the active Work"}, a ${book.genre} serial for ${book.platform}.`,
+        governedContract("en", autonomous),
+        proseContract("en"),
+        lengthContract(resolvedLength, "en", scope),
         narrativePersonContract(bookRules, "en"),
         protagonistContract(bookRules, "en"),
         authorityBlock("Book rules (standing constraints, not chapter coverage)", bookRulesBody),
         authorityBlock("Style guide", styleGuide),
       ]
     : [
-        `按已激活的专业 Skill 为当前${book.genre}作品写一章。平台：${book.platform}。`,
-        governedContract("zh", book.autonomousLongform),
-        lengthContract(resolvedLength, "zh"),
+        scope === "opening"
+          ? `为${title ? `《${title}》` : "当前作品"}写第一章开篇，题材为${book.genre}，发布于${book.platform}。`
+          : `为${title ? `《${title}》` : "当前作品"}写一章${book.genre}正文，发布于${book.platform}。`,
+        governedContract("zh", autonomous),
+        proseContract("zh"),
+        lengthContract(resolvedLength, "zh", scope),
         narrativePersonContract(bookRules, "zh"),
         protagonistContract(bookRules, "zh"),
         authorityBlock("本书规则（长期约束，不是本章出场清单）", bookRulesBody),
         authorityBlock("文风指南", styleGuide),
       ];
-  return [...sections, chapterTitleGuidance(language)].filter(Boolean).join("\n\n");
+  return [...sections, ...(scope === "chapter" ? [chapterTitleGuidance(language)] : [])].filter(Boolean).join("\n\n");
+}
+
+function proseContract(language: "zh" | "en"): string {
+  return language === "en"
+    ? `## Prose\nWrite readable, natural genre fiction in the Work's established voice. Let the viewpoint character's understanding, reactions and choices carry the story. Keep sentences easy to follow rather than compressed; make the pace brisk by moving past low-value routine, not by fragmenting prose.
+
+Ground what a character knows, feels, decides, says and does in their immediate circumstances, available information, past experience and current state of mind. Knowledge from the outline only belongs to the character if the story gives them a way to know it. After a shock, a narrow escape, a windfall, or a sudden change of setting or identity, let this particular character respond. Inheriting memories does not mean the character has adjusted to a new life. Even at a brisk pace, give changes in emotion or attitude a cause the reader can follow. A brief thought, judgment, action or line of dialogue can be enough. Do not prescribe fear or a fixed sequence of emotions. Use humor when it grows out of the character's actual response to the moment.`
+    : `## 正文表达\n用本书已经确立的口吻写自然、好读的通俗小说。让视角人物当下的理解、反应和选择带着故事往前走。句子先写得顺畅易懂，不为压缩篇幅硬拆碎句；快节奏靠略过低价值的日常过程，不靠把所有句子越写越短。
+
+人物知道什么、怎么想、说什么和怎么做，要符合他当下的处境、已知信息、个人经历和心理状态。人物不能提前知道章纲里的事，除非故事已经交代了他知道的依据。生死危机、突获好处或环境、身份陡变时，写出这个人在当下会有的反应。继承记忆不等于已经适应新的生活。剧情走得快，情绪和态度的变化也要看得出缘由。一闪而过的念头、一句判断、动作或对白都可以，不规定人物必须害怕或经过固定的情绪阶段。幽默从人物此刻真会想、会说或会做的事里来。`;
 }
 
 function governedContract(language: "zh" | "en", autonomous?: boolean): string {
@@ -51,7 +70,12 @@ ${autonomous ? "遵守锁定设定、已发生事实和明确锚点。章纲是�
 全章只用一套叙述口吻，按下面的顺序取：用户这一轮亲口提的文风要求；作者意图里的文风约定；文风指南；本书规则里的文风条款；已激活的文风 Skill；通用写作 Skill 的默认表达。靠前的有明确约定时，靠后的只补它没说到的地方，不并用两套口吻。`;
 }
 
-function lengthContract(spec: LengthSpec, language: "zh" | "en"): string {
+function lengthContract(spec: LengthSpec, language: "zh" | "en", scope: "chapter" | "opening"): string {
+  if (scope === "opening") {
+    return language === "en"
+      ? "## Length\nWrite no more than 500 non-whitespace characters, including punctuation and any system panel. This is a ceiling, not a target. Output prose only: no title, heading, preamble or explanation."
+      : "## 字数与格式\n正文最多500个非空白字符，包含标点和系统面板；500字是上限，不必写满。只输出正文，不要章名、标题、前言或说明。";
+  }
   return language === "en"
     ? `## Length\nUser target: ${spec.target} words. Preserve scene completeness instead of padding or cutting mechanically.`
     : `## 字数\n用户目标：${spec.target} 字。保持场景完整，不要机械注水或裁切。`;

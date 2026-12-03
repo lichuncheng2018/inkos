@@ -1,4 +1,4 @@
-import { BaseAgent } from "./base.js";
+import { BaseAgent, prepareWorkerMessages } from "./base.js";
 import { ReviserAgent } from "./reviser.js";
 import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
@@ -11,6 +11,8 @@ import { readBookRules } from "./rules-reader.js";
 import { readChapterHeading } from "../utils/chapter-splitter.js";
 import { stripLeadingThinkBlock } from "../llm/think-tag-stripper.js";
 import { runWorkerAgent } from "../agent/worker-agent.js";
+import type { LLMMessage } from "../llm/provider.js";
+import { openingBody, openingCharacterCount, OPENING_MAX_CHARACTERS } from "../utils/chapter-opening.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
@@ -24,7 +26,7 @@ import {
   runtimeProjectionWrites, type RuntimeStateArtifacts,
 } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
+import { isAuthorDeadlineNote, renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { previousChapterTail, renderWriterContext, selectWriterContext } from "../utils/writer-context.js";
 import { readPreviousEndingExcerpt } from "../utils/planning-materials.js";
 import { currentExecutionAuthorRequest } from "../harness/execution-evidence.js";
@@ -52,6 +54,7 @@ export interface WriteChapterInput {
   readonly wordCountOverride?: number;
   readonly temperatureOverride?: number;
   readonly candidateDraft?: {readonly title?:string;readonly content:string};
+  readonly approvedOpening?: string;
   readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
 }
 
@@ -80,6 +83,7 @@ export interface ChapterDraft {
   readonly title: string;
   readonly content: string;
   readonly tokenUsage?: TokenUsage;
+  readonly draftRepairApplied?: boolean;
 }
 
 export interface WriteChapterOutput {
@@ -95,6 +99,7 @@ export interface WriteChapterOutput {
   readonly updatedChapterSummaries: string;
   readonly runtimeStateApplied: boolean;
   readonly tokenUsage?: TokenUsage;
+  readonly draftRepairApplied?: boolean;
 }
 
 export class WriterAgent extends BaseAgent {
@@ -114,15 +119,56 @@ export class WriterAgent extends BaseAgent {
     this.ctx.logger?.warn(this.localize(language, messages));
   }
 
+  private readDraftGuidance(bookDir: string) {
+    return Promise.all([this.readFileOrDefault(join(bookDir, "story/style_guide.md")), readBookRules(bookDir)]);
+  }
+
+  async prepareOpeningMessages(input: WriteChapterInput, maxTokens?: number): Promise<ReadonlyArray<LLMMessage>> {
+    const { book, bookDir, chapterNumber } = input;
+    if (chapterNumber !== 1) throw new Error("Independent opening prose belongs to chapter one.");
+    const [styleGuide, parsedBookRules] = await this.readDraftGuidance(bookDir);
+    const lengthSpec = buildLengthSpec(450, "zh", { maxChapterLength: OPENING_MAX_CHARACTERS });
+    const system = buildWriterSystemPrompt(book, parsedBookRules.rules, parsedBookRules.body, styleGuide,
+      book.language, lengthSpec, "opening");
+    const user = this.buildGovernedUserPrompt({
+      ...input,
+      lengthSpec,
+      language: book.language,
+      openingOnly: true,
+      openingCandidate: input.candidateDraft?.content,
+      hasStructuredBookRules: Boolean(parsedBookRules.rules?.narrativePerson && parsedBookRules.rules.protagonist),
+    });
+    return prepareWorkerMessages(this.ctx, [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ], maxTokens, this.name);
+  }
+
+  /** Draft prose only. The caller can retain an overlong attempt without cutting its ending. */
+  async writeOpening(input: WriteChapterInput): Promise<{ content: string; wordCount: number; tokenUsage: TokenUsage }> {
+    const maxTokens = Math.min(12000, this.ctx.client.defaults.maxTokens);
+    const messages = await this.prepareOpeningMessages(input, maxTokens);
+    const response = await runWorkerAgent(this.ctx.client, this.ctx.model, messages, {
+      temperature: input.temperatureOverride,
+      maxTokens,
+      signal: this.ctx.signal,
+      onStreamProgress: this.ctx.onStreamProgress,
+    });
+    const conflict = parseChapterPlanConflict(response.content);
+    if (conflict) throw Object.assign(new Error(conflict), { code: "CHAPTER_PLAN_CONFLICT" });
+    const content = openingBody(parseChapterDraftText(response.content, 1).content, input.book.language);
+    if (!content) throw Object.assign(new Error("Writer returned no opening prose."), { code: "OPENING_PROSE_EMPTY" });
+    return { content, wordCount: openingCharacterCount(content, input.book.language), tokenUsage: response.usage };
+  }
+
   async draftChapter(input: WriteChapterInput): Promise<ChapterDraft> {
     const { book, bookDir, chapterNumber } = input;
 
-    const [styleGuide, previousChapter] = await Promise.all([
-      this.readFileOrDefault(join(bookDir, "story/style_guide.md")),
+    const [[styleGuide, parsedBookRules], previousChapter] = await Promise.all([
+      this.readDraftGuidance(bookDir),
       readPreviousEndingExcerpt(bookDir, chapterNumber),
     ]);
 
-    const parsedBookRules = await readBookRules(bookDir);
     const bookRules = parsedBookRules.rules;
     const bookRulesBody = parsedBookRules.body;
 
@@ -139,16 +185,19 @@ export class WriterAgent extends BaseAgent {
       resolvedLengthSpec,
     );
 
+    const planCorrection = input.planCorrection?.trim();
     const creativeUserPrompt = this.buildGovernedUserPrompt({
       chapterNumber,
       chapterMemo: input.chapterMemo,
       contextPackage: input.contextPackage,
       externalContext: input.externalContext,
-      planCorrection: input.planCorrection,
+      planCorrection,
       previousChapter,
       lengthSpec: resolvedLengthSpec,
       language: book.language,
       autonomous: book.autonomousLongform,
+      approvedOpening: input.approvedOpening,
+      hasStructuredBookRules: !book.autonomousLongform && Boolean(bookRules?.narrativePerson && bookRules.protagonist),
     });
 
     const creativeTemperature = input.temperatureOverride;
@@ -159,22 +208,33 @@ export class WriterAgent extends BaseAgent {
     });
 
     let creativeSubmission: {title:string;content:string};
+    let draftRepairApplied = false;
     let creativeUsage: TokenUsage = {promptTokens:0,completionTokens:0,totalTokens:0};
-    if (input.candidateDraft?.content.trim()) {
+    if (input.candidateDraft?.content.trim() && !planCorrection) {
       const content=input.candidateDraft.content.trim();
       const title=input.candidateDraft.title?.trim() || (await this.titleUntitledDraft(content,resolvedLanguage,input.externalContext)).title;
       creativeSubmission={title,content};
     } else {
       // Keep long-form prose on the text channel; structured arguments made it
       // read more mechanically while the title can be recovered separately.
+      const revisionDraft = planCorrection && input.candidateDraft?.content.trim()
+        ? this.localize(resolvedLanguage, {
+          zh: `## 待修订正文\n这是上一版未通过章纲核对的草稿。按后面的本章章纲和审稿反馈修订，保留不受问题影响的内容，输出修订后的完整章节。\n\n${input.candidateDraft.content.trim()}`,
+          en: `## Draft to revise\nThis draft failed the chapter plan check. Revise it using the chapter plan and review feedback below, preserve unaffected prose, and output the complete revised chapter.\n\n${input.candidateDraft.content.trim()}`,
+        })
+        : "";
       const creativeResponse = await this.chat(
         [
           { role: "system", content: creativeSystemPrompt },
-          { role: "user", content: creativeUserPrompt },
+          { role: "user", content: [revisionDraft, creativeUserPrompt].filter(Boolean).join("\n\n") },
         ],
         { temperature: creativeTemperature },
       );
-      const draft = parseChapterDraftText(creativeResponse.content);
+      const plannerConflict = parseChapterPlanConflict(creativeResponse.content);
+      if (plannerConflict) {
+        throw Object.assign(new Error(plannerConflict), { code: "CHAPTER_PLAN_CONFLICT" });
+      }
+      const draft = parseChapterDraftText(creativeResponse.content, chapterNumber, resolvedLengthSpec);
       if (!draft.content) {
         throw Object.assign(new Error("Writer returned no chapter prose."), { code: "CHAPTER_BODY_EMPTY" });
       }
@@ -198,9 +258,15 @@ export class WriterAgent extends BaseAgent {
           chapterTitle:creativeSubmission.title,
           lengthSpec:resolvedLengthSpec,
           contextPackage:{chapter:chapterNumber,selectedContext:[{
+            source:"chapter-plan",protection:"protected",
+            reason:"The approved chapter plan and explicit author deadlines still apply in length repair.",
+            excerpt:input.chapterMemo.body,
+          }, {
             source:"length-check",protection:"protected",
             reason:"The saved chapter does not meet the original explicit length bounds.",
-            excerpt:"Revise this existing chapter to satisfy its length contract. Preserve its core events, causal connections, character motives and ending. Do not add new scenes or expand the chapter task.",
+            excerpt: resolvedLanguage === "en"
+              ? "Revise this chapter into its length range by developing the choice, risk and result already on the page. If the author set an opening deadline, complete the required event within it and develop later authorized events to meet the chapter length. Do not add errands, new scenes or a recap of a reward the reader already saw."
+              : "把本章改到字数范围内，把已经安排的选择、风险和结果写完整。作者规定开篇兑现期限时，先在期限内写完那件事，再把后面已有分量的场面写足。不要为了补字加杂务、新场次或重复交代已演过的奖励。",
           }]},
           onCandidate:async content=>{
             const replacementCount=content.split('\uFFFD').length-1;
@@ -213,6 +279,7 @@ export class WriterAgent extends BaseAgent {
           },
         },
       );
+      draftRepairApplied = repaired.revisedContent !== creativeSubmission.content;
       creativeSubmission = {...creativeSubmission,content:repaired.revisedContent};
       if (repaired.tokenUsage) creativeUsage = {
         promptTokens:creativeUsage.promptTokens+repaired.tokenUsage.promptTokens,
@@ -221,7 +288,7 @@ export class WriterAgent extends BaseAgent {
       };
     }
     if (!book.autonomousLongform) assertChapterLength(creativeSubmission.content,resolvedLengthSpec);
-    return { ...creativeSubmission, tokenUsage: creativeUsage };
+    return { ...creativeSubmission, tokenUsage: creativeUsage, ...(draftRepairApplied ? { draftRepairApplied: true } : {}) };
   }
 
   async writeChapter(input: WriteChapterInput): Promise<WriteChapterOutput> {
@@ -283,6 +350,7 @@ export class WriterAgent extends BaseAgent {
       updatedChapterSummaries: runtimeStateArtifacts.chapterSummariesMarkdown,
       runtimeStateApplied: true,
       tokenUsage,
+      ...(creativeSubmission.draftRepairApplied ? { draftRepairApplied: true } : {}),
     };
   }
 
@@ -522,6 +590,10 @@ export class WriterAgent extends BaseAgent {
     readonly lengthSpec: LengthSpec;
     readonly language?: "zh" | "en";
     readonly autonomous?: boolean;
+    readonly openingOnly?: boolean;
+    readonly openingCandidate?: string;
+    readonly approvedOpening?: string;
+    readonly hasStructuredBookRules?: boolean;
   }): string {
     const language = params.language ?? "zh";
     const isEn = language === "en";
@@ -531,6 +603,7 @@ export class WriterAgent extends BaseAgent {
     const view = selectWriterContext(params.contextPackage.selectedContext, {
       chapterNumber: params.chapterNumber,
       memo: params.chapterMemo,
+      hasStructuredBookRules: params.hasStructuredBookRules,
     });
     // The user's steering docs (author_intent = long-term direction, current_focus =
     // short-term focus) land as a prominent, binding block near the top.
@@ -547,18 +620,39 @@ export class WriterAgent extends BaseAgent {
     const reference = renderWriterContext(view, language);
     const previousTail = previousChapterTail(params.previousChapter);
     const memo = renderMemoAsNarrativeBlock(params.chapterMemo, language);
+    const deadlineNotes = memo.notes.split("\n").filter(line => isAuthorDeadlineNote(line, language)).join("\n");
+    const deadlineBlock = deadlineNotes && (isEn
+      ? `## Author deadlines for this draft\n${deadlineNotes}`
+      : `## 本稿必须守住的作者期限\n${deadlineNotes}`);
+    const continuityNotes = memo.notes.split("\n").filter(line => !isAuthorDeadlineNote(line, language)).join("\n").trim();
     const continuity = [
       reference,
-      memo.notes && `### ${isEn ? "Continuity notes (check only)" : "章纲备注（只核对）"}\n${memo.notes}`,
+      continuityNotes && `### ${isEn ? "Continuity notes (check only)" : "章纲备注（只核对）"}\n${continuityNotes}`,
     ].filter(Boolean).join("\n\n");
+    if (params.openingOnly) {
+      return [
+        isEn ? `Write the independent opening of chapter one of this story.` : `试写第一章的独立开篇。`,
+        direction,
+        continuity,
+        this.buildChapterContextBlock(params.externalContext, language),
+        isEn ? `## First-chapter plan for context\n${memo.task}` : `## 首章计划（后续只供核对）\n${memo.task}`,
+        params.openingCandidate && params.planCorrection
+          ? `${isEn ? "## Previous opening for the revision" : "## 上一版开篇，按反馈重新组织"}\n${params.openingCandidate}` : "",
+        params.planCorrection ? `${isEn ? "Opening feedback to address" : "本次开篇需要解决的问题"}\n${params.planCorrection}` : "",
+        isEn
+          ? `Write only the opening, with no title or notes. Count at most ${OPENING_MAX_CHARACTERS} non-whitespace characters including punctuation and any on-page notices. Use the approved opening's events and protected facts, and leave later scenes and gains for the rest of the chapter. Give the viewpoint character room to notice, judge and act in their own voice. Bring the first perceptible result onto the page and end at a natural handoff. The event facts do not prescribe their wording or choreography.`
+          : `只输出开篇正文，最多${OPENING_MAX_CHARACTERS}字，标点和面板计入，空白、标题和章外说明不计。按开篇该兑现的事件与锁定事实写，后续场景和收获留给章节余下部分。跟着视角人物眼下的感受、判断和行动，把第一次可感知的变化真正写出来，在自然的接续处收笔。可以自主安排措辞、信息出现顺序和动作。`,
+      ].filter(Boolean).join("\n\n");
+    }
+    const approvedOpening = params.approvedOpening?.trim();
     const lengthRequirementBlock = this.buildLengthRequirementBlock(params.lengthSpec, language);
 
+    // Long reference material comes first and the chapter plan last, next to the
+    // rules for using it and the hand-in standard: the plan is what the writer
+    // works from, and it is followed most closely when it is read last.
     if (isEn) {
       return [
         `Write chapter ${params.chapterNumber}.`,
-        params.autonomous ? "## Proposed story\n" + memo.task : `## Current chapter plan\nWrite these scenes and payoffs in this chapter. Author direction and established facts govern how to write them. Events assigned to other chapters may inform foreshadowing only. Do not skip the opening or begin after a required event as if it had already happened.\n\n${memo.task}`,
-        params.planCorrection ? `## Plan check feedback to address in the rewrite\n${params.planCorrection}` : "",
-        this.buildChapterContextBlock(params.externalContext, language),
         direction ? `## User direction (overrides model defaults — must follow)\n${direction}` : "",
         continuity
           ? `## Continuity reference — constraints, not coverage\nKeep these facts true and obey their limits, but do not reveal them just because they are supplied. Mention a background fact or figure only when a character needs it now, the reader needs it to understand the current stakes, or the author expressly asks for it here.\n\n${continuity}`
@@ -566,11 +660,16 @@ export class WriterAgent extends BaseAgent {
         previousTail
           ? `## End of the previous chapter\nThis chapter continues from here. Pick up its time, place and whatever the characters were in the middle of. It is already written; do not retell it.\n\n${previousTail}`
           : "",
-        params.autonomous ? "Start where the story becomes consequential. Dramatize the choice and result that change the protagonist’s position. Move on when the consequences are clear, and let the story set the ending." : `How to use the memo:
-- Unless the author has chosen a different opening, start the prose when the memo's first event happens. If that beat combines preparation and a decisive action or discovery, open on the decisive moment or its immediate reaction and fold the preparation into the scene afterward.
-- Scenes marked "play out" are written as scenes happening now, with people talking and acting, and take most of the chapter. Lines marked "pass over" are told in a sentence or two.
-- Give the most room to the moment that decides the chapter's goal. Once the reader knows the stakes and the character can act, show the attempt and its first visible result. Bring in background or explanation later if it affects what someone does next. Combine routine steps. If an earlier attempt or failure is already clear, bring its evidence back alongside the new result without replaying it. End on a reaction, changed action, or new pressure that follows from the result.
-- The memo is a list of events, not a paragraph plan: do not write one paragraph per item. Give each moment the room its weight deserves.`,
+        this.buildChapterContextBlock(params.externalContext, language),
+        params.autonomous
+          ? `## Proposed story\n${memo.task}`
+          : `## Current chapter plan\nComplete the required events that change the story state and this chapter's outcome. Author direction and established facts govern how to write them. Events assigned to other chapters may inform foreshadowing only. If required events have an irreconcilable prerequisite, fact or timeline conflict, or the approved material cannot meet a hard length bound without adding filler or moving protected events, output only one line: CHAPTER_PLAN_CONFLICT: <specific conflict, at most 500 characters>. Never place this marker inside the chapter.\n\n${memo.task}`,
+        params.autonomous
+          ? "Start where the story becomes consequential. Dramatize the choice and result that change the protagonist’s position. Move on when the consequences are clear, and let the story set the ending."
+          : "Choose the staging and dialogue. Show the assigned result landing and what it changes for the viewpoint character. Compress routine steps and summarize any necessary report of an event the reader already saw. End at the result or a consequential choice it opens. The length range applies to the whole chapter.",
+        params.planCorrection ? `## Plan check feedback to address in the rewrite\n${params.planCorrection}` : "",
+        approvedOpening ? `## Approved opening\nBegin the submitted chapter with this prose, then continue from it without replaying the opening events.\n\n${approvedOpening}` : "",
+        deadlineBlock,
         `${lengthRequirementBlock}
 - Output the chapter directly: the first line is "Chapter ${params.chapterNumber}: Title", then a blank line, then the prose. Add no commentary, preamble or notes.`,
       ].filter(Boolean).join("\n\n");
@@ -578,9 +677,6 @@ export class WriterAgent extends BaseAgent {
 
     return [
       `请写第${params.chapterNumber}章。`,
-      params.autonomous ? "## 候选故事走向\n" + memo.task : `## 本章正文任务\n按本章章纲写开场、场次和当章结果，写法须符合作者设定和已发生的事实。其他章节的情节只用于了解因果和埋伏笔，不提前兑现。不要跳过必写事件，从它已经发生之后起笔。\n\n${memo.task}`,
-      params.planCorrection ? `## 重写须解决的章纲偏差\n${params.planCorrection}` : "",
-      this.buildChapterContextBlock(params.externalContext, language),
       direction ? `## 用户方向（优先于模型默认，必须遵循）\n${direction}` : "",
       continuity
         ? `## 连续性备查｜不是正文清单\n这些事实不能写错，限制不能突破，但给了资料不等于本章要交代。人物眼下用得上、读者不看就不明白眼前的利害，或作者明确要求此处交代，再写相关数字或背景。\n\n${continuity}`
@@ -588,11 +684,16 @@ export class WriterAgent extends BaseAgent {
       previousTail
         ? `## 上一章结尾\n本章从这里接着往下写：时间、地点和人物手上的事要接得上。这段已经写过，不要复述。\n\n${previousTail}`
         : "",
-      params.autonomous ? "从真正改变局面的动作起笔，写到主角作出选择并取得可感知的结果。普通事务可以略过，章尾随故事自然收束。" : `章纲怎么用：
-- 作者未另行指定开场时，正文从章策的首场第一拍起笔。如果这一拍包含准备和关键动作或发现，开篇直接落在关键动作发生或人物当场反应的那一刻，前置步骤随后按需补叙。
-- 标「展开」的场次写成当场发生的戏，人物来回说话、做事，占掉全章大部分篇幅；标「带过」的一两句交代完就走。
-- 把最多笔墨给决定章目标的那一幕。读者明白利害、人物能够动手，就直接写这次尝试和第一个看得见的结果。只在影响下一步行动时补背景或解释。合并例行步骤。前文已经写清的尝试或失败，在新结果出来时拿旧证据对照，别再完整演一遍。章尾落在结果带来的反应、行动变化或新的压力上。
-- 章纲是事件清单，不是分段提纲：不要一条写一段，按场面的轻重自己分配篇幅和分段。`,
+      this.buildChapterContextBlock(params.externalContext, language),
+      params.autonomous
+        ? `## 候选故事走向\n${memo.task}`
+        : `## 本章正文任务\n按本章章纲完成会改变剧情状态的必写事件和当章结果，写法须符合作者设定和已发生的事实。其他章节的情节只用于了解因果和埋伏笔，不提前兑现。若必写事件的前置条件、事实或时序无法同时满足，或者不注水、不挪动受保护事件就无法满足硬性篇幅，只输出一行：CHAPTER_PLAN_CONFLICT: <具体冲突，最多500字>；不要在正文里夹带此标记。\n\n${memo.task}`,
+      params.autonomous
+        ? "从真正改变局面的动作起笔，写到主角作出选择并取得可感知的结果。普通事务可以略过，章尾随故事自然收束。"
+        : "场面和对白由你组织。写出当章结果落地，以及它给视角人物带来的变化。例行步骤简写，读者已看过的事需要向人交代时一句带过。收在结果或它带来的具体选择上。字数范围适用于全章。",
+      params.planCorrection ? `## 重写须解决的章纲偏差\n${params.planCorrection}` : "",
+      approvedOpening ? `## 已认可的开篇\n提交整章时以这段正文开头，从它的末尾顺写，略过已经发生的事件。\n\n${approvedOpening}` : "",
+      deadlineBlock,
       `${lengthRequirementBlock}
 - 直接输出本章：第一行写“第${params.chapterNumber}章 标题”，空一行后写正文；不要输出任何说明、前言或备注。`,
     ].filter(Boolean).join("\n\n");
@@ -646,21 +747,24 @@ ${selectedContext || "- none"}\n`;
   }
 
   private buildLengthRequirementBlock(lengthSpec: LengthSpec, language: "zh" | "en"): string {
-    const bounds=[
-      ...(lengthSpec.minChapterLength!==undefined?[`Minimum: ${lengthSpec.minChapterLength}`]:[]),
-      ...(lengthSpec.maxChapterLength!==undefined?[`Maximum: ${lengthSpec.maxChapterLength}`]:[]),
-    ];
+    const { minChapterLength: min, maxChapterLength: max } = lengthSpec;
     if (language === "en") {
+      const range = min !== undefined && max !== undefined ? `; it must land between ${min} and ${max} words`
+        : min !== undefined ? `; no fewer than ${min} words`
+        : max !== undefined ? `; no more than ${max} words` : "";
+      const hard = min !== undefined || max !== undefined;
       return `Requirements:
-- User target length: ${lengthSpec.target} words
-- ${bounds.join("; ") || "No additional hard range specified."} (words)
-- Keep the scene complete; do not pad or cut mechanically`;
+- User target length: ${lengthSpec.target} words${range}. The target is a guide for the chapter as a whole.${hard ? " A stated minimum or maximum is a hard limit." : ""}
+- ${hard ? "Outside that hard range, complete a missing action, reason or consequence the reader needs, or cut repeated explanation and routine transitions." : "Do not add scenes or reactions to approach the target."} Let the events determine how long each scene takes.`;
     }
 
+    const range = min !== undefined && max !== undefined ? `，必须落在${min}—${max}字之间`
+      : min !== undefined ? `，不少于${min}字`
+      : max !== undefined ? `，不超过${max}字` : "";
+    const hard = min !== undefined || max !== undefined;
     return `要求：
-- 用户目标字数：${lengthSpec.target}字
-- ${bounds.join("; ") || "未指定额外硬性范围"}；中文按正文非空白字符计数，含标点，不含标题
-- 保持场景完整，不要机械注水或裁切`;
+- 用户目标字数：${lengthSpec.target}字${range}；中文按正文非空白字符计数，含标点，不含标题。目标字数是全章参考。${hard ? "写明的下限或上限是硬性限制。" : ""}
+- ${hard ? "超出硬性范围时，把没写清的关键行动、选择的理由或结果补完整，或先合并重复解释和例行过渡。" : "不为靠近目标字数另加场次或反应。"}单场写到意思完整即可。`;
   }
 
   private async readFileOrDefault(path: string): Promise<string> {
@@ -763,20 +867,83 @@ ${selectedContext || "- none"}\n`;
 }
 
 /** Split a plain-text draft into its numbered heading title and prose; title is absent when the draft has no heading. */
-export function parseChapterDraftText(text: string): { readonly title?: string; readonly content: string } {
+export function parseChapterDraftText(text: string, chapterNumber?: number, lengthSpec?: LengthSpec): { readonly title?: string; readonly content: string } {
   const unfenced = stripLeadingThinkBlock(text).replace(/\r\n?/g, "\n").trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1");
   const lines = unfenced.split("\n");
-  const headingOf = (line: string) => readChapterHeading(line.trim().replace(/^\*\*(.+)\*\*$/u, "$1"));
+  const unwrap = (line: string) => line.trim().replace(/^\*\*(.+)\*\*$/u, "$1");
+  const recoveryHeading = (line: string, afterColon = false) => {
+    const label = unwrap(line);
+    const heading = readChapterHeading(label);
+    if (!heading?.title || (chapterNumber !== undefined && heading.number !== chapterNumber)) return;
+    // Inside prose, require a heading delimiter. "第3章要怎么写" and
+    // "Chapter IV was missing" can both start ordinary sentences.
+    const prefix = label.slice(0, -heading.title.length);
+    const delimiter = heading.language === "en" ? /[.:]\s*$/u : /[：:\s]$/u;
+    if (afterColon || /^#{1,6}\s/u.test(label) || delimiter.test(prefix)) return heading;
+  };
   let start = lines.findIndex((line) => line.trim().length > 0);
   if (start < 0) return { content: "" };
-  if (!headingOf(lines[start]!) && /[:：]$/u.test(lines[start]!.trim())) {
-    const next = lines.findIndex((line, index) => index > start && line.trim().length > 0);
-    if (next >= 0 && headingOf(lines[next]!)) start = next;
+  let marker = unwrap(lines[start]!);
+  let heading = readChapterHeading(marker);
+  const introduced = /[:：]$/u.test(marker);
+  // Recover a heading after at most two short preamble lines.
+  for (let i = start + 1, skipped = 0; !heading && i < lines.length && skipped < 2; i++) {
+    const afterColon = introduced && skipped === 0;
+    if (!afterColon && lines[i - 1]!.trim().length > 100) break;
+    if (!lines[i]!.trim()) continue;
+    heading = recoveryHeading(lines[i]!, afterColon);
+    skipped++;
+    if (heading) {
+      start = i;
+      marker = unwrap(lines[i]!);
+    }
   }
-  const heading = headingOf(lines[start]!);
-  const content = (heading ? lines.slice(start + 1) : lines.slice(start)).join("\n").trim();
-  const title = heading ? cleanDraftTitle(heading.title) : "";
+  if (!heading) {
+    // The same stray text glued onto the front of the title line with no line break
+    const first = lines[start]!.trim();
+    for (const match of first.slice(0, 120).matchAll(/[。.!?！？…”"）)]/gu)) {
+      const rest = first.slice(match.index! + 1).trim();
+      if (!rest || rest.length > 60 || /[。.!！…]/u.test(rest)) continue;
+      const found = recoveryHeading(rest);
+      if (found) {
+        heading = found;
+        marker = unwrap(rest);
+        break;
+      }
+    }
+  }
+  if (!heading) return { content: lines.slice(start).join("\n").trim() };
+  const body = lines.slice(start + 1).join("\n").trim();
+  const content = selectDraftVersion(body, marker.replace(/^#+\s*/u, ""), lengthSpec);
+  const title = cleanDraftTitle(heading.title);
   return title ? { title, content } : { content };
+}
+
+/** Accept only the reserved, standalone first response line as a planner conflict. */
+export function parseChapterPlanConflict(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed || /[\r\n]/u.test(trimmed) || !trimmed.startsWith("CHAPTER_PLAN_CONFLICT: ")) return;
+  const reason = trimmed.slice("CHAPTER_PLAN_CONFLICT: ".length).trim();
+  if (!reason || reason.length > 500) return;
+  return reason;
+}
+
+function selectDraftVersion(body: string, heading: string, lengthSpec?: LengthSpec): string {
+  if (heading.length < 4 || !body.includes(heading)) return body;
+  const literal = heading.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  // A repeated heading occupies a line or is glued to the previous draft's final punctuation.
+  const separator = new RegExp(String.raw`(?:^[ \t]*|(?<=[。.!?！？…]))(?:#{1,6}[ \t]*)?(?:\*\*${literal}\*\*|${literal})[ \t]*$`, "gmu");
+  const versions = body.split(separator);
+  if (versions.length === 1) return body;
+  const newestFirst = versions.reverse().map(version => version.trim());
+  if (lengthSpec && (lengthSpec.minChapterLength !== undefined || lengthSpec.maxChapterLength !== undefined)) {
+    const fitting = newestFirst.filter(version => version && chapterLengthDelivery(
+      countChapterLength(version, lengthSpec.countingMode), lengthSpec,
+    )?.status === "checks_passed");
+    const complete = fitting.find(version => version.length >= 200) ?? fitting[0];
+    if (complete) return complete;
+  }
+  return newestFirst[0]!.length >= 200 ? newestFirst[0]! : body;
 }
 
 function cleanDraftTitle(title: string): string {

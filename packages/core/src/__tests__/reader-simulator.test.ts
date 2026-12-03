@@ -7,9 +7,9 @@ import { fetchWithProxy } from "../utils/proxy-fetch.js";
 vi.mock("../utils/proxy-fetch.js", () => ({ fetchWithProxy: vi.fn() }));
 
 it.each([
-  ["en", "the first line where the reader can see the result", "cite both the first telling and the repetition", "exhilarating to read", "the author got carried away and had a blast writing it", "Do not cut effective buildup, details or character reactions just to be concise"],
-  ["zh", "读者在哪一行第一次亲眼看到结果", "同时引用首次出现和重复的行号", "读起来超级爽", "作者自己写嗨了、写过瘾了", "不要为了精简而删掉有效的铺垫、细节和人物反应"],
-] as const)("sends only reader-visible context and prioritizes reading pleasure over mechanical cuts (%s)", async (language, payoffCheck, repetitionCheck, pleasureCheck, authorEnergyCheck, preservationCheck) => {
+  ["en", "current situation, what they want, their motivation", "give exact inclusive line numbers", "wording or rules only when", "do not demand a climax in every chapter", "promises a concrete result", "Preserve effective setup", "observations as []"],
+  ["zh", "视角人物眼下的处境、想要什么、行动动机", "给出当前章节的准确起止行号", "只有用词或规则确实难懂", "不用每章强制高潮", "首章若承诺一个具体结果", "保留有效铺垫", "observations 设为 []"],
+] as const)("keeps reader simulation focused on comprehension, evidence and the scene's intended effect (%s)", async (language, comprehensionCheck, evidenceCheck, readabilityCheck, climaxCheck, promiseCheck, preservationCheck, emptyIssuesCheck) => {
   const agent = new ReaderSimulatorAgent({
     projectRoot: "/tmp",
     model: "fixture",
@@ -48,11 +48,15 @@ it.each([
   expect(tool.name).toBe("submit_reader_simulation");
   expect(options).toMatchObject({ professionalGuidance: false, includeAuthorRequest: false });
   expect(messages).toHaveLength(2);
-  expect(messages[0]!.content).toContain(payoffCheck);
-  expect(messages[0]!.content).toContain(repetitionCheck);
-  expect(messages[0]!.content).toContain(pleasureCheck);
-  expect(messages[0]!.content).toContain(authorEnergyCheck);
+  expect(messages[0]!.content).toContain(comprehensionCheck);
+  expect(messages[0]!.content).toContain(evidenceCheck);
+  expect(messages[0]!.content).toContain(readabilityCheck);
+  expect(messages[0]!.content).toContain(language === "zh" ? "能从动作或对白看明白，就算交代清楚" : "If what people do or say makes the point clear, it is clear enough");
+  expect(messages[0]!.content).toContain(climaxCheck);
+  expect(messages[0]!.content).toContain(promiseCheck);
+  expect(messages[0]!.content).toContain(language === "zh" ? "引用设下期待和最接近兑现却停下来的原文" : "cite the lines that set up that expectation");
   expect(messages[0]!.content).toContain(preservationCheck);
+  expect(messages[0]!.content).toContain(emptyIssuesCheck);
   expect(messages[0]!.content).toContain('"sourceRefs":[{"sourceId":"chapter-1","startLine":1,"endLine":1}]');
   const userInput = JSON.parse(messages[1]!.content);
   expect(userInput.story).toEqual({ title: "The Receipt", genre: "Mystery", platform: "Fiction app" });

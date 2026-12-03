@@ -50,7 +50,9 @@ import {
 } from "../agent/agent-tools.js";
 import {
   createBookFoundationTool,
+  createDraftChapterOpeningTool,
   createFoundationRevisionTool,
+  createReviewChapterOpeningTool,
   createReviewChapterTool,
   createReviseChapterTool,
   createGenerateStyleGuideTool,
@@ -248,6 +250,10 @@ export function createProductionCapabilityRegistry(
         writeAction(createWriteChaptersTool(environment.pipeline, environment.work.id, {
           language: lang, activeSkills: environment.activeSkills, workerSkills: environment.workerSkills,
         })),
+        readAction(createDraftChapterOpeningTool(environment.pipeline, environment.work.id, {
+          language: lang, activeSkills: environment.activeSkills, workerSkills: environment.workerSkills,
+        })),
+        readAction(createReviewChapterOpeningTool(environment.pipeline, environment.work.id, { language: lang })),
         committedAction(createReviewChapterTool(environment.pipeline, environment.work.id, {
           language: lang, activeSkills: environment.activeSkills, workerSkills: environment.workerSkills,
         })),

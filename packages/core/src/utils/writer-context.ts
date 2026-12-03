@@ -25,10 +25,14 @@ const WRITER_OWNED_SOURCES = new Set(["runtime/chapter_memo", "story/style_guide
 
 export function selectWriterContext(
   entries: ReadonlyArray<ContextEntry>,
-  task: { readonly chapterNumber: number; readonly memo: Pick<ChapterMemo, "goal" | "body" | "threadRefs"> },
+  task: { readonly chapterNumber: number; readonly memo: Pick<ChapterMemo, "goal" | "body" | "threadRefs">; readonly hasStructuredBookRules?: boolean },
 ): WriterContextView {
   const memoText = `${task.memo.goal}\n${task.memo.body}`;
   const threadIds = new Set(task.memo.threadRefs);
+  const authorIntent = entries.find(entry => entry.source === "story/author_intent.md")?.excerpt;
+  const chapterDirection = task.hasStructuredBookRules && authorIntent
+    ? chapterAuthorExcerpt(authorIntent, task.chapterNumber)
+    : undefined;
   const view = {
     direction: [] as ContextEntry[], facts: [] as ContextEntry[], roles: [] as ContextEntry[], world: [] as ContextEntry[],
     outline: [] as ContextEntry[], history: [] as ContextEntry[], threads: [] as ContextEntry[], other: [] as ContextEntry[],
@@ -36,11 +40,15 @@ export function selectWriterContext(
   for (const entry of entries) {
     const source = entry.source;
     if (WRITER_OWNED_SOURCES.has(source) || source.startsWith("runtime/previous_chapter#")) continue;
-    if (DIRECTION_SOURCES.has(source)) view.direction.push(entry);
+    if (source === "story/author_intent.md" && entry.excerpt) {
+      view.direction.push({ ...entry, excerpt: chapterDirection ?? authorIntentForChapter(entry.excerpt, task.chapterNumber) });
+    } else if (DIRECTION_SOURCES.has(source)) view.direction.push(entry);
     else if (source.startsWith("runtime/current_state#")) {
       if (!isSupersededFact(entry.excerpt, task.chapterNumber)) view.facts.push(entry);
     } else if (source.startsWith("story/roles/")) view.roles.push(entry);
-    else if (source.startsWith("story/outline/volume_map.md")) view.outline.push(entry);
+    else if (source.startsWith("story/outline/volume_map.md")) {
+      if (!chapterDirection) view.outline.push(entry);
+    } else if (/^story\/outline\/story_frame\.md(?:#|$)/u.test(source) && chapterDirection) continue;
     else if (source.startsWith("story/outline/") || source === "story/parent_canon.md" || source === "story/fanfic_canon.md") view.world.push(entry);
     else if (source.startsWith("story/chapter_summaries.md#") || source.startsWith("story/volume_summaries.md#")) view.history.push(entry);
     else if (source.startsWith("runtime/referenced_hook#")) view.threads.push(entry);
@@ -56,6 +64,26 @@ export function selectWriterContext(
     roles: namedRoles.length > 0 ? namedRoles : view.roles,
     outline: outlineSectionsForChapter(view.outline, task.chapterNumber),
   };
+}
+
+/** Indexed creation briefs can hand off their chapter card and authorial voice separately. */
+function chapterAuthorExcerpt(text: string, chapterNumber: number): string | undefined {
+  const headings = [...text.matchAll(/^ {0,3}(#{1,6})[ \t]+(.+)$/gmu)];
+  const chapterCards: string[] = [];
+  const voice: string[] = [];
+  for (const [index, heading] of headings.entries()) {
+    const title = heading[2]!.trim().replace(/^\d+\.[ \t]+/u, "");
+    const range = headingChapterRange(title);
+    const chapterCard = /^(?:第\s*\d|chapters?\s+\d)/iu.test(title)
+      && range?.start === chapterNumber && range.end === chapterNumber;
+    const voiceSection = /^(?:叙事视角|叙事基调|文风(?:约定|指南)?|narrative (?:voice|point of view)|style guide|voice)$/iu.test(title);
+    if (!chapterCard && !voiceSection) continue;
+    const next = headings.slice(index + 1).find(candidate => candidate[1]!.length <= heading[1]!.length);
+    (chapterCard ? chapterCards : voice).push(text.slice(heading.index, next?.index).trim());
+  }
+  if (!chapterCards.length || !voice.length) return undefined;
+  const tone = text.split(/\r?\n/u).find(line => /^\|\s*(?:叙事基调|文风|narrative tone)\s*\|/iu.test(line));
+  return [...voice, tone, ...chapterCards].filter(Boolean).join("\n\n");
 }
 
 export function renderWriterContext(view: WriterContextView, language: "zh" | "en"): string {
@@ -150,4 +178,21 @@ function headingChapterRange(excerpt: string | undefined): { readonly start: num
   const start = Number(match[1]);
   const end = match[2] === undefined ? start : Number(match[2]);
   return end >= start ? { start, end } : undefined;
+}
+
+/** Keep standing author direction and omit passages explicitly assigned to other chapters. */
+function authorIntentForChapter(text: string, chapterNumber: number): string {
+  let excludedLevel: number | undefined;
+  return text.split(/\r?\n/u).filter((line) => {
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/u.exec(line);
+    if (!heading) return excludedLevel === undefined;
+    const level = heading[1]!.length;
+    if (excludedLevel !== undefined && level > excludedLevel) return false;
+    const title = heading[2]!.trim();
+    const scopedTitle = /^(?:第\s*\d|chapters?\s+\d)/iu.test(title)
+      || /^第[一二三四五六七八九十\d]+卷[：:].*[（(]第\s*\d/u.test(title);
+    const range = scopedTitle ? headingChapterRange(title) : undefined;
+    excludedLevel = range && (chapterNumber < range.start || chapterNumber > range.end) ? level : undefined;
+    return excludedLevel === undefined;
+  }).join("\n").trim();
 }
