@@ -6,6 +6,7 @@ import { phoneBookStorageKey } from "../publish/phone-legado.js";
 import {
   disablePhoneSync,
   enablePhoneSync,
+  queuePhoneBookRemoval,
   queuePhoneSync,
   readPhoneSyncStatus,
   waitForPhoneSyncIdle,
@@ -284,6 +285,17 @@ describe("phone sync", () => {
     await push();
     expect([...storage.objects.keys()].sort()).toEqual(["legado.json", "legado/books.json"]);
     expect(await readPhoneSyncStatus({ projectRoot: root, bookId: BOOK_ID })).toMatchObject({ enabled: false, phase: "off" });
+  });
+
+  it("clears a deleted book's phone copy even if the same local ID is already available", async () => {
+    await enableAndWait();
+    await queuePhoneBookRemoval({ projectRoot: root, state, bookId: BOOK_ID });
+    await waitForPhoneSyncIdle(root);
+
+    expect(storage.read("legado/books.json")).toEqual({ books: [] });
+    expect([...storage.objects.keys()].sort()).toEqual(["legado.json", "legado/books.json"]);
+    const record = JSON.parse(await readFile(join(root, ".inkos", "phone-reader.json"), "utf-8"));
+    expect(record.books[BOOK_ID]).toBeUndefined();
   });
 });
 

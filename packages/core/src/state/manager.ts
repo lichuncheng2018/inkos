@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { BookConfigSchema, type BookConfig } from "../models/book.js";
 import { ChapterMetaSchema, type ChapterMeta } from "../models/chapter.js";
+import { queuePhoneSync } from "../publish/phone-sync.js";
 import { resolveDurableStoryProgress } from "./state-bootstrap.js";
 import {
   createWorkManifest,
@@ -622,7 +623,6 @@ export class StateManager {
   async rollbackToChapter(
     bookId: string,
     targetChapter: number,
-    archiveWrites: ReadonlyArray<AtomicFileWrite> = [],
   ): Promise<ReadonlyArray<number>> {
     const bookDir = this.bookDir(bookId);
     const index = await this.loadChapterIndex(bookId);
@@ -664,6 +664,10 @@ export class StateManager {
       const match = /^(\d+)[_-]?.*\.md$/u.exec(name);
       return match ? Number.parseInt(match[1]!, 10) : undefined;
     });
+    await collectNumberedDeletes(join("chapters", ".trash"), (name) => {
+      const match = /^(\d+)[_-]?.*\.md$/u.exec(name);
+      return match ? Number.parseInt(match[1]!, 10) : undefined;
+    });
     await collectNumberedDeletes(join("chapters", ".versions"), (name) => (
       /^\d+$/u.test(name) ? Number.parseInt(name, 10) : undefined
     ));
@@ -682,10 +686,32 @@ export class StateManager {
     for (const file of ["memory.db", "memory.db-shm", "memory.db-wal"]) {
       deletes.add(join("story", file));
     }
+    const removedArtifactIds = work.artifacts
+      .filter((artifact) => artifact.revisions.length > 0 && artifact.revisions.every((revision) => {
+        if (!revision.path.startsWith("source/")) return false;
+        const path = revision.path.slice("source/".length);
+        return [...deletes].some((deleted) => {
+          const prefix = toPosixPath(deleted);
+          return path === prefix || path.startsWith(`${prefix}/`);
+        });
+      }))
+      .map((artifact) => artifact.id);
+    const extraDeletes = new Set(removedArtifactIds.map((artifactId) => (
+      join(".inkos", "author-text-permissions", bookId, artifactId)
+    )));
+    const revisionCandidateDir = join(this.projectRoot, ".inkos", "chapter-revision-candidates", bookId);
+    for (const name of await readdir(revisionCandidateDir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    })) {
+      const match = /^(\d+)\.json$/u.exec(name);
+      if (match && Number.parseInt(match[1]!, 10) > targetChapter) {
+        extraDeletes.add(join(".inkos", "chapter-revision-candidates", bookId, name));
+      }
+    }
     const sourceRoot = join("works", bookId, "source");
     const writes = [
       ...restore.writes,
-      ...archiveWrites,
       { relativePath: join("chapters", "index.json"), content: `${JSON.stringify(kept, null, 2)}\n` },
     ];
     await syncWorkSourceArtifacts({
@@ -694,7 +720,9 @@ export class StateManager {
       accept: true,
       writes: writes.map((write) => ({ ...write, relativePath: join(sourceRoot, write.relativePath) })),
       deletes: [...deletes].map((path) => join(sourceRoot, path)),
+      extraDeletes: [...extraDeletes],
     });
+    queuePhoneSync({ projectRoot: this.projectRoot, state: this, bookId, delayMs: 0 });
     return discarded;
   }
 

@@ -75,6 +75,8 @@ export async function syncWorkSourceArtifacts(input: {
   readonly writes?: ReadonlyArray<AtomicFileWrite>;
   /** Project-relative source files or directories to remove with their registered revisions. */
   readonly deletes?: ReadonlyArray<string>;
+  /** Other project-relative records removed in the same atomic source update. */
+  readonly extraDeletes?: ReadonlyArray<string>;
   readonly title?: string;
   readonly lineage?: WorkManifest["lineage"];
   readonly status?: WorkManifest["status"];
@@ -250,7 +252,7 @@ export async function syncWorkSourceArtifacts(input: {
   });
   await commitAtomicFileSet({
     rootDir: input.projectRoot,
-    deletes: [...(input.deletes ?? []), ...snapshotDeletes],
+    deletes: [...(input.deletes ?? []), ...snapshotDeletes, ...(input.extraDeletes ?? [])],
     writes: [
       ...(input.writes ?? []),
       ...snapshotWrites,

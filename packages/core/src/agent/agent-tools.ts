@@ -3038,8 +3038,8 @@ export function createDeleteLatestChapterTool(
   return {
     name: "delete_latest_chapter",
     description:
-      "Safely delete only the latest chapter, preserve its manuscript under chapters/.trash, " +
-      "and roll story state back to the previous chapter snapshot. Never deletes a middle chapter.",
+      "Permanently delete only the latest chapter and its chapter-specific history, candidates, plans and writing instructions, " +
+      "then roll story state back to the previous chapter snapshot. Never deletes a middle chapter.",
     label: "Delete Latest Chapter",
     parameters: DeleteLatestChapterParams,
     async execute(_toolCallId, params): Promise<AgentToolResult<unknown>> {
@@ -3051,7 +3051,7 @@ export function createDeleteLatestChapterTool(
           chapterNumber: params.chapterNumber,
         });
         return textResult(
-          `Deleted latest chapter ${result.deletedChapter} from "${bookId}", preserved it in trash, and rolled story state back to chapter ${result.rolledBackTo}.`,
+          `Permanently deleted latest chapter ${result.deletedChapter} from "${bookId}" and rolled story state back to chapter ${result.rolledBackTo}.`,
           {
             kind: "chapter_deleted",
             ...result,

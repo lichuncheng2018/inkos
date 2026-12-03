@@ -59,7 +59,7 @@ chapterCommand
 
 chapterCommand
   .command("delete")
-  .description("Delete the latest chapter: move its file to chapters/.trash/ and roll the index and story state back")
+  .description("Permanently delete the latest chapter and roll the index and story state back")
   .argument("<book-id>", "Book ID")
   .option("--chapter <n>", "Chapter number to delete (must be the latest chapter; defaults to it)")
   .option("--force", "Skip confirmation prompt")
@@ -92,9 +92,15 @@ chapterCommand
         }
       }
 
-      const result = await deleteLatestChapter(state, bookId, {
-        ...(requestedChapter === undefined ? {} : { chapterNumber: requestedChapter }),
-      });
+      const releaseLock = await state.acquireBookLock(bookId);
+      let result: Awaited<ReturnType<typeof deleteLatestChapter>>;
+      try {
+        result = await deleteLatestChapter(state, bookId, {
+          ...(requestedChapter === undefined ? {} : { chapterNumber: requestedChapter }),
+        });
+      } finally {
+        await releaseLock();
+      }
 
       if (opts.json) {
         log(JSON.stringify(result, null, 2));
@@ -102,7 +108,6 @@ chapterCommand
         log(formatChapterDeleteDone(language, {
           number: result.deletedChapter,
           title: result.title,
-          trashedFiles: result.trashedFiles,
           rolledBackTo: result.rolledBackTo,
         }));
       }

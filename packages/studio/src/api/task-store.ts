@@ -1,4 +1,4 @@
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { RequestedIntent, AgentSessionConfig } from "@actalk/inkos-core";
 import { commitAtomicFileSet } from "@actalk/inkos-core";
@@ -117,5 +117,5 @@ export async function loadStudioTaskSnapshot(
 export async function deleteStudioTaskSnapshot(projectRoot: string, sessionId: string): Promise<void> {
   const path = studioTaskSnapshotPath(projectRoot, sessionId);
   await writeQueues.get(path)?.catch(() => undefined);
-  await unlink(path).catch(() => undefined);
+  await rm(path, { force: true });
 }

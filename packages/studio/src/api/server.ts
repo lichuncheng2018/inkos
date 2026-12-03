@@ -27,6 +27,7 @@ import {
   createAndPersistBookSession,
   renameBookSession,
   deleteBookSession,
+  deleteBook,
   transitionSessionToWork,
   SessionAlreadyBoundError,
   abortAgentSession,
@@ -3309,7 +3310,6 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     try {
       const result = await deleteLatestChapter(state, id, { chapterNumber: num });
       broadcast("chapter:deleted", { bookId: id, chapterNumber: result.deletedChapter });
-      queueStudioPhoneSync(id);
       return c.json({ ok: true, ...result });
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
@@ -5996,14 +5996,40 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   app.delete("/api/v1/books/:id", async (c) => {
     const id = c.req.param("id");
-    const bookDir = state.bookDir(id);
+    const markedSessionIds: string[] = [];
     try {
-      const { rm } = await import("node:fs/promises");
-      await rm(bookDir, { recursive: true, force: true });
+      if (bookCreateStatus.get(id)?.status === "creating") {
+        return c.json({ error: "Wait for book creation to finish before deleting it." }, 409);
+      }
+      await deleteBook(root, id, {
+        logWarn: warnPhoneSync,
+        prepareSessions: async (sessionIds) => {
+          for (const sessionId of sessionIds) {
+            if (chatRequests.get(sessionId)?.snapshot.status === "running" || await findRunningTaskController(sessionId)) {
+              throw new ApiError(409, "BOOK_BUSY", "Stop the running task before deleting the book.");
+            }
+          }
+          for (const sessionId of sessionIds) {
+            deletedSessionIds.add(sessionId);
+            markedSessionIds.push(sessionId);
+            chatRequests.delete(sessionId);
+          }
+        },
+        deleteSessionState: async (sessionId) => {
+          await Promise.all([deleteStudioTaskSnapshot(root, sessionId), chatRequestStore.delete(sessionId)]);
+        },
+      });
+      bookCreateStatus.delete(id);
       broadcast("book:deleted", { bookId: id });
-      queueStudioPhoneSync(id);
       return c.json({ ok: true, bookId: id });
     } catch (e) {
+      for (const sessionId of markedSessionIds) {
+        if (await loadBookSession(root, sessionId).catch(() => null)) deletedSessionIds.delete(sessionId);
+      }
+      if (e instanceof ApiError) throw e;
+      if (e instanceof Error && (e.name === "BookWriteLockError" || ("code" in e && e.code === "WORK_EPISODE_ACTIVE"))) {
+        return c.json({ error: e.message }, 409);
+      }
       return c.json({ error: String(e) }, 500);
     }
   });

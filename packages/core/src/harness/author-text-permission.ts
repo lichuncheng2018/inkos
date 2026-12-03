@@ -5,6 +5,7 @@ import {Value} from '@sinclair/typebox/value';
 import {RetainedLineOperationSchema,type RetainedLineOperation,StoredAuthorTextScopeSchema, authorTextScopeContract, type AuthorTextScope, type AuthorTextEditContract} from '../agents/author-edit-scope.js';
 import {commitAtomicFileSet} from '../utils/atomic-file-set.js';
 import {recordExecutionEvidence} from './execution-evidence.js';
+import {HarnessIdSchema,WorkResourceIdSchema} from './contracts.js';
 import {textOffsetSelectionEditContract,textRangeEditContract,textSelectionEditContract,type TextEditRange} from '../utils/text-range-edits.js';
 import {splitSourceLines} from '../utils/source-text.js';
 
@@ -99,10 +100,11 @@ export function resolveAuthorTextPermission(input:PermissionInput):Promise<Edita
 export async function resolveAuthorTextPermission(input:PermissionInput):Promise<EditablePermission|RetainedLineOperation>{
   const {projectRoot,workId,artifactId,revisionId,originalContent,currentContent,authorRequest}=input;
   const key=createHash('sha256').update(JSON.stringify({version:input.selectorVersion??1,workId,artifactId,revisionId,originalContent,authorRequest})).digest('hex');
-  const relativePath=join('.inkos','author-text-permissions',`${key}.json`);
+  const permissionDir=join('.inkos','author-text-permissions',WorkResourceIdSchema.parse(workId),HarnessIdSchema.parse(artifactId));
+  const relativePath=join(permissionDir,`${key}.json`);
   const step:AuthorScopeStep=async(name,parse,resolve)=>{
     const id=createHash('sha256').update(JSON.stringify([key,name])).digest('hex');
-    const file=join('.inkos','author-text-permissions','steps',id+'.json');
+    const file=join(permissionDir,'steps',id+'.json');
     const result=await readOrResolve(projectRoot,file,parse,resolve);
     recordExecutionEvidence('author-scope-step',{workId,artifactId,revisionId,name,id,restored:result.restored});
     return result.value;
@@ -110,7 +112,7 @@ export async function resolveAuthorTextPermission(input:PermissionInput):Promise
   const parse=(data:unknown)=>Value.Parse(StoredAuthorTextScopeSchema,data) as AuthorTextScope;
   const broad=input.operation ? await readDecision(projectRoot,relativePath,parse) : undefined;
   const bounded=input.operation && !broad ? input.operation : undefined;
-  const file=bounded ? join('.inkos','author-text-permissions','operations',createHash('sha256').update(JSON.stringify([key,bounded.key])).digest('hex')+'.json') : relativePath;
+  const file=bounded ? join(permissionDir,'operations',createHash('sha256').update(JSON.stringify([key,bounded.key])).digest('hex')+'.json') : relativePath;
   const parseOperation=(data:unknown):AuthorTextScope|RetainedLineOperation=>{
     if(bounded && Value.Check(RetainedLineOperationSchema,data))return data;
     return parse(data);

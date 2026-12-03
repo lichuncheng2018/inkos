@@ -90,7 +90,7 @@ const strings = {
   "reader.restoreVersion": { zh: "恢复", en: "Restore" },
   "reader.restoreConfirm": { zh: "恢复这个版本？当前正文会先自动归档。", en: "Restore this version? The current manuscript will be archived first." },
   "reader.deleteChapter": { zh: "删除本章", en: "Delete Chapter" },
-  "reader.deleteChapterConfirm": { zh: "正文会移入回收站，本章的章策、写作指令和历史版本将清空，故事状态会回滚到上一章。确认删除？", en: "Move the manuscript to the trash, clear this chapter's plan, instructions and version history, and roll back the story to the previous chapter?" },
+  "reader.deleteChapterConfirm": { zh: "将永久删除本章正文、历史版本与候选稿，以及本章章策和写作指令；回收站中的旧副本也会一并删除。索引和故事状态会回滚到上一章，此操作不可恢复。确认删除？", en: "Permanently delete this chapter's manuscript, history, candidates, plan and writing instructions, along with any older copy in the trash. The index and story state will roll back to the previous chapter. This cannot be undone. Confirm?" },
   "reader.saved": { zh: "已保存", en: "Saved" },
   "reader.rewriteComplete": { zh: "重写完成，旧稿已归档。", en: "Rewrite complete. The previous version was archived." },
   "reader.restoreComplete": { zh: "版本已恢复。", en: "Version restored." },
@@ -187,7 +187,7 @@ const strings = {
 
   // Book Detail extras
   "book.deleteBook": { zh: "删除书籍", en: "Delete Book" },
-  "book.confirmDelete": { zh: "确认删除此书及所有章节？", en: "Delete this book and all chapters?" },
+  "book.confirmDelete": { zh: "永久删除此书、所有章节和相关创作记录？此操作无法撤销。", en: "Permanently delete this book, all its chapters, and its writing records? This cannot be undone." },
   "book.settings": { zh: "书籍设置", en: "Book Settings" },
   "book.status": { zh: "状态", en: "Status" },
   "book.genre": { zh: "题材", en: "Genre" },

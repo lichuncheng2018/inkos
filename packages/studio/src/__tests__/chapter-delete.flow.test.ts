@@ -73,15 +73,61 @@ it("deletes the latest chapter's workspace and restores the Work's current story
       await mkdir(join(bookDir, dirname(relativePath)), { recursive: true });
       await writeFile(join(bookDir, relativePath), relativePath.endsWith(".json") ? oldPlan : "旧剧情", "utf-8");
     }
+    const trashDir = join(bookDir, "chapters/.trash");
+    await mkdir(trashDir, { recursive: true });
+    await writeFile(join(trashDir, "0002_旧剧情.md"), "更早删除时留下的副本", "utf-8");
+    await writeFile(join(trashDir, "0002_旧剧情-2.md"), "再次删除时留下的副本", "utf-8");
+    await writeFile(join(trashDir, "0001_开头.md"), "相邻章节的旧稿", "utf-8");
+    const uploadPath = ".inkos/uploads/chapter-delete-session/参考资料.md";
+    await mkdir(join(root, dirname(uploadPath)), { recursive: true });
+    await writeFile(join(root, uploadPath), "仍需保留的上传资料", "utf-8");
+    const revisionCandidatesDir = join(root, ".inkos", "chapter-revision-candidates", bookId);
+    await mkdir(revisionCandidatesDir, { recursive: true });
+    await writeFile(join(revisionCandidatesDir, "1.json"), "上一章待处理修订", "utf-8");
+    await writeFile(join(revisionCandidatesDir, "2.json"), "本章待处理修订", "utf-8");
+    await writeFile(join(revisionCandidatesDir, "3.json"), "未成稿的下一章候选", "utf-8");
     const before = await syncWorkSourceArtifacts({ projectRoot: root, workId: bookId, accept: true });
     const oldChapter = before.artifacts.find((artifact) => artifact.revisions.some((revision) => revision.path === `source/${chapterFiles[1]}`))!;
+    await writeFile(join(bookDir, chapterFiles[1]), "# 旧剧情修订稿\n\n另一版正文。\n", "utf-8");
+    await syncWorkSourceArtifacts({ projectRoot: root, workId: bookId, accept: true });
+    const withCandidate = await syncWorkSourceArtifacts({
+      projectRoot: root,
+      workId: bookId,
+      accept: false,
+      candidateSnapshots: [{
+        relativePath: join("works", bookId, "source", chapterFiles[1]),
+        content: "候选稿正文",
+      }],
+    });
+    const targetChapter = withCandidate.artifacts.find((artifact) => artifact.id === oldChapter.id)!;
+    const targetChapterRevisions = targetChapter.revisions;
+    expect(targetChapterRevisions.some((revision) => revision.status === "candidate")).toBe(true);
+    const keptChapter = withCandidate.artifacts.find((artifact) => artifact.revisions.some((revision) => revision.path === `source/${chapterFiles[0]}`))!;
+    const targetPermission = join(root, ".inkos", "author-text-permissions", bookId, oldChapter.id, "steps", "cached.json");
+    const keptPermission = join(root, ".inkos", "author-text-permissions", bookId, keptChapter.id, "steps", "cached.json");
+    await mkdir(dirname(targetPermission), { recursive: true });
+    await mkdir(dirname(keptPermission), { recursive: true });
+    await writeFile(targetPermission, "本章的授权缓存", "utf-8");
+    await writeFile(keptPermission, "上一章的授权缓存", "utf-8");
     const app = createStudioServer({} as never, root);
     const chapterUrl = `/api/v1/books/${bookId}/chapters/2`;
     const response = await app.request(chapterUrl, { method: "DELETE" });
     expect(response.status, await response.clone().text()).toBe(200);
     const result = await response.json();
-    expect(result).toMatchObject({ deletedChapter: 2, rolledBackTo: 1, discarded: [2], trashedFiles: ["chapters/.trash/0002_旧剧情.md"] });
-    await expect(readFile(join(bookDir, result.trashedFiles[0]), "utf-8")).resolves.toContain("旧剧情正文");
+    expect(result).toMatchObject({ deletedChapter: 2, rolledBackTo: 1, discarded: [2] });
+    await expect(access(join(bookDir, chapterFiles[1]))).rejects.toMatchObject({ code: "ENOENT" });
+    for (const trashedFile of ["0002_旧剧情.md", "0002_旧剧情-2.md"]) {
+      await expect(access(join(trashDir, trashedFile))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    await expect(readFile(join(trashDir, "0001_开头.md"), "utf-8")).resolves.toBe("相邻章节的旧稿");
+    await expect(readFile(join(root, uploadPath), "utf-8")).resolves.toBe("仍需保留的上传资料");
+    await expect(readFile(join(bookDir, chapterFiles[0]), "utf-8")).resolves.toContain("开头正文");
+    await expect(state.loadBookConfig(bookId)).resolves.toMatchObject({ chapterWordCount: 20, targetChapters: 3 });
+    await expect(access(join(root, ".inkos", "author-text-permissions", bookId, oldChapter.id))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(keptPermission, "utf-8")).resolves.toBe("上一章的授权缓存");
+    await expect(access(join(revisionCandidatesDir, "2.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(access(join(revisionCandidatesDir, "3.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(revisionCandidatesDir, "1.json"), "utf-8")).resolves.toBe("上一章待处理修订");
 
     expect((await app.request(chapterUrl)).status).toBe(404);
     const staleBriefRequest = { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brief: "旧指令" }) };
@@ -98,9 +144,13 @@ it("deletes the latest chapter's workspace and restores the Work's current story
     }
 
     const artifactsUrl = `/api/v1/works/${bookId}/artifacts`;
-    expect((await app.request(`${artifactsUrl}/${oldChapter.id}/revisions/${oldChapter.currentRevisionId}`)).status).toBe(404);
-    await expect(access(join(root, "works", bookId, oldChapter.revisions[0]!.snapshotPath!))).rejects.toMatchObject({ code: "ENOENT" });
+    for (const revision of targetChapterRevisions) {
+      expect((await app.request(`${artifactsUrl}/${oldChapter.id}/revisions/${revision.id}`)).status).toBe(404);
+      await expect(access(join(root, "works", bookId, revision.snapshotPath!))).rejects.toMatchObject({ code: "ENOENT" });
+    }
     const work = await loadWorkManifest(root, bookId);
+    expect(work.artifacts.flatMap((artifact) => artifact.revisions).some((revision) => revision.path === `source/${chapterFiles[1]}`)).toBe(false);
+    expect(await readFile(join(bookDir, "story/book_rules.md"), "utf-8")).toBe("保留第一章设定。");
     const chapterIndex = work.artifacts.find((artifact) => artifact.revisions.some((revision) => revision.path === "source/chapters/index.json"))!;
     const currentIndex = await app.request(`${artifactsUrl}/${chapterIndex.id}/revisions/${chapterIndex.currentRevisionId}`);
     expect(currentIndex.status).toBe(200);

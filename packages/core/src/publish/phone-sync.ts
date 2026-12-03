@@ -138,8 +138,9 @@ function updateSyncFile(
   const run = (fileWrites.get(key) ?? Promise.resolve())
     .catch(() => undefined)
     .then(async () => {
-      const next = mutate(await readSyncFile(projectRoot));
-      await writeSyncFile(projectRoot, next);
+      const current = await readSyncFile(projectRoot);
+      const next = mutate(current);
+      if (next !== current) await writeSyncFile(projectRoot, next);
       return next;
     });
   fileWrites.set(key, run);
@@ -685,6 +686,15 @@ export async function disablePhoneSync(input: PhoneSyncInput): Promise<PhoneSync
     queueFor(input.projectRoot, input.state, input.logWarn).schedule(input.bookId, { delayMs: 0 });
   }
   return readPhoneSyncStatus(input);
+}
+
+/** Record a deleted book even when the cloud is offline, so cleanup can retry. */
+export async function queuePhoneBookRemoval(input: PhoneSyncInput): Promise<void> {
+  const file = await updateBookRecord(input.projectRoot, input.bookId, (record) => ({
+    enabled: false,
+    chapters: record.chapters,
+  }));
+  if (file.books[input.bookId]) queuePhoneSync({ ...input, delayMs: 0 });
 }
 
 export async function readPhoneSyncStatus(input: {

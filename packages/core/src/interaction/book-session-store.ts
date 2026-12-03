@@ -182,6 +182,7 @@ export interface BookSessionSummary {
 export async function listBookSessions(
   projectRoot: string,
   bookId: string | null,
+  options: { readonly matchWork?: boolean } = {},
 ): Promise<ReadonlyArray<BookSessionSummary>> {
   const dir = sessionsDir(projectRoot);
   let files: string[];
@@ -200,7 +201,9 @@ export async function listBookSessions(
   const summaries = await Promise.all(
     [...sessionIds].map(async (sessionId): Promise<BookSessionSummary | null> => {
       const session = await loadBookSession(projectRoot, sessionId);
-      if (!session || session.bookId !== bookId) return null;
+      if (!session) return null;
+      const target = options.matchWork ? session.workId ?? session.bookId : session.bookId;
+      if (target !== bookId) return null;
 
       return {
         sessionId: session.sessionId,

@@ -12,6 +12,7 @@ import {
   type CreativeEpisodeEvent,
   type EpisodeStatus,
 } from "./contracts.js";
+import { toPosixPath } from "../utils/posix-path.js";
 
 function isLiveProcess(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
@@ -230,6 +231,101 @@ export class CreativeEpisodeStore {
     return rows.map((row) => CreativeEpisodeSchema.parse({ version: HARNESS_VERSION, ...row }));
   }
 
+  /** Remove one Work's durable creation history while preserving mixed episodes. */
+  deleteForWork(
+    workIdInput: string,
+    attribution: { readonly uploadedPaths?: ReadonlyArray<string> } = {},
+  ): { readonly deletedEpisodes: number; readonly deletedEvents: number } {
+    const workId = WorkResourceIdSchema.parse(workIdInput);
+    const uploadedPaths = new Set((attribution.uploadedPaths ?? []).map(toPosixPath));
+    const uploadPredicates = [...uploadedPaths].map(() => "instr(e.payload_json, ?) > 0");
+    const matches = [
+      "episode.work_id = ?",
+      "e.work_id = ?",
+      "(e.type = 'action-started' AND ("
+        + "json_extract(e.payload_json, '$.parameters.workId') = ? "
+        + "OR json_extract(e.payload_json, '$.parameters.projectId') = ? "
+        + "OR json_extract(e.payload_json, '$.parameters.bookId') = ?))",
+      ...uploadPredicates,
+    ].join(" OR ");
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const episodes = this.db.prepare(`
+        SELECT DISTINCT episode.episode_id AS id, episode.work_id AS workId, episode.status
+        FROM creative_episodes episode
+        LEFT JOIN creative_episode_events e ON e.episode_id = episode.episode_id
+        WHERE ${matches}
+      `).all(workId, workId, workId, workId, workId, ...uploadedPaths) as unknown as ReadonlyArray<{
+        readonly id: string;
+        readonly workId: string | null;
+        readonly status: EpisodeStatus;
+      }>;
+
+      const affected = episodes.map((episode) => {
+        const events = this.listEvents(episode.id);
+        const ownedEvents = events.filter((event) => eventBelongsToWork(
+          event,
+          workId,
+          episode.workId,
+          uploadedPaths,
+        ));
+        const hasForeignEvents = events.some((event) => eventHasForeignWork(event, workId));
+        return { ...episode, events, ownedEvents, hasForeignEvents };
+      });
+
+      const active = affected.find((episode) => episode.status === "running"
+        && (episode.workId === workId || episode.ownedEvents.length > 0));
+      if (active) {
+        throw Object.assign(new Error(`Work "${workId}" has an active creative episode: ${active.id}`), {
+          code: "WORK_EPISODE_ACTIVE",
+          workId,
+          episodeId: active.id,
+        });
+      }
+
+      let deletedEpisodes = 0;
+      let deletedEvents = 0;
+      const deleteEvent = this.db.prepare(
+        "DELETE FROM creative_episode_events WHERE episode_id = ? AND seq = ?",
+      );
+      const deleteEpisode = this.db.prepare("DELETE FROM creative_episodes WHERE episode_id = ?");
+      const clearWorkBinding = this.db.prepare(
+        "UPDATE creative_episodes SET work_id = NULL WHERE episode_id = ? AND work_id = ?",
+      );
+
+      for (const episode of affected) {
+        const preserveForeignEpisode = (episode.workId !== null && episode.workId !== workId)
+          || episode.hasForeignEvents;
+        if (episode.workId === workId && !preserveForeignEpisode) {
+          deleteEpisode.run(episode.id);
+          deletedEpisodes++;
+          deletedEvents += episode.events.length;
+          continue;
+        }
+
+        for (const event of episode.ownedEvents) {
+          deleteEvent.run(event.episodeId, event.seq);
+          deletedEvents++;
+        }
+
+        if (episode.workId === workId && preserveForeignEpisode) {
+          clearWorkBinding.run(episode.id, workId);
+        } else if (episode.workId === null && episode.events.length > 0
+          && episode.ownedEvents.length === episode.events.length) {
+          deleteEpisode.run(episode.id);
+          deletedEpisodes++;
+        }
+      }
+
+      this.db.exec("COMMIT");
+      return { deletedEpisodes, deletedEvents };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   listEvents(episodeId: string, type?: string): CreativeEpisodeEvent[] {
     const id = HarnessIdSchema.parse(episodeId);
     const rows = this.db.prepare(`
@@ -374,4 +470,46 @@ export class CreativeEpisodeStore {
         ON creative_episodes(work_id, started_at);
     `);
   }
+}
+
+function eventBelongsToWork(
+  event: CreativeEpisodeEvent,
+  workId: string,
+  episodeWorkId: string | null,
+  uploadedPaths: ReadonlySet<string>,
+): boolean {
+  const owners = explicitEventWorkIds(event);
+  if (owners.size > 0) return owners.size === 1 && owners.has(workId);
+  if (containsUploadedPath(event.payload, uploadedPaths)) return true;
+  return episodeWorkId === workId;
+}
+
+function eventHasForeignWork(event: CreativeEpisodeEvent, workId: string): boolean {
+  return [...explicitEventWorkIds(event)].some((owner) => owner !== workId);
+}
+
+function explicitEventWorkIds(event: CreativeEpisodeEvent): Set<string> {
+  const owners = new Set<string>();
+  if (event.workId) owners.add(event.workId);
+  if (event.type === "action-started") {
+    const parameters = event.payload.parameters;
+    if (isRecord(parameters)) {
+      for (const key of ["workId", "projectId", "bookId"] as const) {
+        const value = parameters[key];
+        if (typeof value === "string" && value) owners.add(value);
+      }
+    }
+  }
+  return owners;
+}
+
+function containsUploadedPath(value: unknown, uploadedPaths: ReadonlySet<string>): boolean {
+  if (typeof value === "string") return uploadedPaths.has(toPosixPath(value));
+  if (Array.isArray(value)) return value.some((item) => containsUploadedPath(item, uploadedPaths));
+  if (isRecord(value)) return Object.values(value).some((item) => containsUploadedPath(item, uploadedPaths));
+  return false;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }

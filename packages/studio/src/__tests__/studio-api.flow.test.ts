@@ -1,6 +1,6 @@
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createAndPersistBookSession,
@@ -103,6 +103,97 @@ describe("Studio API mini-flows", () => {
     expect(await response.json()).toMatchObject({ worldId: "world", mode: "guided", currentPresentation: presentation });
     expect((await app.request(`/api/v1/play/runs/${session.sessionId}/main`)).status).toBe(404);
     await expect(access(join(root, "works", session.sessionId))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("permanently deletes an incomplete book and its records while preserving a neighbouring book", async () => {
+    const bookId = "old-book";
+    const otherId = "other-book";
+    const legacyUpload = ".inkos/uploads/creation-session/legacy.md";
+    const sharedUpload = ".inkos/uploads/creation-session/shared.md";
+    const write = async (file: string, content = "fixture") => {
+      const path = join(root, file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, content);
+    };
+    for (const [id, intent] of [[bookId, `Use ${legacyUpload} and ${sharedUpload}`], [otherId, `Use ${sharedUpload}`]] as const) {
+      const manifest = core.createWorkManifest({
+        id, title: id, profileId: "longform-novel", language: "en", metadata: { intent },
+      });
+      await core.saveWorkManifest(root, manifest);
+    }
+    const session = await createAndPersistBookSession(root, bookId);
+    const otherSession = await createAndPersistBookSession(root, otherId);
+    const exclusivePaths = [
+      `works/${bookId}/revisions/chapter/old.md`,
+      `.inkos/backups/${bookId}/old/work.json`,
+      `.inkos/chapter-revision-candidates/${bookId}/1.json`,
+      `.inkos/author-text-permissions/${bookId}/artifact/scope.json`,
+      `.inkos/uploads/${session.sessionId}/attachment.md`,
+      legacyUpload,
+      `.inkos/tasks/${session.sessionId}.json`,
+      `.inkos/chat-requests/${session.sessionId}.json`,
+    ];
+    const preservedPaths = [sharedUpload, `works/${otherId}/work.json`];
+    await Promise.all([...exclusivePaths, sharedUpload].map(file => write(file)));
+    await saveStudioTaskSnapshot(root, {
+      version: 1, sessionId: session.sessionId, requestedIntent: "write_next", updatedAt: 1,
+      execution: { id: "test-task", tool: "write_chapter", label: "Write", status: "completed", startedAt: 1 },
+    });
+
+    const app = createStudioServer({} as never, root);
+    const episodes = new core.CreativeEpisodeStore(join(root, ".inkos", "harness.sqlite"));
+    try {
+      const now = new Date().toISOString();
+      for (const workId of [bookId, otherId]) {
+        episodes.create({ version: core.HARNESS_VERSION, id: `episode-${workId}`, workId, profileId: "longform-novel", status: "completed", startedAt: now, completedAt: now });
+      }
+      const release = await new core.StateManager(root).acquireBookLock(bookId);
+      try {
+        expect((await app.request(`/api/v1/books/${bookId}`, { method: "DELETE" })).status).toBe(409);
+        expect(await core.loadBookSession(root, session.sessionId)).not.toBeNull();
+      } finally {
+        await release();
+      }
+      const response = await app.request(`/api/v1/books/${bookId}`, { method: "DELETE" });
+      expect(await response.json()).toMatchObject({ ok: true, bookId });
+      expect(response.status).toBe(200);
+      await expect(access(join(root, "works", bookId))).rejects.toMatchObject({ code: "ENOENT" });
+      for (const file of exclusivePaths) {
+        await expect(access(join(root, file))).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      await Promise.all(preservedPaths.map(file => access(join(root, file))));
+      expect(await core.loadBookSession(root, session.sessionId)).toBeNull();
+      expect(await core.loadBookSession(root, otherSession.sessionId)).not.toBeNull();
+      expect(episodes.getEpisode(`episode-${bookId}`)).toBeUndefined();
+      expect(episodes.getEpisode(`episode-${otherId}`)).toBeDefined();
+      const books = await (await app.request("/api/v1/books")).json();
+      expect(books.incompleteWorkIds).toEqual([otherId]);
+      await saveSecrets(root, { services: { openai: { apiKey: "fixture" } } });
+      await write("inkos.json", JSON.stringify({
+        name: "recreate-flow", version: "0.1.0", language: "en",
+        llm: { service: "openai", defaultModel: "test-model", services: [{ service: "openai", models: ["test-model"] }] },
+      }));
+      vi.spyOn(ArchitectAgent.prototype, "generateFoundation").mockResolvedValue({
+        storyFrame: "# New story\nThe hero looks for a missing ledger.", volumeMap: "# Volume one\nA search for the ledger.",
+        roles: [{ tier: "major", name: "Hero", content: "Looking for the missing ledger." }],
+        bookRules: "# Book rules\nStick to established facts.",
+        bookRulesData: { version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] },
+        pendingHooks: "", initialHooks: [],
+      });
+      const recreated = await app.request("/api/v1/books/create", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: bookId, genre: "fantasy", blurb: "A new book." }),
+      });
+      expect(recreated.status, await recreated.clone().text()).toBe(200);
+      await vi.waitFor(async () => {
+        const status = await app.request(`/api/v1/books/${bookId}/create-status`);
+        const result = await status.json();
+        expect(result.status, result.error).toBe("ready");
+      });
+      expect(await core.listBookSessions(root, bookId)).toEqual([]);
+    } finally {
+      episodes.close();
+    }
   });
 
   it("updates chapter length bounds on PUT /api/v1/books/:id", async () => {

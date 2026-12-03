@@ -5,8 +5,10 @@ import { join, resolve } from "node:path";
 import {
   createBookFoundationTool,
   deriveBookIdFromTitle,
+  deleteBook,
   executeExplicitCapabilityTool,
   BOOK_PLATFORM,
+  loadWorkManifest,
   PipelineRunner,
   StateManager,
   workDirectory,
@@ -259,7 +261,7 @@ bookCommand
 
 bookCommand
   .command("delete")
-  .description("Delete a book and all its chapters, truth files, and snapshots")
+  .description("Permanently delete a book, all its chapters, and related project records")
   .argument("<book-id>", "Book ID to delete")
   .option("--force", "Skip confirmation prompt")
   .option("--json", "Output JSON")
@@ -273,14 +275,14 @@ bookCommand
         throw new Error(`Book "${bookId}" not found. Available: ${allBooks.join(", ") || "(none)"}`);
       }
 
-      const book = await state.loadBookConfig(bookId);
+      const book = await loadWorkManifest(root, bookId);
       const index = await state.loadChapterIndex(bookId);
 
       if (!opts.force) {
         const rl = createInterface({ input: process.stdin, output: process.stdout });
         const answer = await new Promise<string>((resolve) => {
           rl.question(
-            `Delete "${book.title}" (${bookId})? This will remove ${index.length} chapter(s) and all data. (y/N) `,
+            `Permanently delete "${book.title}" (${bookId}), its ${index.length} chapter(s), and related project records? (y/N) `,
             resolve,
           );
         });
@@ -291,7 +293,7 @@ bookCommand
         }
       }
 
-      await rm(workDirectory(root, bookId), { recursive: true, force: true });
+      await deleteBook(root, bookId, { logWarn: logError });
 
       if (opts.json) {
         log(JSON.stringify({ deleted: bookId, chapters: index.length }));
