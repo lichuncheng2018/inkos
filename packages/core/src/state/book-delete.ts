@@ -17,6 +17,14 @@ function ifMissing(error: unknown): undefined {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 }
 
+function referencesUpload(intent: string, path: string): boolean {
+  for (let index = intent.indexOf(path); index !== -1; index = intent.indexOf(path, index + path.length)) {
+    const suffix = intent.slice(index + path.length);
+    if (!/^(?:[\p{L}\p{M}\p{N}_/-]|\.[\p{L}\p{M}\p{N}._/-])/u.test(suffix)) return true;
+  }
+  return false;
+}
+
 async function findOwnedUploads(projectRoot: string, bookId: string, sessionIds: readonly string[], intent: unknown) {
   const uploadsDir = join(projectRoot, ".inkos", "uploads");
   const claimedScopes = new Set(sessionIds);
@@ -36,8 +44,8 @@ async function findOwnedUploads(projectRoot: string, bookId: string, sessionIds:
     for (const file of await readdir(directory, { withFileTypes: true })) {
       if (!file.isFile()) continue;
       const path = `.inkos/uploads/${scope}/${file.name}`;
-      const claimed = claimedScopes.has(scope) || (typeof intent === "string" && intent.includes(path));
-      if (claimed && !otherIntents.some(other => other.includes(path))) ownedPaths.push(path);
+      const claimed = claimedScopes.has(scope) || (typeof intent === "string" && referencesUpload(intent, path));
+      if (claimed && !otherIntents.some(other => referencesUpload(other, path))) ownedPaths.push(path);
     }
   }
   return ownedPaths;

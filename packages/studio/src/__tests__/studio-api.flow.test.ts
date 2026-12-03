@@ -109,13 +109,14 @@ describe("Studio API mini-flows", () => {
     const bookId = "old-book";
     const otherId = "other-book";
     const legacyUpload = ".inkos/uploads/creation-session/legacy.md";
+    const referencedLegacyUpload = `${legacyUpload}.backup`;
     const sharedUpload = ".inkos/uploads/creation-session/shared.md";
     const write = async (file: string, content = "fixture") => {
       const path = join(root, file);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, content);
     };
-    for (const [id, intent] of [[bookId, `Use ${legacyUpload} and ${sharedUpload}`], [otherId, `Use ${sharedUpload}`]] as const) {
+    for (const [id, intent] of [[bookId, `Use ${referencedLegacyUpload} and ${sharedUpload}`], [otherId, `Use ${sharedUpload}`]] as const) {
       const manifest = core.createWorkManifest({
         id, title: id, profileId: "longform-novel", language: "en", metadata: { intent },
       });
@@ -129,12 +130,12 @@ describe("Studio API mini-flows", () => {
       `.inkos/chapter-revision-candidates/${bookId}/1.json`,
       `.inkos/author-text-permissions/${bookId}/artifact/scope.json`,
       `.inkos/uploads/${session.sessionId}/attachment.md`,
-      legacyUpload,
+      referencedLegacyUpload,
       `.inkos/tasks/${session.sessionId}.json`,
       `.inkos/chat-requests/${session.sessionId}.json`,
     ];
-    const preservedPaths = [sharedUpload, `works/${otherId}/work.json`];
-    await Promise.all([...exclusivePaths, sharedUpload].map(file => write(file)));
+    const preservedPaths = [legacyUpload, sharedUpload, `works/${otherId}/work.json`];
+    await Promise.all([...exclusivePaths, legacyUpload, sharedUpload].map(file => write(file)));
     await saveStudioTaskSnapshot(root, {
       version: 1, sessionId: session.sessionId, requestedIntent: "write_next", updatedAt: 1,
       execution: { id: "test-task", tool: "write_chapter", label: "Write", status: "completed", startedAt: 1 },

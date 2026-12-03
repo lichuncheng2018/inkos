@@ -71,7 +71,7 @@ chapterCommand
       const state = new StateManager(root);
       const book = await state.loadBookConfig(bookId);
       const language = resolveCliLanguage(book.language);
-      const requestedChapter = opts.chapter === undefined ? undefined : parseInt(opts.chapter, 10);
+      let requestedChapter = opts.chapter === undefined ? undefined : parseInt(opts.chapter, 10);
 
       if (!opts.force) {
         const index = await state.loadChapterIndex(bookId);
@@ -90,6 +90,7 @@ chapterCommand
           log(formatChapterDeleteCancelled(language));
           return;
         }
+        requestedChapter = target;
       }
 
       const releaseLock = await state.acquireBookLock(bookId);
