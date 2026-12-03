@@ -1,22 +1,53 @@
+import { Type } from "@sinclair/typebox";
 import { BaseAgent } from "./base.js";
+import { SourcedReviewIndexToolSchema } from "./review-tool.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import { renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
-import { numberReviewSource, type Observation } from "../models/observation.js";
+import { numberReviewSource, resolveObservationSources, type Observation } from "../models/observation.js";
 import {loadWorkManifest} from '../harness/work-store.js';
 import {readArtifactRevision} from '../harness/artifact-reader.js';
 import {currentExecutionBaselineWork} from '../harness/execution-evidence.js';
 import {chapterDocumentBody} from '../utils/chapter-document.js';
-import {changedSourceRegion} from '../utils/source-text.js';
+import {changedSourceRegion, sourceLineBodies} from '../utils/source-text.js';
+import { chapterOpeningExcerpt, resolveLengthCountingMode } from "../utils/length-metrics.js";
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 
 export const PROCEDURE_DISPLACES_SCENE = "procedure-displaces-scene";
 export const CHAPTER_PLAN_DEVIATION = "chapter-plan-deviation";
+export const OPENING_QUALITY = "opening-quality";
+export const CHAPTER_OUTCOME = "chapter-outcome";
+export const CHAPTER_CANON = "chapter-canon";
+export const CHAPTER_TIMELINE = "chapter-timeline";
+export const CHAPTER_LENGTH_FIT = "chapter-length-fit";
+
+const TIMELINE_QUESTION = "Compare every surfaced retrospective reference to the same event, including references later in the same scene. Reconcile elapsed days first. Two references in the same scene that place one event a day apart versus several days apart can directly contradict each other, even without calendar dates. Resolve each claim at its own scene time and corroborate against the preceding chapter. Do not add an elapsed day at a chapter break. Treat approximate time-of-day wording as material only if it changes causal order or an established constraint. For a contradiction cite only the incorrect passage first and the shortest passage establishing the actual timing second. For compatibility cite matching sources, or cite the scene boundary if no claim can be compared.";
+
+const retrospectiveTime = /昨[日天夜晚]|前[日夜天晚]|[几数两三四五六七八九十\d]+个?[天日夜周月年]以?前|\b(?:yesterday|last (?:night|week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:hours?|days?|nights?|weeks?|months?|years?) (?:ago|earlier))\b/iu;
+const previousDay = /昨[日天夜晚]|\b(?:yesterday|last night)\b/iu;
+const severalDaysBack = /(?:[几数两二三四五六七八九十]+|[2-9]|\d{2,})[天日]以?前|\b(?:a few|several|two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d{2,}) days (?:ago|earlier)\b/iu;
+const TimelineReview = Type.Object({
+  assessment: Type.Union([Type.Literal("issue"), Type.Literal("resolved"), Type.Literal("unavailable")]),
+  summary: Type.String({ minLength: 1 }),
+  sourceRefs: SourcedReviewIndexToolSchema.properties.observations.items.properties.sourceRefs,
+  sameSceneEventPairs: Type.Array(Type.Object({
+    previousDayLine: Type.Integer({ minimum: 1 }),
+    severalDaysBackLine: Type.Integer({ minimum: 1 }),
+  }, { additionalProperties: false }), {
+    description: "Pair lines from the two provided reference groups only when both refer to the very same occurrence from the same scene time. Include a pair even if your overall judgment is compatible. Use an empty array when no pair shares an event and scene time.",
+  }),
+}, { additionalProperties: false });
+
+export interface PublicationReview {
+  readonly previousChapter?: string;
+  readonly excess?: { readonly actual: number; readonly maximum: number };
+}
 
 export interface AuditResult {
   readonly observations: ReadonlyArray<Observation>;
   readonly summary: string;
   readonly unavailable?: boolean;
   readonly reviewedContentHash?: string;
+  readonly publicationReviewKey?: string;
   readonly reviewedArtifact?: {workId:string;artifactId:string;revisionId:string};
   readonly tokenUsage?: {
     readonly promptTokens: number;
@@ -41,6 +72,8 @@ export class ContinuityAuditor extends BaseAgent {
       readonly temperature?: number;
       readonly chapterMemo?: ChapterMemo;
       readonly planOnly?: boolean;
+      readonly autonomous?: boolean;
+      readonly publication?: PublicationReview;
       readonly priorFindings?: readonly Observation[];
     },
   ): Promise<AuditResult> {
@@ -55,14 +88,31 @@ export class ContinuityAuditor extends BaseAgent {
     const planReview = isEnglish
       ? `Use ${planSourceId} as the approved scope of this chapter. Compare the draft against the memo's opening, required scenes, outcome and limits. Report ${CHAPTER_PLAN_DEVIATION} with assessment "issue" if it skips or replaces a required event or outcome, treats an unwritten prerequisite as already established, or adds a consequential plot event outside the assigned chapter scope. Foreshadowing, minor connective details and phrasing are allowed. Cite the applicable plan lines and the conflicting draft passage. When an event is missing, cite the nearest draft lines showing where it was skipped or replaced.`
       : `以 ${planSourceId} 为本章已确定的范围，核对开场、必写场景、章末结果和限制。漏写或替换必写事件或结果、把未写前置情节当作已经发生、增加超出本章范围并改变剧情状态的重要事件时，用 ${CHAPTER_PLAN_DEVIATION} 报 issue。合理伏笔、衔接细节和措辞差异可以保留。引用对应章纲行和冲突正文；若是漏写，引用可见跳过或替代发生的相邻正文行。`;
+    const primarySourceId = "chapter-" + chapterNumber;
+    const precedingSourceId = "chapter-" + (chapterNumber - 1);
+    const autonomousChecks = new Map<string, string>();
+    if (options.autonomous) {
+      autonomousChecks.set(CHAPTER_CANON, "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference.");
+      autonomousChecks.set(CHAPTER_OUTCOME, "Identify an actual, perceptible gain or useful change for the protagonist, with exact prose evidence. A mere plan, promised reward or completed routine does not count.");
+      if (options.publication?.excess) {
+        const { actual, maximum } = options.publication.excess;
+        autonomousChecks.set(CHAPTER_LENGTH_FIT, "Measured prose length: " + actual + "; normal upper limit: " + maximum + ". Independently test the case for a natural long chapter. If any passage can be materially condensed without losing an earned consequence, decision, evidence or necessary reaction, mark issue, cite the smallest compressible passage(s) and say what must stay. Mark resolved only if reasonable compression or an earlier boundary would sacrifice a necessary story beat; cite the passage that makes the extra space necessary. Canon, payoff and faithful planning by themselves do not justify extra length.");
+      }
+      if (chapterNumber === 1) autonomousChecks.set(OPENING_QUALITY, "Judge the actual first 500 characters (or words in English) on whether a first-time reader would continue. Evaluate immersion, character, premise and the immediate payoff. Use opening evidence, independent of the rest of the chapter.");
+    }
     const systemPrompt = [
       reviewProtocol,
       !options.planOnly && sceneReview,
-      options.chapterMemo && planReview,
+      options.chapterMemo && !options.autonomous && planReview,
+      options.autonomous && "This is a publication gate. Report issue for material reading friction, padding, broken character logic, weak outcome, or a hard contradiction. Use story-structure for an incoherent premise, sequence or chapter boundary that needs scene replanning. Cite the smallest complete passage a revision should address. A stylistic preference with no material impact is an observation. Use resolved for each required check that passes, unavailable when evidence cannot settle it. Let the story determine a natural endpoint. A length exception alone is never a quality issue.",
       options.planOnly && (isEnglish ? "Check only chapter plan compliance." : "此轮只核对正文是否符合章纲。"),
     ].filter(Boolean).join("\n\n");
-    const primarySourceId = `chapter-${chapterNumber}`;
+    const previousChapter = options.autonomous ? options.publication?.previousChapter : undefined;
     const sources = new Map([[primarySourceId, chapterContent]]);
+    if (previousChapter) sources.set(precedingSourceId, previousChapter);
+    const openingSourceId = primarySourceId + "-opening";
+    const openingExcerpt = options.autonomous && chapterNumber === 1 ? chapterOpeningExcerpt(chapterContent, resolveLengthCountingMode(options.language)) : undefined;
+    if (openingExcerpt) sources.set(openingSourceId, openingExcerpt);
     if (options.chapterMemo) {
       const memo = renderMemoAsNarrativeBlock(options.chapterMemo, options.language);
       sources.set(planSourceId, [memo.task, memo.notes].filter(Boolean).join("\n\n"));
@@ -98,8 +148,11 @@ export class ContinuityAuditor extends BaseAgent {
         }
       }
     }
-    const prior = options.priorFindings ?? [];
-    const requiredChecks = new Map(prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary]));
+    const prior = (options.priorFindings ?? []).filter(finding => finding.code !== CHAPTER_TIMELINE);
+    const requiredChecks = new Map([...prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary] as const), ...autonomousChecks]);
+    if (!options.publication?.excess && prior.some(finding => finding.code === CHAPTER_LENGTH_FIT)) {
+      requiredChecks.set(CHAPTER_LENGTH_FIT, "Recheck the specific passages previously found compressible. Use this chapter as evidence for whether the compression preserved the necessary story and removed the cited repetition.");
+    }
     const userPrompt = JSON.stringify({ chapterNumber,comparison,
       ...(prior.length ? {previousFindings:prior.map(({code,summary,sourceRefs})=>({code,summary,sourceRefs}))} : {}), sources: [...sources].map(([sourceId, content]) => ({ sourceId, numberedLines: numberReviewSource(content) })) });
 
@@ -120,8 +173,19 @@ export class ContinuityAuditor extends BaseAgent {
       { temperature: options.temperature, maxTokens: Math.min(4096, this.ctx.client.defaults.maxTokens),categoryRequired:!!comparison,requiredChecks,
         validateObservations:observations=>{
           for(const finding of observations){
+            if (autonomousChecks.has(finding.code) && finding.assessment === "observation") {
+              throw new Error("A publication check must be resolved, issue or unavailable.");
+            }
+            const citesOpening = finding.code === OPENING_QUALITY && openingExcerpt && finding.sourceRefs.some(ref =>
+              (ref.sourceId === primarySourceId || ref.sourceId === openingSourceId) && openingExcerpt.includes(ref.quote));
+            if (finding.code === OPENING_QUALITY && options.autonomous && finding.assessment !== "unavailable" && !citesOpening) {
+              throw new Error("The opening check requires evidence from the actual first 500 units.");
+            }
+            if (options.autonomous && finding.assessment === "issue" && !citesOpening && !finding.sourceRefs.some(ref => ref.sourceId === primarySourceId)) {
+              throw new Error("An automatic revision requires evidence from the current chapter.");
+            }
             if(requiredChecks.has(finding.code) && (finding.category==='scope'||finding.category==='execution'||
-              (finding.assessment!=='unavailable' && !finding.sourceRefs.some(ref=>ref.sourceId===primarySourceId)))){
+              (finding.assessment!=='unavailable' && !citesOpening && !finding.sourceRefs.some(ref=>ref.sourceId===primarySourceId)))){
               throw Object.assign(new Error("Reassess this content finding using evidence from the current chapter or report that the evidence is unavailable."),
                 {code:"CHAPTER_RECHECK_EVIDENCE_REQUIRED",findingCode:finding.code});
             }
@@ -139,11 +203,66 @@ export class ContinuityAuditor extends BaseAgent {
         },
       },
     );
+    const readTimeline = (finding: Parameters<typeof resolveObservationSources>[0][number]) =>
+      resolveObservationSources([finding], new Map([[precedingSourceId, previousChapter ?? ""], [primarySourceId, chapterContent]]))[0]!;
+    const retrospectiveLines = previousChapter ? sourceLineBodies(chapterContent).flatMap((text, index) =>
+      retrospectiveTime.test(text) ? [{ line: index + 1, text }] : []) : [];
+    const recent = retrospectiveLines.filter(({ text }) => previousDay.test(text) && !severalDaysBack.test(text));
+    const earlier = retrospectiveLines.filter(({ text }) => severalDaysBack.test(text) && !previousDay.test(text));
+    const timeline = previousChapter ? await this.submitStructured(
+      [
+        { role: "system", content: isEnglish
+          ? "Audit prose chronology only. Judge elapsed time in the scene where a claim is made, and allow intelligible flashbacks and subjective character impressions."
+          : "只审正文日序，使用中文给出判断。以时间说法出现的当下场景为基准，允许能对上的回叙和人物主观感受。账目、写法与章纲属于其他审核。" },
+        { role: "user", content: JSON.stringify({ question: TIMELINE_QUESTION, currentChapter: primarySourceId, precedingChapter: precedingSourceId,
+          retrospectiveLines, timeReferenceGroups: { previousDay: recent, severalDaysBack: earlier },
+          sources: [{ sourceId: precedingSourceId, numberedLines: numberReviewSource(previousChapter) },
+            { sourceId: primarySourceId, numberedLines: numberReviewSource(chapterContent) }] }) },
+      ],
+      { name: "submit_chapter_timeline", label: isEnglish ? "Submit chronology review" : "提交章节日序核对",
+        description: "Submit the chronology judgment and inclusive source line ranges in this call.",
+        parameters: TimelineReview,
+        validate: result => {
+          const { sameSceneEventPairs, ...submission } = result;
+          const finding = readTimeline({ ...submission, code: CHAPTER_TIMELINE, evidence: [] });
+          const currentQuotes = new Set(finding.sourceRefs.filter(ref => ref.sourceId === primarySourceId).map(ref => ref.quote));
+          if (finding.assessment !== "unavailable" && !currentQuotes.size) {
+            throw new Error("A timeline disposition requires evidence from the current chapter.");
+          }
+          if (finding.assessment === "issue" && (finding.sourceRefs[0]?.sourceId !== primarySourceId ||
+            (currentQuotes.size < 2 && !finding.sourceRefs.some(ref => ref.sourceId === precedingSourceId)))) {
+            throw new Error("Cite the incorrect current passage first and its contradictory passage second.");
+          }
+          if (sameSceneEventPairs.some(pair => !recent.some(line => line.line === pair.previousDayLine)
+            || !earlier.some(line => line.line === pair.severalDaysBackLine))) {
+            throw new Error("Use only lines from the two supplied time reference groups for same-scene event pairs.");
+          }
+          return result;
+        } },
+      { temperature: options.temperature, maxTokens: Math.min(2048, this.ctx.client.defaults.maxTokens), professionalGuidance: false },
+    ) : undefined;
+    let chronology: Observation | undefined;
+    if (timeline) {
+      const { sameSceneEventPairs, ...submission } = timeline.result;
+      const pair = sameSceneEventPairs[0];
+      const sourceLine = (line: number) => ({ sourceId: primarySourceId, startLine: line, endLine: line });
+      chronology = readTimeline({ code: CHAPTER_TIMELINE, evidence: [], reviewQuestion: TIMELINE_QUESTION, ...(pair ? {
+        assessment: "issue",
+        summary: isEnglish ? "In the same scene, the same event is described as occurring on the previous day and several days ago."
+          : "同一场景回指同一事件，一处说在昨日或昨夜，另一处却说在数日前。",
+        sourceRefs: [sourceLine(pair.severalDaysBackLine), sourceLine(pair.previousDayLine)],
+      } : submission) });
+    }
     const reviewedContentHash = chapterReviewContentHash(chapterContent,chapterNumber);
+    const observations = chronology
+      ? [...result.observations.filter(item => item.code !== CHAPTER_TIMELINE), chronology]
+      : result.observations;
     return {
-      observations: result.observations.map(observation => ({...observation,targetHash:reviewedContentHash})),
+      observations: observations.map(observation => ({...observation,targetHash:reviewedContentHash,...(options.autonomous ? { origin:"automatic-review" as const } : {})})),
       summary: result.summary,
-      tokenUsage: usage,
+      tokenUsage: timeline ? { promptTokens: usage.promptTokens + timeline.usage.promptTokens,
+        completionTokens: usage.completionTokens + timeline.usage.completionTokens,
+        totalTokens: usage.totalTokens + timeline.usage.totalTokens } : usage,
       reviewedContentHash,
       ...(reviewedArtifact?{reviewedArtifact}:{}),
     };

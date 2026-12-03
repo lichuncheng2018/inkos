@@ -17,6 +17,7 @@ export async function persistChapterArtifacts(params: {
   readonly lengthSpec?: LengthSpec;
   readonly tokenUsage?: ChapterPersistenceUsage;
   readonly pendingStateProjection?: ChapterMeta["pendingStateProjection"];
+  readonly productionSources?: ChapterMeta["productionSources"];
   readonly loadChapterIndex: () => Promise<ReadonlyArray<ChapterMeta>>;
   readonly saveChapter: (index: ReadonlyArray<ChapterMeta>) => Promise<void>;
   readonly markBookActiveIfNeeded: () => Promise<void>;
@@ -31,6 +32,8 @@ export async function persistChapterArtifacts(params: {
     createdAt: now,
     updatedAt: now,
     observations: [...params.auditResult.observations],
+    ...(params.productionSources ? { productionSources: params.productionSources } : {}),
+    ...(params.auditResult.reviewedContentHash ? { reviewedContentHash: params.auditResult.reviewedContentHash } : {}),
     provenance: "generated",
     pendingStateProjection: params.pendingStateProjection,
     lengthTelemetry: params.lengthTelemetry,

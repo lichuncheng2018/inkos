@@ -12,7 +12,10 @@ export interface ReaderPlanRevision {
  * shape becomes the chapter's shape. A dated one-line-per-day ledger comes out
  * as a summary; a few scenes of exchange between people come out as a chapter.
  */
-export function getPlannerMemoSystemPrompt(language: "zh" | "en" = "zh"): string {
+export function getPlannerMemoSystemPrompt(language: "zh" | "en" = "zh", autonomous?: boolean): string {
+  if (autonomous) return language === "en"
+    ? "Choose the next change that follows from a character’s goal or a consequence already in motion, then find a natural chapter break. Use recent story evidence to vary the decision, pressure, or consequences when successive chapters would otherwise play out the same way. The accepted stage plan supersedes older chapter assignments. Established facts, explicit anchors and hard rules remain binding. Carry completed events forward as facts. Give the protagonist a visible result, build scenes around consequential choices, and pass over ordinary work. Advance a later beat or introduce a useful new event when causality permits. Submit a compact chapter memo under ## Scenes and ## Notes, with real hook IDs only."
+    : "先从人物自己的目标或前文尚在发酵的后果中选出本章的变化，再找自然章界。参考近期正文的选择、压力和后果，避免把不同成果排成同一套事情。已提交的动态阶段规划优先于旧章次；既成事实、明确锁定的锚点和核心规则继续生效。已兑现事件直接作为前情。围绕有后果的选择安排场景，给主角一个看得见的所得，普通事务简写。因果允许时，可推进后续事件或加入有价值的新事件。提交简明章策，使用「## 场次」「## 备注」，只引用真实伏笔 ID。";
   return language === "en"
     ? `Compile the supplied governed context into one chapter memo for the writer.
 

@@ -2,10 +2,8 @@ import type { LengthCountingMode, LengthSpec } from "../models/length-governance
 
 export type LengthLanguage = "zh" | "en";
 
-// Per-chapter length default in the book's native unit: Chinese counts characters (3000字),
-// English counts words (~2000 ≈ a 3000-char chapter). One cross-language number would mis-scale —
-// 3000 read as English words runs ~50% long, and the hard-range guard then force-expands correct chapters.
-export const DEFAULT_CHAPTER_LENGTH_ZH = 3000;
+// Keep each language in its native counting unit.
+export const DEFAULT_CHAPTER_LENGTH_ZH = 2000;
 export const DEFAULT_CHAPTER_LENGTH_EN = 2000;
 
 export function defaultChapterLength(language: LengthLanguage = "zh"): number {
@@ -24,6 +22,15 @@ export function countChapterLength(
   }
 
   return normalized.replace(/\s+/g, "").length;
+}
+
+export function chapterOpeningExcerpt(content: string, mode: LengthCountingMode, limit = 500): string {
+  const units = mode === "en_words" ? /[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?/g : /\S/g;
+  let count = 0;
+  for (const unit of content.matchAll(units)) {
+    if (++count === limit) return content.slice(0, unit.index + unit[0].length);
+  }
+  return content;
 }
 
 export function resolveLengthCountingMode(

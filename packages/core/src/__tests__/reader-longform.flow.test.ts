@@ -101,8 +101,8 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "reader-drift
     return {
       summary: "Reviewed the scene.",
       observations: [
-        { ...sceneFinding, code: "unrelated-finding" },
-        ...(hasSceneFinding ? [sceneFinding] : []),
+        { ...sceneFinding, code: "unrelated-finding", sourceRefs: [{ sourceId: "chapter-1", quote: content.split(". ")[0] + "." }] },
+        ...(hasSceneFinding && content.includes(citedSpan) ? [sceneFinding] : []),
         ...(content.includes(laterChapter) ? [offPlan] : []),
       ],
       tokenUsage: { promptTokens: 4, completionTokens: 5, totalTokens: 9 },
@@ -226,10 +226,14 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "reader-drift
     totalTokens: (deslopStatus === "failed" ? 64 : 69) + (deslopStatus === "draft-drift" ? 12 : 0),
   };
   expect(result?.tokenUsage).toEqual(usage);
-  expect(result?.review.observations).toContainEqual(expect.objectContaining({
-    code: "unclear-choice",
-    assessment: "observation",
-  }));
+  if (deslopStatus === "reader-drift") {
+    expect(result?.review.observations).toContainEqual(expect.objectContaining({ code: "unclear-choice", assessment: "observation" }));
+  } else {
+    expect(result?.review.observations).not.toContainEqual(expect.objectContaining({ code: "unclear-choice" }));
+    expect(result?.review.observations).toContainEqual(expect.objectContaining({
+      code: "unrelated-finding", sourceRefs: [expect.objectContaining({ quote: savedContent.split(". ")[0] + "." })],
+    }));
+  }
 
   const chapterFile = (await readdir(join(bookDir, "chapters"))).find((file) => file.endsWith(".md"));
   expect(chapterFile).toBeDefined();
@@ -246,10 +250,7 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "reader-drift
       code: "deslop-unavailable", assessment: "unavailable",
     }));
   }
-  expect(persisted?.observations).toContainEqual(expect.objectContaining({
-    code: "unclear-choice",
-    assessment: "observation",
-  }));
+  expect(persisted?.observations).toEqual(result?.review.observations);
 
   if (deslopStatus === "completed" || deslopStatus === "empty") {
     const modelStopped = new Error("model stopped before submitting a revision");

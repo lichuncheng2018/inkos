@@ -38,6 +38,7 @@ export class Scheduler {
   private dailyChapterCount = new Map<string, number>();
 
   private readonly log?: Logger;
+  private readonly pausedProductions = new Set<string>();
 
   constructor(config: SchedulerConfig) {
     this.config = config;
@@ -49,6 +50,7 @@ export class Scheduler {
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
+    this.pausedProductions.clear();
 
     // Run write cycle immediately on start, then schedule
     await this.triggerWriteCycle();
@@ -152,7 +154,7 @@ export class Scheduler {
     const activeBooks: Array<{ readonly id: string; readonly config: BookConfig }> = [];
     for (const id of bookIds) {
       const config = await this.state.loadBookConfig(id);
-      if (config.status === "active" || config.status === "outlining") {
+      if (!this.pausedProductions.has(id) && (config.status === "active" || config.status === "outlining")) {
         activeBooks.push({ id, config });
       }
     }
@@ -177,12 +179,13 @@ export class Scheduler {
       }
 
       const success = await this.writeOneChapter(bookId, bookConfig);
+      if (this.pausedProductions.has(bookId) || success === "complete") break;
       if (!success) {
         if (this.config.retryDelayMs > 0) {
           this.log?.warn(`${bookId} retrying in ${this.config.retryDelayMs}ms`);
           await this.sleep(this.config.retryDelayMs);
           const retrySuccess = await this.writeOneChapter(bookId, bookConfig);
-          if (!retrySuccess) break;
+          if (!retrySuccess || retrySuccess === "complete") break;
         } else {
           break;
         }
@@ -190,8 +193,7 @@ export class Scheduler {
     }
   }
 
-  /** Write one chapter for a book. Semantic review findings do not fail the write. */
-  private async writeOneChapter(bookId: string, bookConfig: BookConfig): Promise<boolean> {
+  private async writeOneChapter(bookId: string, bookConfig: BookConfig): Promise<boolean | "complete"> {
     try {
       const result = await this.pipeline.writeNextChapter(bookId);
       this.recordChapterWritten();
@@ -199,8 +201,9 @@ export class Scheduler {
         await this.runDetection(bookId, result.chapterNumber);
       }
       this.config.onChapterComplete?.(bookId, result.chapterNumber);
-      return true;
+      return result.workCompleted ? "complete" : true;
     } catch (e) {
+      if (e instanceof Error && "pauseProduction" in e && e.pauseProduction === true) this.pausedProductions.add(bookId);
       this.config.onError?.(bookId, e as Error);
       return false;
     }

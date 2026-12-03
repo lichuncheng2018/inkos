@@ -14,6 +14,12 @@ export const ChapterMetaSchema = z.object({
     missingStages: z.array(z.literal("state-projection")).length(1), code: z.string().min(1),
   }).strict().optional(),
   provenance: z.enum(["generated", "imported", "edited"]),
+  reviewedContentHash: z.string().optional(),
+  productionSources: z.object({
+    authorRequest: z.string().optional(),
+    workingPlan: z.literal("model-proposal"),
+    review: z.literal("automatic-review"),
+  }).strict().optional(),
   lengthTelemetry: LengthTelemetrySchema.optional(),
   lengthSpec: LengthSpecSchema.optional(),
   tokenUsage: z.object({

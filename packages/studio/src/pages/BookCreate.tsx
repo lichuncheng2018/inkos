@@ -84,15 +84,15 @@ const PAGE_COPY: Record<"zh" | "en", PlatformCopy> = {
   },
 };
 
-export function defaultChapterWordsForLanguage(language: "zh" | "en"): string {
-  return language === "en" ? "2000" : "3000";
+export function defaultChapterWordsForLanguage(_language: "zh" | "en"): string {
+  return "2000";
 }
 
 export function defaultBookCreateForm(language: "zh" | "en"): BookCreateFormState {
   return {
     title: "",
     genre: { category: "", detail: "" },
-    targetChapters: "200",
+    targetChapters: "500",
     chapterWordCount: defaultChapterWordsForLanguage(language),
     brief: "",
   };

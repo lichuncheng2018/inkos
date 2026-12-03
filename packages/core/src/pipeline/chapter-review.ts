@@ -1,4 +1,5 @@
-import type { AuditResult } from "../agents/continuity.js";
+import type { Observation } from "../models/observation.js";
+import type { AuditResult, PublicationReview } from "../agents/continuity.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
@@ -29,6 +30,9 @@ export async function reviewChapterDraft(params: {
   readonly controlInput: ChapterReviewControlInput;
   readonly chapterMemo?: ChapterMemo;
   readonly planOnly?: boolean;
+  readonly autonomous?: boolean;
+  readonly publication?: PublicationReview;
+  readonly priorFindings?: readonly Observation[];
   readonly lengthSpec: LengthSpec;
   readonly initialUsage: ChapterReviewUsage;
   readonly auditor: {
@@ -43,6 +47,9 @@ export async function reviewChapterDraft(params: {
         readonly temperature?: number;
         readonly chapterMemo?: ChapterMemo;
         readonly planOnly?: boolean;
+        readonly autonomous?: boolean;
+        readonly publication?: PublicationReview;
+        readonly priorFindings?: readonly Observation[];
       },
     ) => Promise<AuditResult>;
   };
@@ -65,6 +72,9 @@ export async function reviewChapterDraft(params: {
         temperature: 0.3,
         chapterMemo: params.chapterMemo,
         planOnly: params.planOnly,
+        autonomous: params.autonomous,
+        publication: params.publication,
+        priorFindings: params.priorFindings,
       },
     );
   } catch (error) {

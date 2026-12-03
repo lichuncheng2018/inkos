@@ -8,6 +8,7 @@ export const ObservationSchema = z.object({
   evidence: z.array(z.string()).default([]),
   category: z.enum(["execution", "quality", "scope"]).optional(),
   assessment: z.enum(["issue", "resolved", "unavailable", "observation"]).optional(),
+  origin: z.enum(["automatic-review", "production"]).optional(),
   scope: z.string().optional(),
   targetHash: z.string().optional(),
   target: z.object({ workId: z.string(), artifactId: z.string(), revisionId: z.string() }).strict().optional(),

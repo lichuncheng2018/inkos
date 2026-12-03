@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BookConfig } from "../models/book.js";
+import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
 import type { ChapterMeta } from "../models/chapter.js";
 import type { LengthCountingMode } from "../models/length-governance.js";
 import { countChapterLength, resolveLengthCountingMode } from "../utils/length-metrics.js";
@@ -57,7 +58,8 @@ export async function syncChapterWordCounts(
   const changes: ChapterWordCountChange[] = [];
   const missingChapterFiles: number[] = [];
   const nextIndex: ChapterMeta[] = [];
-  for (const chapter of index) {
+  let invalidatedReview = false;
+  for (let chapter of index) {
     const fileName = fileByNumber.get(chapter.number);
     if (!fileName) {
       missingChapterFiles.push(chapter.number);
@@ -65,6 +67,12 @@ export async function syncChapterWordCounts(
       continue;
     }
     const content = await readFile(join(chaptersDir, fileName), "utf-8");
+    const hash = chapterReviewContentHash(content, chapter.number);
+    if (chapter.reviewedContentHash && chapter.reviewedContentHash !== hash) {
+      invalidatedReview = true;
+      chapter = { ...chapter, reviewedContentHash: undefined, updatedAt: now,
+        observations: chapter.observations.filter(item => !item.targetHash || item.targetHash === hash) };
+    }
     const wordCount = countChapterLength(content, countingMode);
     if (wordCount === chapter.wordCount) {
       nextIndex.push(chapter);
@@ -79,7 +87,7 @@ export async function syncChapterWordCounts(
     nextIndex.push({ ...chapter, wordCount, updatedAt: now });
   }
 
-  if (changes.length > 0) {
+  if (changes.length > 0 || invalidatedReview) {
     await deps.saveChapterIndex(bookId, nextIndex);
   }
 

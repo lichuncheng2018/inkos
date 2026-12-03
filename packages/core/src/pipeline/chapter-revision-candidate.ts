@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto';
 import {readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {z} from 'zod';
+import { ObservationSchema } from "../models/observation.js";
+import type { AuditResult } from "../agents/continuity.js";
 import type {LengthSpec} from '../models/length-governance.js';
 import type {ReviseOutput} from '../agents/reviser.js';
 import {assertChapterLength,countChapterLength} from '../utils/length-metrics.js';
@@ -11,7 +13,8 @@ import {commitAtomicFileSet} from '../utils/atomic-file-set.js';
 const SettlementInput=z.object({authorityHash:z.string(),contentHash:z.string(),editPermission:z.object({
   basis:z.literal('original_author_request'),selectedOriginalText:z.array(z.string()),surroundingText:z.literal('protected'),
 }).strict().optional()}).strict();
-const SavedCandidate=z.object({version:z.union([z.literal(1),z.literal(2)]),identity:z.string(),title:z.string().optional(),content:z.string().min(1),count:z.number().int().nonnegative(),distance:z.number().nonnegative(),settlementInput:SettlementInput.optional()}).strict();
+const CandidateReview = z.object({ summary: z.string(), reviewedContentHash: z.string(), publicationReviewKey: z.string().optional(), observations: z.array(ObservationSchema) }).strict();
+const SavedCandidate=z.object({version:z.union([z.literal(1),z.literal(2)]),identity:z.string(),title:z.string().optional(),content:z.string().min(1),count:z.number().int().nonnegative(),distance:z.number().nonnegative(),reviewRank:z.number().nonnegative().optional(),review:CandidateReview.optional(),settlementInput:SettlementInput.optional()}).strict();
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 /** Rejected prose is recovery input, never the accepted chapter. A changed
@@ -43,12 +46,21 @@ export async function chapterRevisionCandidate(input:{projectRoot:string;bookId:
     await commitAtomicFileSet({rootDir:input.projectRoot,writes:[{relativePath,content:JSON.stringify(next,null,2)+'\n'}]});
     saved=next;
   };
-  const record=async(content:string,title?:string)=>{
+  const record=async(content:string,title?:string,reviewRank?:number, review?:AuditResult)=>{
       if(!content.trim())return;
       const count=countChapterLength(content,input.lengthSpec.countingMode);
       const distance=Math.max(0,(input.lengthSpec.minChapterLength??0)-count,count-(input.lengthSpec.maxChapterLength??Infinity));
-      if(saved&&distance>saved.distance)return;
-      const next=SavedCandidate.parse({version:2,identity,...(title?{title}:{}),content,count,distance});
+      const previousReview = saved?.review;
+      const refreshesReview = saved?.content === content && review && (
+        review.publicationReviewKey !== previousReview?.publicationReviewKey || review.observations.some(item =>
+          !previousReview?.observations.some(previous => previous.code === item.code)));
+      if (saved && !refreshesReview && (saved.reviewRank !== undefined
+        ? reviewRank === undefined || reviewRank >= saved.reviewRank
+        : reviewRank === undefined && distance > saved.distance)) return;
+      const next=SavedCandidate.parse({version:2,identity,...(title?{title}:{}),content,count,distance,reviewRank,
+        ...(review ? { review: { summary: review.summary, reviewedContentHash: review.reviewedContentHash,
+          publicationReviewKey: review.publicationReviewKey, observations: review.observations } } : {}),
+      });
       await persist(next);
   };
   return{

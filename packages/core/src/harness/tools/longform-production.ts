@@ -198,7 +198,7 @@ export function createBookFoundationTool(
           platform: payload?.platform?.trim() || params.platform?.trim() || existing?.platform || BOOK_PLATFORM,
           language,
           status: "outlining",
-          targetChapters: payload?.targetChapters ?? params.targetChapters ?? existing?.targetChapters ?? 200,
+          targetChapters: payload?.targetChapters ?? params.targetChapters ?? existing?.targetChapters ?? 500,
           chapterWordCount: payload?.chapterWordCount ?? params.chapterWordCount ?? existing?.chapterWordCount ?? defaultChapterLength(language),
           minChapterLength:payload?.minChapterLength??params.minChapterLength??existing?.minChapterLength,
           maxChapterLength:payload?.maxChapterLength??params.maxChapterLength??existing?.maxChapterLength,
@@ -259,13 +259,13 @@ export function createWriteChaptersTool(
   return {
     name: "write_chapters",
     label: "Write chapters",
-    description: "Write a specific consecutive range of new chapters. startChapterNumber must match the next unwritten chapter; an existing or skipped range is rejected before generation. Inspect existing chapters for review, revision or export instead of resending an already completed writing range. The pipeline runs one semantic prose cleanup after review, followed by reader simulation and any focused revision; do not follow it with revise_chapter unless the user asked to revise. This persists chapter artifacts and story state.",
+    description: "Write a specific consecutive range of new chapters. startChapterNumber must match the next unwritten chapter; an existing or skipped range is rejected before generation. Inspect existing chapters for review, revision or export instead of resending an already completed writing range. The pipeline automatically reviews and revises prose as needed, then publishes accepted chapters and story state. A stopped range preserves already published chapters and reports the reason.",
     parameters: WriteChaptersParams,
     async execute(_toolCallId, params: Static<typeof WriteChaptersParams>, signal, onUpdate) {
         const bookId = resolveBookId("write_chapters", params.bookId, activeBookId);
         const count = params.chapterCount ?? 1;
         const skills = activatedSkills(options, "writer");
-        const instruction = params.instruction.trim();
+        const instruction = params.instruction?.trim() ?? "";
         const continueCommand = /^(?:写下一章|write (?:the )?next(?: chapter)?)[。.!！]?$/iu.test(instruction);
         let chapterProduction: ChapterProductionProgress = {
           startChapterNumber: params.startChapterNumber, requestedCount: count, completedCount: 0, chapters: [],
@@ -298,14 +298,15 @@ export function createWriteChaptersTool(
           status:checked.some(result=>result.delivery!.status==="needs_revision")?"needs_revision":"checks_passed",
           chapters:checked.map(result=>({chapterNumber:result.chapterNumber,...result.delivery})),
         }:undefined;
-        return textResult(`Completed ${results.length} chapter(s) for "${bookId}". First draft kept; revise only if the author asked.`, {
+        return textResult(`Completed ${results.length} chapter(s) for "${bookId}".`, {
           kind: results.length === 1 ? "chapter_written" : "chapters_written",
           workId: bookId,
           bookId,
           requestedCount: count,
           startChapterNumber: params.startChapterNumber,
-          endChapterNumber: params.startChapterNumber + count - 1,
+          endChapterNumber: results.at(-1)?.chapterNumber ?? params.startChapterNumber,
           completedCount: results.length,
+          ...(results.at(-1)?.workCompleted ? { workCompleted: true } : {}),
           chapterProduction,
           reviewedChapters: results.flatMap(result=>!result.review.unavailable&&result.review.reviewedContentHash
             ?[{chapterNumber:result.chapterNumber,contentHash:result.review.reviewedContentHash}]:[]),

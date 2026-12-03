@@ -1,7 +1,12 @@
+import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
+import { numberReviewSource, resolveObservationSources } from "../models/observation.js";
+import type { ProductionPlan } from "../pipeline/production-plan.js";
+import { Type } from "@sinclair/typebox";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { BaseAgent } from "./base.js";
 import { TEXTURE_BANK_PATH, parseTextureBank, renderTextureSample, sampleTextureBank } from "../utils/texture-bank.js";
+import type { HookRecord } from "../models/runtime-state.js";
 import type { BookConfig } from "../models/book.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
@@ -28,6 +33,8 @@ export interface PlanChapterInput {
   readonly chapterNumber: number;
   readonly externalContext?: string;
   readonly existingPlan?: PlanChapterOutput;
+  readonly productionPlan?: ContextPackage["selectedContext"][number];
+  readonly recentStory?: ContextPackage["selectedContext"][number];
   readonly reviewMemo?: (memo: ChapterMemo, previousEnding?: string) => Promise<string>;
 }
 
@@ -49,6 +56,8 @@ interface PlanChapterMemoInput {
   readonly readerRevision?: ReaderPlanRevision;
   readonly language?: "zh" | "en";
   readonly lengthSpec: LengthSpec;
+  readonly autonomous?: boolean;
+  readonly onUsage?: (usage: import("./writer.js").TokenUsage) => void;
 }
 
 /** A book without a texture bank plans from the governed context alone. */
@@ -157,6 +166,8 @@ export class PlannerAgent extends BaseAgent {
               protection: "protected" as const,
             }]
           : []),
+        ...(input.productionPlan ? [input.productionPlan] : []),
+        ...(input.recentStory ? [input.recentStory] : []),
         ...governed.slice(directionEnd),
         ...(seedMaterials.previousEndingExcerpt
           ? [{
@@ -182,6 +193,7 @@ export class PlannerAgent extends BaseAgent {
       request: {
         chapterNumber: input.chapterNumber,
         book: input.book,
+        autonomous: input.book.autonomousLongform,
         contextPackage,
         currentInstruction: input.externalContext,
         textureSample,
@@ -189,6 +201,56 @@ export class PlannerAgent extends BaseAgent {
         lengthSpec: buildLengthSpec(input.book.chapterWordCount, input.book.language),
       },
     };
+  }
+
+  async reconcileProductionPlan(input: { chapterNumber: number; content: string; memo: ChapterMemo;
+    context: ContextPackage; storyFrame: string; bookRules: string;
+    pendingHooks: readonly HookRecord[];
+  }): Promise<{ plan: ProductionPlan; usage: import("./writer.js").TokenUsage }> {
+    const openHooks = input.pendingHooks.filter(hook => hook.status !== "resolved" && hook.status !== "superseded");
+    const knownHookIds = new Set(openHooks.map(hook => hook.hookId));
+    const source = "chapter-" + input.chapterNumber;
+    const { content, ...reference } = input;
+    const { result, usage } = await this.submitStructured([
+      { role: "system", content: "Reconcile the remaining story stage after this chapter. Accepted prose is the factual boundary. Identify consequential events now complete, including those pulled forward from future assignments, and cite numbered lines from the chapter. Supply the actual in-story time when it is known. Work from the accepted stage and original outline seeds. Carry forward pending consequences and explicit timing, locked rules and story direction. Revise any part of the unwritten stage that depends on changed facts, add useful new consequences, and remove completed events from future work. Record the dramatic turn as it happened, including the pressure, choice, consequence and any question genuinely left alive. Build the next chapter around a consequence or another character’s objective that can produce a new choice. If a similar activity recurs, change what drives the scene. A new skill can alter an ongoing action without requiring a scene arranged to test it. Update the planned payoff of existing pending hooks when the new story makes its old event or chapter assignment stale. Preserve their established facts and explicitly locked anchors. Mark projected developments as plans; never give characters knowledge, resources or abilities they have not earned." },
+      { role: "user", content: JSON.stringify({ ...reference, pendingHooks: openHooks, numberedChapter: numberReviewSource(content) }) },
+    ], {
+      name: "submit_production_plan", label: "Reconcile the unwritten story",
+      description: "Submit what happened on the page and the updated plan for the remaining stage.",
+      parameters: Type.Object({
+        completed: Type.Array(Type.Object({ event: Type.String({ minLength: 1, maxLength: 300 }), startLine: Type.Integer({ minimum: 1 }), endLine: Type.Integer({ minimum: 1 }),
+          storyTime: Type.Optional(Type.String({ minLength: 1, maxLength: 150 })) }, { additionalProperties: false }), { minItems: 1, maxItems: 12 }),
+        dramaticTurn: Type.Object({ pressure: Type.String({ maxLength: 250 }), choice: Type.String({ maxLength: 250 }),
+          consequence: Type.String({ minLength: 1, maxLength: 250 }), nextQuestion: Type.String({ maxLength: 250 }) }, { additionalProperties: false }),
+        nextChapter: Type.String({ maxLength: 1600 }),
+        remainingStage: Type.String({ maxLength: 5000 }),
+        hookUpdates: Type.Optional(Type.Array(Type.Object({ hookId: Type.String({ minLength: 1 }),
+          expectedPayoff: Type.String({ minLength: 1, maxLength: 600 }) }, { additionalProperties: false }))),
+        concludesWork: Type.Optional(Type.Boolean({ description: "True only if this prose resolves the work’s central conflict and commitments and naturally ends the whole story." })),
+      }, { additionalProperties: false }),
+      validate: plan => {
+        if (plan.concludesWork ? Boolean(plan.nextChapter.trim() || plan.remainingStage.trim()) : !plan.nextChapter.trim() || !plan.remainingStage.trim()) {
+          throw new Error("An ongoing work requires a next chapter and remaining stage. A concluded work requires empty future plans.");
+        }
+        const ids = (plan.hookUpdates ?? []).map(item => item.hookId);
+        if (ids.some(id => !knownHookIds.has(id)) || new Set(ids).size !== ids.length) {
+          throw new Error("Future hook updates require distinct existing pending hook IDs.");
+        }
+        const evidence = plan.completed.map(({ event, startLine, endLine }) => ({
+          code: "completed-event", summary: event, evidence: [], sourceRefs: [{ sourceId: source, startLine, endLine }],
+        }));
+        const excerpts = resolveObservationSources(evidence, new Map([[source, content]]));
+        if (excerpts.some(item => item.sourceRefs[0]!.quote.length > 600)) throw new Error("Cite the shortest passage supporting each completed event.");
+        return plan;
+      },
+    }, { professionalGuidance: false, maxTokens: 4600 });
+    const sources = new Map([[source, content]]);
+    const completed = result.completed.map(({ startLine, endLine, ...event }) => {
+      const [excerpt] = resolveObservationSources([{ code: "completed-event", summary: event.event, evidence: [],
+        sourceRefs: [{ sourceId: source, startLine, endLine }] }], sources);
+      return { ...event, quote: excerpt!.sourceRefs[0]!.quote };
+    });
+    return { plan: { ...result, completed, origin: "model-proposal", contentHash: chapterReviewContentHash(content, input.chapterNumber) }, usage };
   }
 
   /** Compile the governed context into a typed semantic chapter memo. */
@@ -209,11 +271,11 @@ export class PlannerAgent extends BaseAgent {
       language,
     });
 
-    const systemPrompt = getPlannerMemoSystemPrompt(language);
+    const systemPrompt = getPlannerMemoSystemPrompt(language, input.autonomous);
 
     // One correction only: a memo that is still dense on resubmission is used as is.
     let densityChecked = false;
-    const { result } = await this.submitStructured(
+    const { result, usage } = await this.submitStructured(
       [
         { role: "system", content: systemPrompt },
         { role: "user", content: userMessage },
@@ -233,6 +295,7 @@ export class PlannerAgent extends BaseAgent {
       },
 { temperature: 0.7, maxTokens: Math.min(8192, this.ctx.client.defaults.maxTokens) },
     );
+    input.onUsage?.(usage);
     return ChapterMemoSchema.parse({
       chapter: input.chapterNumber,
       goal: result.goal,

@@ -49,8 +49,8 @@ describe("longform high-score generation and revision path", () => {
       work: null,
       language: "zh",
     });
-    expect(longform).toContain("不要为了清掉观察或 needs_revision 自动调用 revise_chapter");
-    expect(longform).toContain("审稿后执行一轮去 AI 味");
+    expect(longform).toContain("只有用户提出进一步修订时，才再调用 revise_chapter");
+    expect(longform).toContain("若管线暂停，报告真实原因和候选恢复信息");
     expect(longform).not.toContain("写完一章后保持初稿");
     expect(longform).toContain("mode 必须是 spot-fix");
     expect(longform).toContain("朱雀");
@@ -58,12 +58,12 @@ describe("longform high-score generation and revision path", () => {
       profile: registry.require("longform-novel"),
       work: null,
       language: "en",
-    })).toContain("do not call revise_chapter to clear observations");
+    })).toContain("Call revise_chapter again only if the user asks for a further revision");
     expect(buildHarnessSystemPrompt({
       profile: registry.require("longform-novel"),
       work: null,
       language: "en",
-    })).toContain("one semantic prose cleanup after review");
+    })).toContain("owns automatic review and any needed revision");
     expect(buildHarnessSystemPrompt({
       profile: registry.require("short-fiction"),
       work: null,
@@ -71,8 +71,8 @@ describe("longform high-score generation and revision path", () => {
     })).not.toContain("## 长篇正文");
 
     const pipeline = {} as never;
-    expect(createWriteChaptersTool(pipeline, "book").description).toContain("do not follow it with revise_chapter unless the user asked");
-    expect(createWriteChaptersTool(pipeline, "book").description).toContain("semantic prose cleanup after review");
+    expect(createWriteChaptersTool(pipeline, "book").description).toContain("automatically reviews and revises prose as needed");
+    expect(createWriteChaptersTool(pipeline, "book").description).toContain("stopped range preserves already published chapters");
     expect(createReviseChapterTool(pipeline, "book").description).toContain("Default mode is spot-fix");
     expect(createReviseChapterTool(pipeline, "book").description).toContain("AIGC/Zhuque");
   });

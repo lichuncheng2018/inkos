@@ -1,3 +1,5 @@
+import { produceAutonomousChapter } from "./autonomous-chapter.js";
+import { productionPlanPath, productionStateHash, readProductionPlan, type ProductionPlan } from "./production-plan.js";
 import {withWorkMutationScope} from "../utils/work-mutation-scope.js";
 import {resolveChapterLengthRequest} from '../agents/chapter-length-request.js';
 import {currentExecutionAuthorRequest} from '../harness/execution-evidence.js';
@@ -19,7 +21,7 @@ import { ArchitectAgent, type ArchitectOutput } from "../agents/architect.js";
 import { PlannerAgent, type PlanChapterOutput } from "../agents/planner.js";
 import { ComposerAgent, type ComposeChapterOutput } from "../agents/composer.js";
 import { WriterAgent, type WriteChapterInput, type WriteChapterOutput } from "../agents/writer.js";
-import { CHAPTER_PLAN_DEVIATION, ContinuityAuditor, PROCEDURE_DISPLACES_SCENE } from "../agents/continuity.js";
+import { CHAPTER_LENGTH_FIT, CHAPTER_PLAN_DEVIATION, ContinuityAuditor, PROCEDURE_DISPLACES_SCENE, type PublicationReview } from "../agents/continuity.js";
 import { ChapterPlanReviewerAgent } from "../agents/chapter-plan-reviewer.js";
 import { ReaderSimulatorAgent } from "../agents/reader-simulator.js";
 import { ReviserAgent, DEFAULT_REVISE_MODE, type ReviseMode } from "../agents/reviser.js";
@@ -56,7 +58,7 @@ import {
   renderHooksProjection,
 } from "../state/state-projections.js";
 import { readFile, readdir, writeFile, mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { reconcileChapterStateAfterReview, unresolvedStateObservation } from "./chapter-state-recovery.js";
 import { persistChapterArtifacts } from "./chapter-persistence.js";
 import { createWorkManifest, loadWorkManifest, saveWorkManifest } from "../harness/work-store.js";
@@ -71,7 +73,7 @@ import { loadPersistedPlan, relativeToBookDir, savePersistedPlan } from "./persi
 import { selectBookReferenceContext } from "../references/reference-context.js";
 import type { ActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { createSkillRegistry, loadAvailableAgentSkills, mergeActivatedSkillGuidance, resolveWorkSkillActivations } from "../skills/index.js";
-import { commitAtomicFileSet } from "../utils/atomic-file-set.js";
+import { commitAtomicFileSet, recoverAtomicFileSets } from "../utils/atomic-file-set.js";
 import { compileStyleGuide } from "../agents/style-guide.js";
 import { compileImportSource, renderCompleteImportSource } from "../agents/import-context.js";
 import { queuePhoneSync } from "../publish/phone-sync.js";
@@ -154,6 +156,7 @@ export interface ChapterContextTraceSummary {
 }
 
 export interface ChapterPipelineResult {
+  readonly workCompleted?: boolean;
   readonly pendingStateProjection?: ChapterMeta["pendingStateProjection"];
   readonly delivery?: ReturnType<typeof chapterLengthDelivery>;
   readonly chapterNumber: number;
@@ -508,6 +511,7 @@ export class PipelineRunner {
   }
 
   async initBook(book: BookConfig, options: InitBookOptions = {}): Promise<void> {
+    book = { ...book, autonomousLongform: book.autonomousLongform ?? true };
     await this.prepareDraftBook(book);
     if (await this.state.isCompleteBookDirectory(this.state.bookDir(book.id))) {
       const saved = await loadWorkManifest(this.config.projectRoot, book.id);
@@ -930,6 +934,7 @@ export class PipelineRunner {
             ...ch,
             updatedAt: new Date().toISOString(),
             observations: [...result.observations],
+            reviewedContentHash: result.reviewedContentHash,
           }
         : ch,
     );
@@ -1208,6 +1213,7 @@ export class PipelineRunner {
             wordCount: revisedCount,
             updatedAt: new Date().toISOString(),
             observations: [...postRevisionObservations],
+            reviewedContentHash: postRevision.reviewedContentHash,
             provenance: "edited" as const,
             pendingStateProjection: isLatestChapter && settledRevision.runtimeStateApplied ? undefined : {
               status:"degraded" as const, missingStages:["state-projection" as const], lastAppliedChapter:baselineChapter,
@@ -1321,6 +1327,8 @@ export class PipelineRunner {
     this.throwIfOperationAborted();
     const releaseLock = await this.state.acquireBookLock(bookId);
     try {
+      await recoverAtomicFileSets(this.config.projectRoot);
+      await recoverAtomicFileSets(this.state.bookDir(bookId));
       if (options.startChapterNumber !== undefined) {
         const startChapterNumber = options.startChapterNumber;
         if (!Number.isInteger(startChapterNumber) || startChapterNumber < 1) {
@@ -1355,6 +1363,7 @@ export class PipelineRunner {
         });
         results.push(result);
         options.onChapterComplete?.(result, results.length, chapterCount);
+        if (result.workCompleted) break;
       }
       return results;
     } finally {
@@ -1391,6 +1400,8 @@ export class PipelineRunner {
     onStage?: WriteChaptersOptions["onStage"],
   ): Promise<ChapterPipelineResult> {
     const bookDir = this.state.bookDir(bookId);
+    await recoverAtomicFileSets(this.config.projectRoot);
+    await recoverAtomicFileSets(bookDir);
     if (!await this.state.isCompleteBookDirectory(bookDir)) {
       throw Object.assign(new Error(`Work "${bookId}" is not ready for chapter writing. Complete or recover its foundation first.`), {
         code: "WORK_NOT_READY", workId: bookId, recoveryAction: "revise_foundation",
@@ -1398,7 +1409,11 @@ export class PipelineRunner {
     }
     const chapterNumber = await this.state.getNextChapterNumber(bookId);
     const paddedChapter = String(chapterNumber).padStart(4, "0");
-    const sourceBefore = await captureWorkSourceState(this.config.projectRoot, bookId);
+    const book = await this.state.loadBookConfig(bookId);
+    if (book.autonomousLongform && book.status === "completed") {
+      throw Object.assign(new Error("The work has reached its conclusion."), { code: "WORK_ALREADY_COMPLETED", pauseProduction: true });
+    }
+    const sourceBefore = book.autonomousLongform ? undefined : await captureWorkSourceState(this.config.projectRoot, bookId);
     const result = await this._executeNextChapterLocked(
       bookId,
       wordCount,
@@ -1413,7 +1428,7 @@ export class PipelineRunner {
     }
     // Publish at the same chapter boundary as native progress. A later model
     // failure in this batch must not hide already completed chapters from Work readers.
-    await syncWorkSourceArtifacts({projectRoot:this.config.projectRoot,workId:bookId,accept:true,
+    if (sourceBefore) await syncWorkSourceArtifacts({projectRoot:this.config.projectRoot,workId:bookId,accept:true,
       acceptPaths:await changedWorkSourcePaths(this.config.projectRoot,bookId,sourceBefore)});
     onStage?.(chapterNumber, "save", "completed");
     return result;
@@ -1432,6 +1447,14 @@ export class PipelineRunner {
     const bookDir = this.state.bookDir(bookId);
     const chapterNumber = await this.state.getNextChapterNumber(bookId);
     const runtimeSnapshot = await loadRuntimeStateSnapshot(bookDir);
+    const previousProductionPlan = book.autonomousLongform ? await readProductionPlan(bookDir, chapterNumber - 1, runtimeSnapshot) : undefined;
+    const originalRequest = currentExecutionAuthorRequest()?.trim();
+    const writingDirection = book.autonomousLongform && originalRequest ? originalRequest : externalContext;
+    const recentStory = book.autonomousLongform && chapterNumber > 1 ? {
+      source: "runtime/recent-published-story", protection: "protected" as const,
+      reason: "Recent actual pressures, events and consequences, for choosing the next story turn.",
+      excerpt: JSON.stringify(runtimeSnapshot.chapterSummaries.rows.slice(-3).map(({ chapter, events, stateChanges, hookActivity }) => ({ chapter, events, stateChanges, hookActivity }))),
+    } : undefined;
     const chapterIndexBeforePersist = await this.state.loadChapterIndex(bookId);
     const gap = await firstPendingChapterProjection(bookDir, chapterIndexBeforePersist, runtimeSnapshot);
     if (gap !== undefined) {
@@ -1447,7 +1470,9 @@ export class PipelineRunner {
       book,
       bookDir,
       chapterNumber,
-      externalContext,
+      writingDirection,
+      previousProductionPlan,
+      recentStory,
     );
     report("prepare", "completed");
     const reducedControlInput = {
@@ -1463,12 +1488,21 @@ export class PipelineRunner {
       book,
     ));
     const storyDir = join(bookDir, "story");
-    const [authorityStoryFrame, authorityBookRules, styleGuide] = await Promise.all([readStoryFrame(bookDir),readFile(join(storyDir,"book_rules.md"),"utf-8"),
-      readFile(join(storyDir,"style_guide.md"),"utf-8").catch(error=>{if(error.code==='ENOENT')return '';throw error;}),
+    const [authorityStoryFrame, authorityBookRules, styleGuide, authorAuthorities] = await Promise.all([
+      readStoryFrame(bookDir), readFile(join(storyDir, "book_rules.md"), "utf8"),
+      readFile(join(storyDir, "style_guide.md"), "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }),
+      book.autonomousLongform ? Promise.all(["author_intent.md", "brief.md", "current_focus.md", "book_rules.json", "outline/volume_map.md"]
+        .map(path => readFile(join(storyDir, path), "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }))) : undefined,
     ]);
     const draftCandidate=await chapterRevisionCandidate({projectRoot:this.config.projectRoot,bookId,chapterNumber,
-      source:JSON.stringify({runtimeSnapshot,authorityStoryFrame,authorityBookRules,styleGuide,genre:book.genre,language:book.language}),
-      authorRequest:currentExecutionAuthorRequest()??externalContext??writeInput.chapterIntent,lengthSpec});
+      source:JSON.stringify({runtimeSnapshot,authorityStoryFrame,authorityBookRules,styleGuide,genre:book.genre,language:book.language,
+        autonomous:book.autonomousLongform,previousProductionPlan,authorAuthorities}),
+      authorRequest:originalRequest??externalContext??writeInput.chapterIntent,lengthSpec});
+    const persist = (result: Omit<Parameters<PipelineRunner["settleAndSaveChapter"]>[0],
+      "book" | "bookDir" | "chapterNumber" | "runtimeSnapshot" | "authorityStoryFrame" | "authorityBookRules" | "reducedControlInput" | "lengthSpec" | "writeInput" | "report">) =>
+      this.settleAndSaveChapter({ ...result, book, bookDir, chapterNumber, runtimeSnapshot, authorityStoryFrame,
+        authorityBookRules, reducedControlInput, lengthSpec, writeInput, report });
+
     // 1. Write chapter
     const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
     report("draft", "running");
@@ -1480,21 +1514,23 @@ export class PipelineRunner {
       ...writeInput,
       lengthSpec,
       planCorrection,
-      candidateDraft:draftCandidate.current(),
+      candidateDraft:planCorrection ? undefined : draftCandidate.current(),
       onCandidate:async draft=>draftCandidate.record(draft.content,draft.title),
       ...(wordCount ? { wordCountOverride: lengthSpec.target } : {}),
       ...(temperatureOverride !== undefined ? { temperatureOverride } : {}),
     }).catch(error=>{const candidate=draftCandidate.current();if(candidate)Object.assign(error,{candidatePreserved:true,candidateLength:candidate.count});throw error;});
     this.throwIfOperationAborted();
     const auditor = new ContinuityAuditor(this.agentCtxFor("auditor", bookId));
-    const reviewDraft = (content: string, initialUsage: TokenUsageSummary, planOnly = false) => reviewChapterDraft({
+    const reviewDraft = (content: string, initialUsage: TokenUsageSummary, priorFindings?: readonly Observation[], publication?: PublicationReview) => reviewChapterDraft({
       book: { genre: book.genre },
       bookDir,
       chapterNumber,
       output: { content },
       controlInput: reducedControlInput,
       chapterMemo: writeInput.chapterMemo,
-      planOnly,
+      autonomous: book.autonomousLongform,
+      publication,
+      priorFindings,
       lengthSpec,
       initialUsage,
       auditor,
@@ -1504,6 +1540,82 @@ export class PipelineRunner {
     const planIssues = (review: AuditResult) => review.observations
       .filter((item) => item.code === CHAPTER_PLAN_DEVIATION && item.assessment === "issue")
       .map((item) => item.summary).join("\n");
+
+    if (book.autonomousLongform) {
+      const draftInput: WriteChapterInput = { book, bookDir, chapterNumber, ...writeInput, lengthSpec, temperatureOverride };
+      const resumed = draftCandidate.current();
+      const baselineContext = reducedControlInput.contextPackage;
+      const previousChapter = chapterNumber > 1 ? await this.readChapterContent(bookDir, chapterNumber - 1) : undefined;
+      reducedControlInput.contextPackage = { ...baselineContext, selectedContext: [
+        ...baselineContext.selectedContext,
+        { source: "story/book_rules.md", excerpt: authorityBookRules, reason: "Locked book rules", protection: "protected" },
+        { source: "story/outline/story_frame.md", excerpt: authorityStoryFrame, reason: "Long arc and explicit anchors", protection: "protected" },
+      ] };
+      const protectedContext = reducedControlInput.contextPackage;
+      try {
+        const planner = new PlannerAgent(this.agentCtxFor("planner", bookId));
+        let repairPlanningUsage: TokenUsageSummary | undefined;
+        const result = await produceAutonomousChapter({
+          chapter: chapterNumber, length: lengthSpec, signal: this.currentAbortSignal(),
+          resumedReview: resumed?.review, previousChapter,
+          initial: () => writer.draftChapter({ ...draftInput, candidateDraft: resumed,
+            onCandidate: draft => draftCandidate.record(draft.content, draft.title) }),
+          extend: (draft, minimum, maximum) => writer.continueChapter(draftInput, draft, minimum, maximum),
+          review: async (content, publication, prior) => {
+            report("draft", "completed");
+            report(prior ? "final-check" : "review", "running");
+            return (await reviewDraft(content, { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, prior, publication)).review;
+          },
+          revise: async (draft, issues, targetText) => {
+            report("review", "completed");
+            report("cleanup", "running");
+            const problems = issues.map(item => item.summary).join("\n");
+            let instruction = pipelineLang === "en" ? "Repair the cited cause in the selected passage. Preserve valid facts and surrounding prose." : "在选中段落修复具体根因，保留有效事实及范围外正文。";
+            const lengthFinding = issues.find(item => item.code === CHAPTER_LENGTH_FIT);
+            if (lengthFinding) instruction += "\n" + (pipelineLang === "en"
+              ? "Condense the repetitive material identified below. Keep consequential choices and earned reactions explicit."
+              : "压缩下方指出的重复过程，保留真正影响选择的动作、结果和人物反应。");
+            if (issues.some(item => item.code === "story-structure" || item.code === "chapter-outcome")) {
+              const memo = await planner.planChapterMemo({ chapterNumber, book, contextPackage: protectedContext,
+                currentInstruction: [instruction, problems, draft.content].join("\n\n"), lengthSpec, autonomous: true, language: pipelineLang,
+                onUsage: usage => { repairPlanningUsage = usage; },
+              });
+              instruction += "\n\n" + memo.body;
+            }
+            const revised = await new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
+              bookDir, draft.content, chapterNumber, issues, "spot-fix", book.genre, {
+                language: pipelineLang, chapterTitle: draft.title, instruction, targetText, contextPackage: protectedContext,
+                proseChannel: "text",
+              },
+            );
+            report("cleanup", "completed");
+            return revised;
+          },
+          record: (draft, rank, audit) => draftCandidate.record(draft.content, draft.title, rank, audit),
+          addUsage: PipelineRunner.addUsage,
+        });
+        report("review", "completed");
+        report("final-check", "completed");
+        const { plan, usage } = await planner.reconcileProductionPlan({
+          chapterNumber, content: result.draft.content, memo: writeInput.chapterMemo,
+          context: baselineContext, storyFrame: authorityStoryFrame, bookRules: authorityBookRules,
+          pendingHooks: runtimeSnapshot.hooks.hooks,
+        });
+        const settled = await writer.settleChapterState({ ...draftInput, title: result.draft.title,
+          content: result.draft.content, contextPackage: protectedContext, baselineSnapshot: runtimeSnapshot });
+        const usageWithPlan = PipelineRunner.addUsage(PipelineRunner.addUsage(result.usage, usage), repairPlanningUsage);
+        const saved = await persist({ output: settled, finalContent: result.draft.content, auditResult: result.audit,
+          writerCount: result.writerCount, totalUsage: PipelineRunner.addUsage(usageWithPlan, settled.tokenUsage),
+          draftCandidate, productionPlan: plan });
+        return saved;
+      } catch (error) {
+        const candidate = draftCandidate.current();
+        if (candidate && error instanceof Error) Object.assign(error, {
+          candidatePreserved: true, candidateLength: candidate.count, pauseProduction: true,
+        });
+        throw error;
+      }
+    }
 
     let output = await writeDraft();
     this.throwIfOperationAborted();
@@ -1536,7 +1648,6 @@ export class PipelineRunner {
     const writerCount = countChapterLength(output.content, lengthSpec.countingMode);
     totalUsage = reviewResult.totalUsage;
     let finalContent = reviewResult.content;
-    let finalWordCount = reviewResult.wordCount;
     let auditResult = reviewResult.review;
 
     this.throwIfOperationAborted();
@@ -1656,7 +1767,7 @@ export class PipelineRunner {
 
     if (finalContent !== reviewResult.content) {
       report("final-check", "running");
-      const revised = await reviewDraft(finalContent, totalUsage, true);
+      const revised = await reviewDraft(finalContent, totalUsage);
       this.throwIfOperationAborted();
       totalUsage = revised.totalUsage;
       const mismatch = planIssues(revised.review);
@@ -1670,9 +1781,35 @@ export class PipelineRunner {
           code: "chapter-plan-revision-rejected", category: "quality", assessment: "observation", summary, evidence: [],
         }] };
       }
+      if (!mismatch && !revised.review.unavailable) auditResult = { ...revised.review,
+        observations: [...revised.review.observations, ...auditResult.observations.filter(item => item.category === "execution")],
+      };
       report("final-check", mismatch || revised.review.unavailable ? "reverted" : "completed");
     }
 
+    return persist({ output, finalContent, auditResult, writerCount, totalUsage, draftCandidate });
+  }
+
+  private async settleAndSaveChapter(params: {
+    book: BookConfig; bookDir: string; chapterNumber: number;
+    runtimeSnapshot: Awaited<ReturnType<typeof loadRuntimeStateSnapshot>>;
+    authorityStoryFrame: string; authorityBookRules: string;
+    reducedControlInput: { chapterIntent: string; contextPackage: ContextPackage };
+    lengthSpec: LengthSpec;
+    writeInput: Awaited<ReturnType<PipelineRunner["prepareWriteInput"]>>;
+    report: (stage: ChapterProductionStage, status: ChapterProductionStageStatus) => void;
+    output: WriteChapterOutput; finalContent: string; auditResult: AuditResult;
+    writerCount: number; totalUsage: TokenUsageSummary;
+    draftCandidate: Awaited<ReturnType<typeof chapterRevisionCandidate>>;
+    productionPlan?: ProductionPlan;
+  }): Promise<ChapterPipelineResult> {
+    const { book, bookDir, chapterNumber, runtimeSnapshot, authorityStoryFrame, authorityBookRules, reducedControlInput,
+      lengthSpec, writeInput, report, output, finalContent, writerCount, totalUsage, draftCandidate, productionPlan } = params;
+    let { auditResult } = params;
+    const bookId = book.id;
+    const pipelineLang = book.language;
+    const stageLanguage = await this.resolveBookLanguage(book);
+    const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
     // 4. Save the final chapter and truth files from a single persistence source
     report("save", "running");
     this.logStage(stageLanguage, { zh: "落盘最终章节", en: "persisting final chapter" });
@@ -1687,16 +1824,14 @@ export class PipelineRunner {
       lengthSpec.countingMode,
       reducedControlInput,
     );
-    finalWordCount = persistenceOutput.wordCount;
-    const postRevisionCount = finalContent === output.content
-      ? 0
-      : countChapterLength(finalContent, lengthSpec.countingMode);
+    const finalWordCount = countChapterLength(finalContent, lengthSpec.countingMode);
+    const postRevisionCount = finalContent === output.content && finalWordCount === writerCount ? 0 : finalWordCount;
     const lengthTelemetry = this.buildLengthTelemetry({
       lengthSpec,
       writerCount,
       postReviseCount: postRevisionCount,
       finalCount: finalWordCount,
-      repairApplied: finalContent !== output.content,
+      repairApplied: finalWordCount !== writerCount || finalContent !== output.content,
     });
 
     // 4.1 Validate settler output before writing
@@ -1730,6 +1865,12 @@ export class PipelineRunner {
       logger: this.config.logger,
     });
     persistenceOutput = truthValidation.persistenceOutput;
+    if (book.autonomousLongform && (!persistenceOutput.runtimeStateApplied || !truthValidation.validation.consistent || truthValidation.validation.reconciliationRequired)) {
+      const detail = truthValidation.validation.observations.map(item => item.summary).join("\n");
+      throw Object.assign(new Error(detail || "The reviewed prose could not be reconciled with the story state."), {
+        code: truthValidation.validation.failureCode ?? "STATE_PROJECTION_UNRESOLVED", pauseProduction: true,
+      });
+    }
     if (!truthValidation.validation.consistent || truthValidation.validation.reconciliationRequired) {
       auditResult = {
         ...auditResult,
@@ -1740,6 +1881,16 @@ export class PipelineRunner {
             : [unresolvedStateObservation(pipelineLang)]),
         ],
       };
+    }
+    if (productionPlan?.hookUpdates?.length) {
+      const updates = new Map(productionPlan.hookUpdates.map(item => [item.hookId, item.expectedPayoff]));
+      const snapshot = persistenceOutput.runtimeStateSnapshot;
+      const hooks = { hooks: snapshot.hooks.hooks.map(hook => {
+        const expectedPayoff = updates.get(hook.hookId);
+        return expectedPayoff && hook.status !== "resolved" && hook.status !== "superseded" ? { ...hook, expectedPayoff } : hook;
+      }) };
+      persistenceOutput = { ...persistenceOutput, runtimeStateSnapshot: { ...snapshot, hooks },
+        updatedHooks: renderHooksProjection(hooks, pipelineLang) };
     }
     // Measured on the draft that is kept; reported, never applied.
     auditResult = {
@@ -1758,16 +1909,33 @@ export class PipelineRunner {
       pendingStateProjection, chapterNumber,
       chapterTitle: persistenceOutput.title,
       auditResult,
+      ...(productionPlan ? { productionSources: { authorRequest: currentExecutionAuthorRequest()?.trim() || undefined,
+        workingPlan: "model-proposal" as const, review: "automatic-review" as const } } : {}),
       finalWordCount,
       lengthTelemetry,
       lengthSpec,
       tokenUsage: totalUsage,
       loadChapterIndex: () => this.state.loadChapterIndex(bookId),
-      saveChapter: (index) => writer.saveChapter(bookDir, persistenceOutput, pipelineLang, index),
-      markBookActiveIfNeeded: () => this.markBookActiveIfNeeded(bookId),
+      saveChapter: (index) => writer.saveChapter(bookDir, persistenceOutput, pipelineLang, index, productionPlan ? [{
+        relativePath: productionPlanPath(chapterNumber), content: JSON.stringify({
+          ...productionPlan, stateHash: productionStateHash(persistenceOutput.runtimeStateSnapshot),
+        }, null, 2) + "\n",
+      }, ...(book.status === "outlining" || productionPlan.concludesWork ? [{ relativePath: "book.json", content: JSON.stringify({ ...book,
+        status: productionPlan.concludesWork ? "completed" : "active", updatedAt: new Date().toISOString(),
+      }, null, 2) + "\n" }] : [])] : undefined, productionPlan ? async files => {
+        const source = relative(this.config.projectRoot, bookDir);
+        await syncWorkSourceArtifacts({ projectRoot: this.config.projectRoot, workId: bookId, accept: true,
+          writes: files.writes.map(entry => ({ ...entry, relativePath: join(source, entry.relativePath) })),
+          deletes: (files.deletes ?? []).map(path => join(source, path)),
+        });
+      } : undefined),
+      markBookActiveIfNeeded: () => productionPlan ? Promise.resolve() : this.markBookActiveIfNeeded(bookId),
     });
     this.queuePhoneReaderSync(bookId);
-    await draftCandidate.complete();
+    await draftCandidate.complete().catch(error => this.logWarn(stageLanguage, {
+      zh: "章节已提交，旧候选清理失败：" + String(error),
+      en: "The chapter was committed; candidate cleanup failed: " + String(error),
+    }));
 
     // 6. Send notification
     if (this.config.notifyChannels && this.config.notifyChannels.length > 0) {
@@ -1792,6 +1960,7 @@ export class PipelineRunner {
 
     return {
       ...(pendingStateProjection ? {pendingStateProjection} : {}),
+      ...(productionPlan?.concludesWork ? { workCompleted: true } : {}),
       chapterNumber,
       title: persistenceOutput.title,
       wordCount: finalWordCount,
@@ -2163,6 +2332,8 @@ export class PipelineRunner {
     bookDir: string,
     chapterNumber: number,
     externalContext?: string,
+    productionPlan?: ContextPackage["selectedContext"][number],
+    recentStory?: ContextPackage["selectedContext"][number],
   ): Promise<Pick<WriteChapterInput, "externalContext" | "chapterIntent" | "chapterMemo" | "chapterIntentData" | "contextPackage"> & {
     readonly contextTrace?: ChapterContextTraceSummary;
   }> {
@@ -2171,7 +2342,7 @@ export class PipelineRunner {
       bookDir,
       chapterNumber,
       externalContext,
-      { reuseExistingIntentWhenContextMissing: true },
+      { reuseExistingIntentWhenContextMissing: true, productionPlan, recentStory },
     );
 
     return {
@@ -2179,7 +2350,9 @@ export class PipelineRunner {
       chapterIntent: plan.intentMarkdown,
       chapterMemo: plan.memo,
       chapterIntentData: plan.intent,
-      contextPackage: composed.contextPackage,
+      contextPackage: productionPlan ? { ...composed.contextPackage,
+        selectedContext: [productionPlan, ...composed.contextPackage.selectedContext],
+      } : composed.contextPackage,
       contextTrace: {
         tracePath: relativeToBookDir(bookDir, composed.tracePath),
         selectedSources: [...composed.trace.selectedSources],
@@ -2406,6 +2579,8 @@ export class PipelineRunner {
     externalContext?: string,
     options?: {
       readonly reuseExistingIntentWhenContextMissing?: boolean;
+      readonly productionPlan?: ContextPackage["selectedContext"][number];
+      readonly recentStory?: ContextPackage["selectedContext"][number];
     },
   ): Promise<{
     plan: PlanChapterOutput;
@@ -2438,9 +2613,11 @@ export class PipelineRunner {
     externalContext?: string,
     options?: {
       readonly reuseExistingIntentWhenContextMissing?: boolean;
+      readonly productionPlan?: ContextPackage["selectedContext"][number];
+      readonly recentStory?: ContextPackage["selectedContext"][number];
     },
   ): Promise<PlanChapterOutput> {
-    const persisted = options?.reuseExistingIntentWhenContextMissing && !externalContext?.trim()
+    const persisted = !book.autonomousLongform && options?.reuseExistingIntentWhenContextMissing && !externalContext?.trim()
       ? await loadPersistedPlan(bookDir, chapterNumber)
       : null;
     if (persisted?.readerReviewed) return persisted;
@@ -2453,7 +2630,9 @@ export class PipelineRunner {
       chapterNumber,
       externalContext,
       existingPlan: persisted ?? undefined,
-      reviewMemo: (memo, previousEnding) => {
+      productionPlan: options?.productionPlan,
+      recentStory: options?.recentStory,
+      reviewMemo: book.autonomousLongform ? undefined : (memo, previousEnding) => {
         this.throwIfOperationAborted();
         this.logStage(book.language, { zh: "读者盲审章策", en: "reviewing the chapter plan as a reader" });
         return new ChapterPlanReviewerAgent(this.agentCtxFor("chapter-plan-reviewer", book.id))

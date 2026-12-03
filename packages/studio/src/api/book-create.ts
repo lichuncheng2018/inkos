@@ -40,7 +40,7 @@ export function buildStudioBookConfig(body: StudioCreateBookBody, now: string): 
     platform: body.platform?.trim() || BOOK_PLATFORM,
     genre: body.genre,
     status: "outlining",
-    targetChapters: body.targetChapters ?? 200,
+    targetChapters: body.targetChapters ?? 500,
     chapterWordCount: body.chapterWordCount ?? defaultChapterLength(body.language === "en" ? "en" : "zh"),
     ...(body.minChapterLength!==undefined?{minChapterLength:body.minChapterLength}:{}),
     ...(body.maxChapterLength!==undefined?{maxChapterLength:body.maxChapterLength}:{}),

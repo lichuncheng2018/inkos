@@ -76,6 +76,12 @@ export interface TokenUsage {
   readonly totalTokens: number;
 }
 
+export interface ChapterDraft {
+  readonly title: string;
+  readonly content: string;
+  readonly tokenUsage?: TokenUsage;
+}
+
 export interface WriteChapterOutput {
   readonly chapterNumber: number;
   readonly title: string;
@@ -108,12 +114,11 @@ export class WriterAgent extends BaseAgent {
     this.ctx.logger?.warn(this.localize(language, messages));
   }
 
-  async writeChapter(input: WriteChapterInput): Promise<WriteChapterOutput> {
+  async draftChapter(input: WriteChapterInput): Promise<ChapterDraft> {
     const { book, bookDir, chapterNumber } = input;
 
-    const [styleGuide, runtimeSnapshot, previousChapter] = await Promise.all([
+    const [styleGuide, previousChapter] = await Promise.all([
       this.readFileOrDefault(join(bookDir, "story/style_guide.md")),
-      loadRuntimeStateSnapshot(bookDir),
       readPreviousEndingExcerpt(bookDir, chapterNumber),
     ]);
 
@@ -143,6 +148,7 @@ export class WriterAgent extends BaseAgent {
       previousChapter,
       lengthSpec: resolvedLengthSpec,
       language: book.language,
+      autonomous: book.autonomousLongform,
     });
 
     const creativeTemperature = input.temperatureOverride;
@@ -184,7 +190,7 @@ export class WriterAgent extends BaseAgent {
     }
     await input.onCandidate?.(creativeSubmission);
     const length = chapterLengthDelivery(countChapterLength(creativeSubmission.content,resolvedLengthSpec.countingMode),resolvedLengthSpec);
-    if (length?.status === "needs_revision") {
+    if (!book.autonomousLongform && length?.status === "needs_revision") {
       const sourceReplacementCount=creativeSubmission.content.split('\uFFFD').length-1;
       const repaired = await new ReviserAgent(this.ctx).reviseChapter(
         bookDir, creativeSubmission.content, chapterNumber, [], "rewrite", book.genre, {
@@ -214,7 +220,18 @@ export class WriterAgent extends BaseAgent {
         totalTokens:creativeUsage.totalTokens+repaired.tokenUsage.totalTokens,
       };
     }
-    assertChapterLength(creativeSubmission.content,resolvedLengthSpec);
+    if (!book.autonomousLongform) assertChapterLength(creativeSubmission.content,resolvedLengthSpec);
+    return { ...creativeSubmission, tokenUsage: creativeUsage };
+  }
+
+  async writeChapter(input: WriteChapterInput): Promise<WriteChapterOutput> {
+    const { book, bookDir, chapterNumber } = input;
+    const runtimeSnapshot = await loadRuntimeStateSnapshot(bookDir);
+    const {rules: bookRules} = await readBookRules(bookDir);
+    const resolvedLanguage = book.language;
+    const resolvedLengthSpec = input.lengthSpec ?? buildLengthSpec(input.wordCountOverride ?? book.chapterWordCount, resolvedLanguage, book);
+    const creativeSubmission = await this.draftChapter(input);
+    const creativeUsage = creativeSubmission.tokenUsage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     const creative = {
       title: creativeSubmission.title,
       content: creativeSubmission.content,
@@ -267,6 +284,32 @@ export class WriterAgent extends BaseAgent {
       runtimeStateApplied: true,
       tokenUsage,
     };
+  }
+
+  async continueChapter(input: WriteChapterInput, draft: ChapterDraft, minimum: number, maximum: number): Promise<{
+    content?: string; reason?: string; tokenUsage: TokenUsage;
+  }> {
+    const en = input.book.language === "en";
+    const rules = await readBookRules(input.bookDir);
+    const style = await this.readFileOrDefault(join(input.bookDir, "story/style_guide.md"));
+    const response = await this.chat([
+      { role: "system", content: buildWriterSystemPrompt(input.book, rules.rules, rules.body, style) },
+      { role: "user", content: JSON.stringify({
+        instruction: en
+          ? "The chapter below is shorter than usual. Continue from its last line with new prose only if a consequential next event or an earned consequence fits here. Preserve chronology, prerequisites and the established manuscript. Never recap, repeat, or pad. Return only the new prose, or a single line STOP: followed by the reason for ending here."
+          : "下方正文短于常规区间。如果接下来有值得在本章发生的事件或结果引发的变化，从最后一句接着写，只输出新增正文。遵守时间、前置条件和已发生事实，不复述、不补杂务。若这里确实应是章末，只输出一行 STOP: 加具体原因。",
+        chapter: input.chapterNumber, title: draft.title, minimum, maximum,
+        currentCount: countChapterLength(draft.content, input.lengthSpec!.countingMode),
+        authorDirection: input.externalContext, plan: input.chapterMemo.body,
+        references: input.contextPackage.selectedContext.filter(item => item.source !== "runtime/chapter_memo"),
+        prose: draft.content,
+      }) },
+    ], { temperature: input.temperatureOverride });
+    const answer = response.content.trim();
+    const stop = /^STOP\s*[:：]\s*(.*)$/is.exec(answer);
+    const content = stop ? undefined : parseChapterDraftText(answer).content;
+    if (!stop && !content) throw Object.assign(new Error("Writer returned no continuation."), { code: "CHAPTER_CONTINUATION_EMPTY" });
+    return { content, reason: stop?.[1]?.trim(), tokenUsage: response.usage };
   }
 
   /** Ask only for a title so a draft that omitted its heading keeps its prose unchanged. */
@@ -426,6 +469,8 @@ export class WriterAgent extends BaseAgent {
     output: WriteChapterOutput,
     language: "zh" | "en" = "zh",
     chapterIndex?: ReadonlyArray<ChapterMeta>,
+    additionalWrites: readonly AtomicFileWrite[] = [],
+    commit: typeof commitAtomicFileSet = commitAtomicFileSet,
   ): Promise<void> {
     const chaptersDir = join(bookDir, "chapters");
     await mkdir(chaptersDir, { recursive: true });
@@ -451,6 +496,7 @@ export class WriterAgent extends BaseAgent {
       {relativePath: join("chapters", filename), content: chapterContent},
       ...runtimeProjectionWrites("story", runtimeStateArtifacts),
       ...runtimeProjectionWrites(join("story","snapshots",String(output.chapterNumber)), runtimeStateArtifacts),
+      ...additionalWrites,
     ];
     if (chapterIndex) {
       writes.push({
@@ -459,7 +505,7 @@ export class WriterAgent extends BaseAgent {
       });
     }
 
-    await commitAtomicFileSet({
+    await commit({
       rootDir: bookDir,
       writes,
       deletes: supersededChapterFiles.map((file) => join("chapters", file)),
@@ -475,6 +521,7 @@ export class WriterAgent extends BaseAgent {
     readonly previousChapter?: string;
     readonly lengthSpec: LengthSpec;
     readonly language?: "zh" | "en";
+    readonly autonomous?: boolean;
   }): string {
     const language = params.language ?? "zh";
     const isEn = language === "en";
@@ -509,7 +556,7 @@ export class WriterAgent extends BaseAgent {
     if (isEn) {
       return [
         `Write chapter ${params.chapterNumber}.`,
-        `## Current chapter plan\nWrite these scenes and payoffs in this chapter. Author direction and established facts govern how to write them. Events assigned to other chapters may inform foreshadowing only. Do not skip the opening or begin after a required event as if it had already happened.\n\n${memo.task}`,
+        params.autonomous ? "## Proposed story\n" + memo.task : `## Current chapter plan\nWrite these scenes and payoffs in this chapter. Author direction and established facts govern how to write them. Events assigned to other chapters may inform foreshadowing only. Do not skip the opening or begin after a required event as if it had already happened.\n\n${memo.task}`,
         params.planCorrection ? `## Plan check feedback to address in the rewrite\n${params.planCorrection}` : "",
         this.buildChapterContextBlock(params.externalContext, language),
         direction ? `## User direction (overrides model defaults — must follow)\n${direction}` : "",
@@ -519,7 +566,7 @@ export class WriterAgent extends BaseAgent {
         previousTail
           ? `## End of the previous chapter\nThis chapter continues from here. Pick up its time, place and whatever the characters were in the middle of. It is already written; do not retell it.\n\n${previousTail}`
           : "",
-        `How to use the memo:
+        params.autonomous ? "Start where the story becomes consequential. Dramatize the choice and result that change the protagonist’s position. Move on when the consequences are clear, and let the story set the ending." : `How to use the memo:
 - Unless the author has chosen a different opening, start the prose when the memo's first event happens. If that beat combines preparation and a decisive action or discovery, open on the decisive moment or its immediate reaction and fold the preparation into the scene afterward.
 - Scenes marked "play out" are written as scenes happening now, with people talking and acting, and take most of the chapter. Lines marked "pass over" are told in a sentence or two.
 - Give the most room to the moment that decides the chapter's goal. Once the reader knows the stakes and the character can act, show the attempt and its first visible result. Bring in background or explanation later if it affects what someone does next. Combine routine steps. If an earlier attempt or failure is already clear, bring its evidence back alongside the new result without replaying it. End on a reaction, changed action, or new pressure that follows from the result.
@@ -531,7 +578,7 @@ export class WriterAgent extends BaseAgent {
 
     return [
       `请写第${params.chapterNumber}章。`,
-      `## 本章正文任务\n按本章章纲写开场、场次和当章结果，写法须符合作者设定和已发生的事实。其他章节的情节只用于了解因果和埋伏笔，不提前兑现。不要跳过必写事件，从它已经发生之后起笔。\n\n${memo.task}`,
+      params.autonomous ? "## 候选故事走向\n" + memo.task : `## 本章正文任务\n按本章章纲写开场、场次和当章结果，写法须符合作者设定和已发生的事实。其他章节的情节只用于了解因果和埋伏笔，不提前兑现。不要跳过必写事件，从它已经发生之后起笔。\n\n${memo.task}`,
       params.planCorrection ? `## 重写须解决的章纲偏差\n${params.planCorrection}` : "",
       this.buildChapterContextBlock(params.externalContext, language),
       direction ? `## 用户方向（优先于模型默认，必须遵循）\n${direction}` : "",
@@ -541,7 +588,7 @@ export class WriterAgent extends BaseAgent {
       previousTail
         ? `## 上一章结尾\n本章从这里接着往下写：时间、地点和人物手上的事要接得上。这段已经写过，不要复述。\n\n${previousTail}`
         : "",
-      `章纲怎么用：
+      params.autonomous ? "从真正改变局面的动作起笔，写到主角作出选择并取得可感知的结果。普通事务可以略过，章尾随故事自然收束。" : `章纲怎么用：
 - 作者未另行指定开场时，正文从章策的首场第一拍起笔。如果这一拍包含准备和关键动作或发现，开篇直接落在关键动作发生或人物当场反应的那一刻，前置步骤随后按需补叙。
 - 标「展开」的场次写成当场发生的戏，人物来回说话、做事，占掉全章大部分篇幅；标「带过」的一两句交代完就走。
 - 把最多笔墨给决定章目标的那一幕。读者明白利害、人物能够动手，就直接写这次尝试和第一个看得见的结果。只在影响下一步行动时补背景或解释。合并例行步骤。前文已经写清的尝试或失败，在新结果出来时拿旧证据对照，别再完整演一遍。章尾落在结果带来的反应、行动变化或新的压力上。

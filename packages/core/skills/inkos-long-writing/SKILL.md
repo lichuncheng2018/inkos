@@ -40,7 +40,7 @@ Load `references/reader-contract-and-progression.md` and `references/scene-dialo
 <!-- audience: writer, reviser -->
 ## Prose
 
-- Write the memo's scenes as things that happen in front of the reader: who is there, what each of them wants, what is said and done, and what comes of it. Reveal setting and backstory through action, evidence, dialogue, and sensory particulars. A synopsis or an analysis does not stand in for a scene.
+- Write consequential scenes as things that happen in front of the reader: who is there, what each of them wants, what is said and done, and what comes of it. Reveal setting and backstory through action, evidence, dialogue, and sensory particulars. A synopsis or an analysis does not stand in for a scene.
 - Every passage alters conflict, evidence, emotion, relationship, knowledge, position, or future consequence. Remove padding rather than stretching to a number.
 - Control information deliberately: answer some active reader questions, deepen others through concrete evidence, and do not manufacture twists by hiding facts the viewpoint should know.
 - In an exchange, each reply that matters changes leverage, reveals a constraint, creates a debt, or forces a choice. Subtext comes from what a character risks by speaking, withholding, or changing the subject.
@@ -77,7 +77,7 @@ Record what the chapter established as plain facts that a later planner and writ
 Read the chapter the way its reader will before measuring it against the plan. Report what that reader would trip over, with the lines as evidence. An empty list is a valid result.
 
 - Continuity: facts, time, places, resources, who knows what, and the state of open promises agree with the governed context and earlier chapters. Figures reconcile.
-- The goal: by the end of the chapter the change its memo names has happened where the reader can see it. Name any stretch that serves no part of that goal.
+- The goal: by the end of the chapter the protagonist has gained something the reader can see. A development can depart from the working memo if canon and the long arc hold. Name passages with no reading or story value.
 - Scenes: the turning points are played out as scenes. Report passages that summarise day after day, restate an account already given, or extend sensation and reflection without changing a choice, revealing pressure or making a consequential process legible.
 - Movement: the reader's feeling rises and falls with the events. Report a payoff or a blow told in the same even tone as routine business, a gain that brings no pleasure or a danger that brings no fear, a turning point nobody present reacts to, and a chapter whose scenes all run at one temperature.
 - Characters act from what they want, know and can afford. Nobody turns careless or competent because the plot needs it.

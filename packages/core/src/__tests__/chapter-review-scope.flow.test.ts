@@ -7,13 +7,60 @@ import {join} from 'node:path';
 import {createWorkManifest,saveWorkManifest} from '../harness/work-store.js';
 import {syncWorkSourceArtifacts} from '../harness/source-sync.js';
 import {withExecutionEvidence} from '../harness/execution-evidence.js';
-import {ContinuityAuditor} from '../agents/continuity.js';
+import {CHAPTER_CANON,CHAPTER_OUTCOME,CHAPTER_TIMELINE,ContinuityAuditor} from '../agents/continuity.js';
 import {createLLMClient} from '../llm/provider.js';
 import {TurnArtifactDeliveries} from '../agent/turn-completion.js';
 import {ActionResultSchema} from '../harness/contracts.js';
 import {fixtureToolCalls,isReviewReadback} from './tool-call-fixtures.js';
 import {resolveOperationEvidence} from '../harness/operation-receipts.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
+
+it("checks repeated time claims against adjacent prose in a separate sourced review", async () => {
+  const preceding = "周二下午，她亲手把蓝盒送进值班室。";
+  const draft = "周三一早，她想起昨天送进去的蓝盒。\n\n她走到值班室。几天前她亲自把蓝盒送到这里。";
+  const current = { sourceId: "chapter-2", startLine: 3, endLine: 3 };
+  const before = { sourceId: "chapter-1", startLine: 1, endLine: 1 };
+  const calls = new Map<string, unknown[]>();
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const name = body.tools[0].function.name;
+    const timeline = name === "submit_chapter_timeline";
+    const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
+    const findings = [
+      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+    ];
+    if (!isReviewReadback(body.messages)) calls.set(name, body.messages);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
+      tool_calls: fixtureToolCalls(name, timeline ? { assessment: "resolved", summary: name, sourceRefs: [current, before],
+        sameSceneEventPairs: [{ previousDayLine: 1, severalDaysBackLine: 3 }] }
+        : { summary: name, observations: findings }, name, body.messages),
+    } }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const port = (server.address() as { port: number }).port;
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+      apiKey: "fixture", baseUrl: `http://127.0.0.1:${port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+    const result = await new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() }).auditChapter("", draft, 2, undefined, {
+      language: "zh", contextPackage: { chapter: 2, selectedContext: [] }, autonomous: true, publication: { previousChapter: preceding },
+    });
+    expect([...calls.keys()]).toEqual(["submit_chapter_review", "submit_chapter_timeline"]);
+    expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain(preceding);
+    expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain('retrospectiveLines');
+    expect(result.observations).toContainEqual(expect.objectContaining({
+      code: CHAPTER_TIMELINE, assessment: "issue", origin: "automatic-review", targetHash: chapterReviewContentHash(draft, 2),
+      sourceRefs: [expect.objectContaining({ quote: "她走到值班室。几天前她亲自把蓝盒送到这里。" }),
+        expect.objectContaining({ quote: "周三一早，她想起昨天送进去的蓝盒。" })],
+    }));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, 20000);
 
 it('reviews a native chapter against its episode baseline and prevents delivery while its scope finding is unresolved',async()=>{
  const root=await mkdtemp(join(tmpdir(),'inkos-chapter-scope-'));const inputs:any[]=[];
