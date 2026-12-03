@@ -173,7 +173,7 @@ describe("guardedPiNonStreaming", () => {
       expect(result.errorMessage).toBeUndefined();expect(result.workId).toBe('generic');
       const work=await loadWorkManifest(root,'generic');expect(work.profileId).toBe('custom-long');
       const path=join(root,'works/generic/source/book.json'),original=await readFile(path,'utf8');
-      expect(JSON.parse(original)).toMatchObject({id:'generic',title:'Receipt',genre:'literary',targetChapters:2,chapterWordCount:50,minChapterLength:10,maxChapterLength:60});
+      expect(JSON.parse(original)).toMatchObject({id:'generic',title:'Receipt',genre:'literary',targetChapters:2,chapterWordCount:50,minChapterLength:10,maxChapterLength:60,autonomousLongform:true});
       await expect(loadWorkManifest(root,'escaped')).rejects.toMatchObject({code:'ENOENT'});
       await expect(createBookFoundationTool(pipeline,{activeWork:{work,projectRoot:root}}).execute('again',{instruction:'Initialize again',genre:'literary',targetChapters:999})).rejects.toMatchObject({code:'BOOK_ALREADY_INITIALIZED'});
       expect(await readFile(path,'utf8')).toBe(original);
@@ -193,7 +193,7 @@ describe("guardedPiNonStreaming", () => {
           expect(body.messages[0].content).toContain("table of contents");
           const prompt=body.messages.findLast((message:{role:string})=>message.role==="user").content as string;
           // Reference material first; the plan, how to use it and the hand-in standard are read last.
-          const [reference, task] = prompt.split("## Current chapter plan");
+          const [reference, task] = prompt.split("## Proposed story");
           expect(reference).toContain("Write chapter 1.");
           expect(reference).toContain("## Continuity reference");
           expect(reference).toContain("Continuity notes (check only)");
@@ -202,11 +202,11 @@ describe("guardedPiNonStreaming", () => {
           expect(task).toContain("The owner checks the seal before accepting the receipt.");
           expect(task).toContain("## Goal\n- Return the receipt");
           expect(task).not.toContain("The safe contains three receipts.");
-          const staging = task.indexOf("Choose the staging and dialogue");
+          const staging = task.indexOf("Start where the story becomes consequential.");
           expect(staging).toBeGreaterThan(task.indexOf("The owner checks the seal"));
           expect(task.indexOf("Output the chapter directly")).toBeGreaterThan(staging);
-          expect(task).toContain("what it changes for the viewpoint character");
-          expect(task).toContain("summarize any necessary report of an event the reader already saw");
+          expect(task).toContain("choice and result that change the protagonist’s position");
+          expect(task).toContain("let the story set the ending");
           expect(task.trimEnd().endsWith("Add no commentary, preamble or notes.")).toBe(true);
           return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{role:"assistant",content:`Chapter 1: Return\n\n${prose}`}}]}));
         }

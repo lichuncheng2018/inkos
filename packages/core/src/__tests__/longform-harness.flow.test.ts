@@ -59,7 +59,8 @@ describe("long-form harness mini-flow", () => {
     // execution, the Work registry and its reader remain real modules.
     vi.spyOn(WriterAgent.prototype,'writeChapter').mockResolvedValueOnce(chapterOutput(1))
       .mockRejectedValueOnce(Object.assign(new Error('Second chapter provider unavailable'),{code:'MODEL_UNAVAILABLE'}));
-    vi.spyOn(ContinuityAuditor.prototype,'auditChapter').mockResolvedValue({summary:'',observations:[]});
+    vi.spyOn(ContinuityAuditor.prototype,'auditChapter').mockImplementation(async (_dir, content, chapter) =>
+      ({ summary:'', observations:[], reviewedContentHash:chapterReviewContentHash(content, chapter) }));
     vi.spyOn(StateValidatorAgent.prototype,'validate').mockResolvedValue({consistent:true,reconciliationRequired:false,observations:[]});
     const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:'http://127.0.0.1:1/v1',apiFormat:'chat',stream:false,thinkingBudget:0,temperature:0});
     const pipeline=new PipelineRunner({projectRoot:root,client,model:'fixture'});
@@ -74,7 +75,8 @@ describe("long-form harness mini-flow", () => {
     },undefined,updates)).rejects.toMatchObject({code:'MODEL_UNAVAILABLE'});
     expect(updates).toHaveBeenLastCalledWith(expect.objectContaining({ details: { chapterProduction: {
       startChapterNumber:1,requestedCount:2,completedCount:1,chapters:[
-        {chapterNumber:1,stages:expect.objectContaining({review:'completed',cleanup:'unchanged',save:'completed'})},
+        {chapterNumber:1,stages:expect.objectContaining({review:'completed',cleanup:'unchanged',save:'completed'}),
+          completion:{qualityStatus:'checks_passed',stateProjection:'applied'}},
         {chapterNumber:2,stages:{prepare:'completed',draft:'running'}},
       ],
     } } }));
