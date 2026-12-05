@@ -1,4 +1,4 @@
-import {fixtureToolCalls} from './tool-call-fixtures.js';
+import {fixtureCausality,fixtureToolCalls} from './tool-call-fixtures.js';
 import {createHash} from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context, Model } from "@mariozechner/pi-ai";
@@ -27,7 +27,7 @@ import {loadWorkManifest, listWorkManifests, createWorkManifest, saveWorkManifes
 import {createBookFoundationTool} from '../harness/tools/longform-production.js';
 import {createShortProductionStageTools} from '../harness/tools/short-production.js';
 import {WriterAgent} from '../agents/writer.js';
-import {ContinuityAuditor} from '../agents/continuity.js';
+import {CHAPTER_CAUSALITY,ContinuityAuditor} from '../agents/continuity.js';
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import {readShortProductionState} from '../pipeline/short-production-state.js';
 import {TurnArtifactDeliveries} from '../agent/turn-completion.js';
@@ -221,6 +221,43 @@ describe("guardedPiNonStreaming", () => {
       expect(calls).toEqual(["plain_text","submit_runtime_state_delta"]);
     }finally{evictAgentCache('initialization');await rm(root,{recursive:true,force:true});}
   });
+  it("gives the autonomous writer the current chapter and an unforced prose rhythm", async () => {
+    const root = await mkdtemp(join(tmpdir(), "inkos-autonomous-prose-"));
+    try {
+      const book = { id: "lantern", title: "灯影", language: "zh", genre: "修仙", platform: "fixture", status: "active",
+        targetChapters: 3, chapterWordCount: 500, autonomousLongform: true, createdAt: "2026-01-01", updatedAt: "2026-01-01" } as const;
+      await saveWorkManifest(root, createWorkManifest({ id: book.id, title: book.title, language: book.language,
+        profileId: "longform-novel", metadata: { genre: book.genre } }));
+      const bookDir = join(root, "works", book.id, "source");
+      await mkdir(join(bookDir, "story"), { recursive: true });
+      const canon = "灯只有在持灯人手里才能点亮。";
+      await writeFile(join(bookDir, "story", "book_rules.md"), canon, "utf8");
+      await writeFile(join(bookDir, "story", "book_rules.json"), JSON.stringify({ version: "2", narrativePerson: "第三人称",
+        protagonist: { name: "许印", personalityLock: [], behavioralConstraints: [] }, prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }), "utf8");
+      const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl,
+        model: model.id, apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
+      const direction = "## 叙事视角\n贴许印，口吻平实。\n## 第1章 · 灯\n许印亲手点灯。\n# 全书附录\n后续经营结算清单。";
+      const body = "许印伸手拨开灯芯。风从门缝里进来，他用袖口挡了挡。";
+      fetchWithProxyMock.mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: "stop", message: { content: `第1章 点灯\n\n${body}` } }] }));
+      const draft = await new WriterAgent({ client, model: model.id, projectRoot: root, bookId: book.id }).draftChapter({
+        book, bookDir, chapterNumber: 1, chapterIntent: "点亮手里的灯。",
+        chapterMemo: { chapter: 1, goal: "点灯", body: "许印点着了灯。", threadRefs: [] },
+        contextPackage: { chapter: 1, selectedContext: [{ source: "story/author_intent.md", reason: "Author direction", excerpt: direction, protection: "protected" }] },
+      });
+      expect(draft.content).toBe(body);
+      const request = JSON.parse(String(fetchWithProxyMock.mock.calls.at(-1)?.[1]?.body));
+      const prompt = request.messages.map((message: { content: string }) => message.content).join("\n");
+      expect(prompt).toContain(canon);
+      expect(prompt).toContain("贴许印，口吻平实。");
+      expect(prompt).toContain("许印亲手点灯。");
+      expect(prompt).not.toContain("后续经营结算清单。");
+      expect(prompt).not.toContain("一段陈述正文只在段末放一个句号");
+      expect(prompt).toContain("### inkos-author-style");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(["zh", "en"] as const)("keeps the author's title instruction and the whole draft when naming a headingless chapter (%s)", async (language) => {
     const bookDir = await mkdtemp(join(tmpdir(), "inkos-chapter-title-"));
     const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl, model: model.id, apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
@@ -322,9 +359,9 @@ describe("guardedPiNonStreaming", () => {
     try {
       await runShortFictionProduction({ projectRoot: root, storyId: "late", title, direction: "小吴上班快迟到了。", language: "zh", chapterCount: 1, charsPerChapter: 28, minChapterLength: 1, cover: false,
         runtimes: { planner: runtime, writer: runtime, reader: runtime, draftReview: runtime, package: runtime } });
-      expect(prompts.get("submit_short_chapter")).toContain("遥遥领先");
-      expect(prompts.get("submit_short_fiction_review")).toContain("查的是梗从谁嘴里出来");
-      expect(prompts.get("submit_short_outline")).not.toContain("inkos-plainspoken-style");
+      expect(prompts.get("submit_short_chapter")).toContain("允许省略主语");
+      expect(prompts.get("submit_short_fiction_review")).toContain("真正需要处理的是");
+      expect(prompts.get("submit_short_outline")).not.toContain("inkos-author-style");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -482,13 +519,12 @@ describe("guardedPiNonStreaming", () => {
         expect(system).toContain('procedure-displaces-scene');
         expect(system).toContain('cite the continuous span');
         expect(system).toContain('prose-readability');
-        expect(system).toContain('Cite only the current chapter lines that need editing');
-        expect(system).toContain('makes the reader guess a result the viewpoint can already confirm');
-        expect(system).toContain('unrelated later concerns interrupt an urgent action');
-        expect(system).toContain('narration or inner speech repeats what the action or dialogue already makes clear');
-        expect(system).toContain("Judge even a memorable line in the context of the whole scene");
+        expect(system).toContain('Read whole scenes in the intended voice');
+        expect(system).toContain('Quote only the current lines to edit');
+        expect(system).toContain('what the scene had already shown before the narration repeated or defended it');
+        expect(system).toContain('name the earlier cue, necessary information or useful character beat to keep in the summary');
         expect(system).toContain("reordering what the character learns, reacts to, or does within that scene");
-        const input=JSON.parse(body.messages.findLast((message:{role:string})=>message.role==='user').content);
+        const input=body.messages.filter((message:{role:string})=>message.role==='user').map((message:{content:string})=>JSON.parse(message.content)).find((message:{chapterNumber?:number})=>message.chapterNumber===3);
         expect(input.chapterNumber).toBe(3);
         const context=input.sources.find((source:{sourceId:string})=>source.sourceId==='governed-context');
         const origins=context.numberedLines.split('\n').flatMap((line:string)=>{
@@ -499,6 +535,8 @@ describe("guardedPiNonStreaming", () => {
         const line=Number(numberedLine.split('\t')[0]);
         suppliedContextLine=numberedLine.slice(numberedLine.indexOf('\t')+1);
         args={summary:'Ownership needs reconciliation.',observations:[{code:'OWNERSHIP_CONFLICT',assessment:'issue',summary:'The chapter removes the key without showing a transfer.',sourceRefs:[{sourceId:'chapter-3',startLine:1,endLine:1},{sourceId:'governed-context',startLine:line,endLine:line}]}]};
+      }else if(name==='submit_chapter_causality'){
+        args=fixtureCausality();
       }else{
         throw new Error('Unexpected additional review call');
       }
@@ -506,9 +544,10 @@ describe("guardedPiNonStreaming", () => {
     });
     const client=createLLMClient({provider:'openai',service:'custom',configSource:'studio',baseUrl:model.baseUrl,model:model.id,apiKey:'fixture',apiFormat:'chat',stream:false,temperature:0,thinkingBudget:0});
     const review=await new ContinuityAuditor({client,model:model.id,projectRoot:'/tmp'}).auditChapter('/tmp',chapter,3,undefined,{language:'en',contextPackage:{chapter:3,selectedContext:[{source:'story/current_state.md',reason:'Current ownership',excerpt:canon,protection:'protected'}]}});
-    expect(names).toEqual(['submit_chapter_review','submit_chapter_review']);
-    expect(review.observations).toEqual([{code:'OWNERSHIP_CONFLICT',assessment:'issue',summary:'The chapter removes the key without showing a transfer.',evidence:[],targetHash:'sha256:'+createHash('sha256').update(chapter).digest('hex'),sourceRefs:[{sourceId:'chapter-3',quote:chapter},{sourceId:'governed-context',quote:suppliedContextLine}]}]);
-    expect(review.tokenUsage).toEqual({promptTokens:20,completionTokens:10,totalTokens:30});
+    expect(names).toEqual(['submit_chapter_review','submit_chapter_review','submit_chapter_causality']);
+    expect(review.observations).toContainEqual({code:'OWNERSHIP_CONFLICT',assessment:'issue',summary:'The chapter removes the key without showing a transfer.',evidence:[],targetHash:'sha256:'+createHash('sha256').update(chapter).digest('hex'),sourceRefs:[{sourceId:'chapter-3',quote:chapter},{sourceId:'governed-context',quote:suppliedContextLine}]});
+    expect(review.observations).toContainEqual(expect.objectContaining({code:CHAPTER_CAUSALITY,assessment:'resolved'}));
+    expect(review.tokenUsage).toEqual({promptTokens:30,completionTokens:15,totalTokens:45});
   });
   it('rebinds a newly created Work before the next model call and exposes its review/export tools',async()=>{
     const root=await mkdtemp(join(tmpdir(),'inkos-work-transition-'));
@@ -903,8 +942,8 @@ describe("guardedPiNonStreaming", () => {
     });
     const system=requests[0]!.messages.filter(message=>message.role==='system').map(message=>message.content).join('\n');
     const user=requests[0]!.messages.filter(message=>message.role==='user').map(message=>message.content).join('\n');
-    expect(system).toContain('原文措辞不是文风权威');
-    expect(system).toContain('用户指定的目标文风');
+    expect(system).toContain('采用作者当次要求的文风');
+    expect(system).toContain('作品的作者意图、文风指南');
     expect(system).toContain('保持事实、事件、人物和因果');
     expect(user).toContain(direction);
     expect(user).toContain(guide);

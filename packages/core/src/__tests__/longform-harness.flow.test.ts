@@ -25,11 +25,11 @@ import {createReviseChapterTool,createWriteChaptersTool, resolveWriteNextToolPar
 import {executeExplicitCapabilityTool} from '../harness/explicit-action.js';
 import {actionFailureFacts} from '../harness/action-observation.js';
 import {buildExportArtifact} from '../interaction/export-artifact.js';
-import {ContinuityAuditor} from '../agents/continuity.js';
+import {CHAPTER_CAUSALITY,ContinuityAuditor} from '../agents/continuity.js';
 import {ReviserAgent} from '../agents/reviser.js';
 import {StateValidatorAgent} from '../agents/state-validator.js';
 import {withExecutionEvidence} from '../harness/execution-evidence.js';
-import {fixtureToolCalls} from './tool-call-fixtures.js';
+import {fixtureCausality,fixtureToolCalls} from './tool-call-fixtures.js';
 import {createHash} from 'node:crypto';
 import {savePersistedPlan} from '../pipeline/persisted-governed-plan.js';
 
@@ -198,6 +198,12 @@ describe("long-form harness mini-flow", () => {
     const seen:Array<Record<string,string>>=[],feedback:string[]=[];
     const server=createServer(async(req,res)=>{
       const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));const body=JSON.parse(Buffer.concat(chunks).toString());
+      const name=body.tools[0].function.name;
+      if(name==='submit_chapter_causality'){
+        res.writeHead(200,{'Content-Type':'application/json'});
+        res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,fixtureCausality(2),'causality',body.messages)}}]}));
+        return;
+      }
       const jsonMessages=body.messages.filter((m:{role:string;content:unknown})=>m.role==='user'&&typeof m.content==='string'&&m.content.startsWith('{')).map((m:{content:string})=>JSON.parse(m.content));
       const checks=jsonMessages.find((v:{reviewQuestions?:Record<string,string>})=>v.reviewQuestions)?.reviewQuestions;
       seen.push(checks??{});
@@ -218,13 +224,15 @@ describe("long-form harness mini-flow", () => {
       const review=await runner.reviewChapter(bookId,1);
       expect(feedback).toContain('REVIEW_QUESTIONS_UNANSWERED');
       expect(Object.keys(seen[0]!).sort()).toEqual(['COUNT','ROOM']);
-      expect(review.observations).toMatchObject([{code:'COUNT',assessment:'issue',targetHash},{code:'ROOM',assessment:'resolved',targetHash}]);
+      expect(review.observations).toMatchObject([{code:'COUNT',assessment:'issue',targetHash},{code:'ROOM',assessment:'resolved',targetHash},
+        {code:CHAPTER_CAUSALITY,assessment:'resolved',targetHash}]);
       expect((await state.loadChapterIndex(bookId))[0]!.observations).toEqual(review.observations);
       const chapter=(w:typeof initial)=>w.artifacts.find(a=>a.kind==='chapter')!.currentRevisionId;
       expect(chapter(await loadWorkManifest(root,bookId))).toBe(chapter(initial));
       const corrected=await publish(prose.replace('a pair of','three'));expect(chapter(corrected)).not.toBe(chapter(initial));
       await runner.reviewChapter(bookId,1);
-      expect(seen.at(-1)).toEqual({});expect((await state.loadChapterIndex(bookId))[0]!.observations).toEqual([]);
+      expect(seen.at(-1)).toEqual({});
+      expect((await state.loadChapterIndex(bookId))[0]!.observations).toMatchObject([{code:CHAPTER_CAUSALITY,assessment:'resolved'}]);
     } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   },20000);
 
@@ -325,7 +333,10 @@ describe("long-form harness mini-flow", () => {
       const name=settlementFixtureTool(body);
       const delta=chapterOutput(1).runtimeStateDelta!;
       const {chapter:_chapter,...summary}=delta.chapterSummary!;
-      const result=name==='submit_chapter_review'?{summary:'Reviewed the chapter.',observations:[{code:'DEPARTURE',assessment:'issue',category:'quality',summary:'Clarify the departure.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1}]}]}:{factOps:delta.factOps,hookOps:delta.hookOps,chapterSummary:summary,postSettlement:'The witness leaves.'};
+      const result=name==='submit_chapter_causality'?fixtureCausality()
+        :name==='submit_chapter_review'?{summary:'Reviewed the chapter.',observations:[
+          {code:'DEPARTURE',assessment:'issue',category:'quality',summary:'Clarify the departure.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1}]},
+        ]}:{factOps:delta.factOps,hookOps:delta.hookOps,chapterSummary:summary,postSettlement:'The witness leaves.'};
       calls++;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,result,'settle-'+calls,body.messages)}}]}));
     });
     server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -379,7 +390,7 @@ describe("long-form harness mini-flow", () => {
       expect((await state.loadChapterIndex('replay')).map(c=>c.number)).toEqual([1]);
       expect(await readFile(planPath)).toEqual(plan);
       expect(composer.mock.calls.map(([request])=>request.chapterNumber)).toEqual([1,1,1,1,1]);
-      expect(calls).toBe(4);
+      expect(calls).toBe(5);
     }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   },20000);
 

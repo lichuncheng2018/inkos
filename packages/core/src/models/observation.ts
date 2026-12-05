@@ -12,7 +12,14 @@ export const ObservationSchema = z.object({
   scope: z.string().optional(),
   targetHash: z.string().optional(),
   target: z.object({ workId: z.string(), artifactId: z.string(), revisionId: z.string() }).strict().optional(),
-  sourceRefs: z.array(z.object({ sourceId: z.string().min(1), quote: z.string().min(1) }).strict()).optional(),
+  sourceRefs: z.array(z.object({
+    sourceId: z.string().min(1),
+    quote: z.string().min(1),
+    // Kept when the host resolved the reference from numbered lines, so a repeated
+    // quote can still be bound to the passage the reviewer actually cited.
+    startLine: z.number().int().min(1).optional(),
+    endLine: z.number().int().min(1).optional(),
+  }).strict()).optional(),
 }).strict();
 
 export type Observation = z.infer<typeof ObservationSchema>;

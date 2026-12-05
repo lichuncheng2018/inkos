@@ -142,7 +142,7 @@ describe("AgentSkills registry", () => {
     ]);
   });
 
-  it("uses distinct default voices for Chinese xuanhuan and other Chinese prose", async () => {
+  it("uses one author voice for every Chinese prose work regardless of genre", async () => {
     const root = await mkdtemp(join(tmpdir(), "inkos-genre-voice-"));
     try {
       const client = createLLMClient({ service: "custom", configSource: "studio", provider: "openai", model: "test-model", baseUrl: "https://example.invalid/v1", apiKey: "fixture", apiFormat: "chat", stream: true, temperature: 0, thinkingBudget: 0 });
@@ -164,56 +164,44 @@ describe("AgentSkills registry", () => {
       };
 
       const xianxia = await workerPrompt({ genre: "传统玄幻修仙/系统爽文" });
-      expect(xianxia.applied).toEqual(["inkos-long-writing", "inkos-ziling-style"]);
-      expect(xianxia.text).toContain("看到关键选择和结果");
-      expect(xianxia.text).toContain("# 紫灵风雪流修仙文风");
+      expect(xianxia.applied).toEqual(["inkos-long-writing", "inkos-author-style"]);
+      expect(xianxia.text).toContain("# 作者个人文风");
       expect(xianxia.text).not.toContain("三开流玄幻文风");
-      expect(xianxia.text).not.toContain("爱吐槽的说书人");
+      expect(xianxia.text).not.toContain("紫灵风雪流修仙文风");
       for (const worker of ["planner", "writer", "reviser", "continuity-auditor"]) {
         const prompt = worker === "writer" ? xianxia : await workerPrompt({ genre: "传统玄幻修仙/系统爽文" }, "zh", "longform-novel", worker);
-        expect(prompt.text).toContain("不为凑四字或显得古雅省略必要的字");
+        expect(prompt.text).toContain("适用于所有中文小说正文");
         if (worker === "planner") {
-          expect(prompt.text).toContain("不把多个阅读重点塞进一句");
-          expect(prompt.text).toContain("不当作设定专名照抄");
-          expect(prompt.text).toContain("把眼前的危险和之后才要处理的后果排开");
-          expect(prompt.text).toContain("一场若只确认或交付既定结果，标「带过」");
+          expect(prompt.text).toContain("一章可以围绕一件要紧事，也可以连续推进多个相互关联的有效事件");
         } else {
-          expect(prompt.text).toContain("正文换成人物平时会用的叫法");
-          expect(prompt.text).toContain("动作写清谁先动、对方有没有来得及躲");
+          expect(prompt.text).toContain("允许省略主语");
           if (worker === "continuity-auditor") {
-            expect(prompt.text).toContain("把身份、记忆和规则挤在一句里的交代");
+            expect(prompt.text).toContain("真正需要处理的是");
           } else {
-            expect(prompt.text).toContain("让眼前的动作与结果接得上");
-            expect(prompt.text).toContain("不替一群人喊出未表达的想法");
-            if (worker === "reviser") expect(prompt.text).toContain("不为补感觉延迟作者要求的系统激活与首次兑现");
+            expect(prompt.text).toContain("念头从人物的经历和当下处境里来");
           }
         }
       }
       expect((await workerPrompt({ genre: "xuanhuan", creationKind: "imitation" })).applied)
-        .toEqual(["inkos-long-writing", "inkos-imitation-writing", "inkos-ziling-style"]);
+        .toEqual(["inkos-long-writing", "inkos-imitation-writing", "inkos-author-style"]);
 
-      expect(xianxia.text).not.toContain("用大白话把事说清楚");
       const xianxiaShort = await workerPrompt({ genre: "高武" }, "zh", "short-fiction", "short-fiction-writer");
-      expect(xianxiaShort.applied).toEqual(["inkos-short-writing", "inkos-ziling-style"]);
+      expect(xianxiaShort.applied).toEqual(["inkos-short-writing", "inkos-author-style"]);
 
       const urbanGenre = { genre: "都市重生、科技创业、系统流" };
       const urban = await workerPrompt(urbanGenre);
-      expect(urban.applied).toEqual(["inkos-long-writing", "inkos-plainspoken-style"]);
-      expect(urban.text).toContain("数到亿，左边怎么还有四位？");
-      expect(urban.text).toContain("准是哪儿数岔了，他又从个位数起，这回数慢了点，数到亿，左边还是四位。");
-      expect(urban.text).toContain("章纲不是按顺序念的清单");
-      expect(urban.text).toContain("遥遥领先");
-      expect(urban.text).toContain("跟上人物的位置和动作、理解事情的因果或人物眼下的处境");
-      expect(urban.text).not.toContain("紫灵风雪流修仙文风");
+      expect(urban.applied).toEqual(["inkos-long-writing", "inkos-author-style"]);
+      expect(urban.text).toContain("# 作者个人文风");
+      expect(urban.text).toContain("爽点首先靠事件和实际结果成立");
+      expect(urban.text).toContain("### 作者亲写《先买卡》节选");
+      expect(urban.text).toContain("### 作者确认的自动修炼段落");
       for (const worker of ["writer", "reviser", "continuity-auditor"]) {
         const prompt = worker === "writer" ? urban : await workerPrompt(urbanGenre, "zh", "longform-novel", worker);
-        expect(prompt.text).toContain("用大白话把事说清楚");
-        expect(prompt.text).toContain("不另编一段往事替他找理由");
-        expect(prompt.text).toContain("一段陈述正文只在段末放一个句号");
+        expect(prompt.text).toContain("总结、感悟、对比、比喻和其他文学表达都可使用");
+        expect(prompt.text).not.toContain("普通正文每段最多80字");
       }
       const short = await workerPrompt({}, "zh-CN", "short-fiction", "short-fiction-writer");
-      expect(short.applied).toEqual(["inkos-short-writing", "inkos-plainspoken-style"]);
-      expect(short.text).toContain("用大白话把事说清楚");
+      expect(short.applied).toEqual(["inkos-short-writing", "inkos-author-style"]);
       for (const prompt of [xianxia, urban]) {
         expect(prompt.text).toContain("让读者跟着人物当下能察觉、能知道的事");
       }
@@ -230,8 +218,7 @@ describe("AgentSkills registry", () => {
         await workerPrompt({ genre: "玄幻" }, "zh", "interactive-film"),
         await workerPrompt({ genre: "都市" }, "zh", "script"),
       ]) {
-        expect(other.applied).not.toContain("inkos-ziling-style");
-        expect(other.applied).not.toContain("inkos-plainspoken-style");
+        expect(other.applied).not.toContain("inkos-author-style");
       }
     } finally {
       await rm(root, { recursive: true, force: true });

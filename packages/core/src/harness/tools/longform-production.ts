@@ -58,6 +58,7 @@ const WriteChaptersParams = Type.Object({
   startChapterNumber: Type.Integer({ minimum: 1, description: "First chapter in the requested writing range. Use the author's target, or inspect current progress for a request to continue. Existing chapters require revision, not another append." }),
   chapterCount: Type.Optional(Type.Integer({ minimum: 1 })),
   chapterWordCount: Type.Optional(Type.Integer({ minimum: 1, description: "Only when the author states a per-chapter length in this request. Omit to use the Work's configured chapter length and range." })),
+  approvedOpening: Type.Optional(Type.String({ minLength: 1, description: "Verbatim opening prose that the author explicitly approved to continue from in chapter one. An automated review does not grant approval." })),
 });
 
 export async function resolveWriteNextToolParameters(input: {
@@ -298,6 +299,7 @@ export function createWriteChaptersTool(
         const results = await runPipeline(pipeline, signal, options, () => pipeline.writeChapters(bookId, count, {
           startChapterNumber: params.startChapterNumber,
           wordCount: params.chapterWordCount,
+          approvedOpening: params.approvedOpening,
           externalContext: continueCommand ? undefined : instruction || undefined,
           onStage(chapterNumber, stage, status) {
             const last = chapterProduction.chapters.at(-1);

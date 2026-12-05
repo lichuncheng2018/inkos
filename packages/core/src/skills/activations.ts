@@ -26,14 +26,12 @@ const WORK_CREATION_SKILLS: Readonly<Record<string, string>> = {
 
 const PROSE_PROFILE_IDS: ReadonlySet<string> = new Set(["longform-novel", "short-fiction"]);
 
-const CHINESE_FANTASY_GENRE = /玄幻|修仙|仙侠|修真|高武|xuanhuan|xianxia|cultivation/i;
+// One author voice for every Chinese prose work, regardless of genre.
+const AUTHOR_VOICE_SKILL_ID = "inkos-author-style";
 
 function genreVoiceSkillIds(work: WorkManifest): string[] {
   if (!PROSE_PROFILE_IDS.has(work.profileId) || !/^zh/i.test(work.language)) return [];
-  const genre = work.metadata.genre;
-  return [typeof genre === "string" && CHINESE_FANTASY_GENRE.test(genre)
-    ? "inkos-ziling-style"
-    : "inkos-plainspoken-style"];
+  return [AUTHOR_VOICE_SKILL_ID];
 }
 
 export function requiredWorkSkillIds(work: WorkManifest | null): string[] {

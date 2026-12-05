@@ -13,3 +13,19 @@ export function fixtureToolCalls(name: string, args: unknown, id: string, messag
   }
   return [call(name,args,0)];
 }
+
+export function fixtureCausality(line = 1) {
+  const evidence = [{ startLine: line, endLine: line }];
+  return {
+    disposition: "resolved",
+    summary: "The depicted result follows.",
+    dispositionLines: evidence,
+    claims: [{
+      label: "shown-action", claim: "The character can take the action on the page.",
+      evidence, contraryEvidence: [], contraryEvidenceNote: "No contrary evidence appears.",
+      outcomeLines: evidence, inference: "The character has the necessary information.",
+      extent: "The action is limited to the depicted situation.", outcome: "The result follows from the action.",
+      status: "supported", summary: "The available evidence supports the result.",
+    }],
+  };
+}

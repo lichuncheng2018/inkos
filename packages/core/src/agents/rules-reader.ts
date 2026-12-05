@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BookRulesSchema, type ParsedBookRules } from "../models/book-rules.js";
+import { productionAuthority } from "../utils/production-authority.js";
 
 /**
  * Load structured book rules.
@@ -13,5 +14,9 @@ export async function readBookRules(bookDir: string): Promise<ParsedBookRules> {
     readFile(join(bookDir, "story/book_rules.md"), "utf-8"),
     readFile(join(bookDir, "story/book_rules.json"), "utf-8"),
   ]);
-  return { rules: BookRulesSchema.parse(JSON.parse(dataRaw)), body: rulesRaw.trim() };
+  const rules = BookRulesSchema.parse(JSON.parse(dataRaw));
+  return {
+    rules: { ...rules, prohibitions: rules.prohibitions.map(rule => productionAuthority(rule).trim()).filter(Boolean) },
+    body: productionAuthority(rulesRaw).trim(),
+  };
 }

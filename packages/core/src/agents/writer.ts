@@ -4,6 +4,7 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
+import type { OpeningDesign } from "./opening-design.js";
 import { chapterTitleGuidance } from "../prompts/chapter-title.js";
 import { buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
 import { createSettlementToolSchema, normalizeSettlementSubmission, validateSettlementHookIds } from "./settler-tool.js";
@@ -12,7 +13,7 @@ import { readChapterHeading } from "../utils/chapter-splitter.js";
 import { stripLeadingThinkBlock } from "../llm/think-tag-stripper.js";
 import { runWorkerAgent } from "../agent/worker-agent.js";
 import type { LLMMessage } from "../llm/provider.js";
-import { openingBody, openingCharacterCount, OPENING_MAX_CHARACTERS } from "../utils/chapter-opening.js";
+import { openingBody, openingCharacterCount } from "../utils/chapter-opening.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
@@ -56,6 +57,14 @@ export interface WriteChapterInput {
   readonly candidateDraft?: {readonly title?:string;readonly content:string};
   readonly approvedOpening?: string;
   readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
+}
+
+export interface WriteOpeningInput {
+  readonly book: BookConfig;
+  readonly design: OpeningDesign;
+  readonly rules: BookRules | null;
+  readonly styleGuide: string;
+  readonly overlongDraft?: string;
 }
 
 export interface SettleChapterStateInput {
@@ -123,33 +132,29 @@ export class WriterAgent extends BaseAgent {
     return Promise.all([this.readFileOrDefault(join(bookDir, "story/style_guide.md")), readBookRules(bookDir)]);
   }
 
-  async prepareOpeningMessages(input: WriteChapterInput, maxTokens?: number): Promise<ReadonlyArray<LLMMessage>> {
-    const { book, bookDir, chapterNumber } = input;
-    if (chapterNumber !== 1) throw new Error("Independent opening prose belongs to chapter one.");
-    const [styleGuide, parsedBookRules] = await this.readDraftGuidance(bookDir);
-    const lengthSpec = buildLengthSpec(450, "zh", { maxChapterLength: OPENING_MAX_CHARACTERS });
-    const system = buildWriterSystemPrompt(book, parsedBookRules.rules, parsedBookRules.body, styleGuide,
-      book.language, lengthSpec, "opening");
-    const user = this.buildGovernedUserPrompt({
-      ...input,
-      lengthSpec,
-      language: book.language,
-      openingOnly: true,
-      openingCandidate: input.candidateDraft?.content,
-      hasStructuredBookRules: Boolean(parsedBookRules.rules?.narrativePerson && parsedBookRules.rules.protagonist),
-    });
+  private async prepareOpeningMessages(input: WriteOpeningInput, maxTokens: number): Promise<ReadonlyArray<LLMMessage>> {
+    const { book, design, rules, styleGuide, overlongDraft } = input;
+    const system = buildWriterSystemPrompt(book, rules, "", styleGuide, book.language, undefined, "opening");
+    const labels = book.language === "en"
+      ? { scene: "Opening scene", voice: "Author's voice direction", constraints: "Opening constraints", draft: "Draft to shorten within the character ceiling" }
+      : { scene: "开篇场面", voice: "作者指定的口吻", constraints: "适用于开篇的硬约束", draft: "需缩短到上限内的开篇原稿" };
+    const user = [
+      `## ${labels.scene}\n${design.scene}`,
+      `## ${labels.voice}\n${design.voice}`,
+      design.constraints.length ? `## ${labels.constraints}\n${design.constraints.map(item => `- ${item}`).join("\n")}` : "",
+      overlongDraft ? `## ${labels.draft}\n${overlongDraft}` : "",
+    ].filter(Boolean).join("\n\n");
     return prepareWorkerMessages(this.ctx, [
       { role: "system", content: system },
       { role: "user", content: user },
-    ], maxTokens, this.name);
+    ], maxTokens, this.name, true, undefined, false);
   }
 
   /** Draft prose only. The caller can retain an overlong attempt without cutting its ending. */
-  async writeOpening(input: WriteChapterInput): Promise<{ content: string; wordCount: number; tokenUsage: TokenUsage }> {
+  async writeOpening(input: WriteOpeningInput): Promise<{ content: string; wordCount: number; tokenUsage: TokenUsage }> {
     const maxTokens = Math.min(12000, this.ctx.client.defaults.maxTokens);
     const messages = await this.prepareOpeningMessages(input, maxTokens);
     const response = await runWorkerAgent(this.ctx.client, this.ctx.model, messages, {
-      temperature: input.temperatureOverride,
       maxTokens,
       signal: this.ctx.signal,
       onStreamProgress: this.ctx.onStreamProgress,
@@ -197,7 +202,7 @@ export class WriterAgent extends BaseAgent {
       language: book.language,
       autonomous: book.autonomousLongform,
       approvedOpening: input.approvedOpening,
-      hasStructuredBookRules: !book.autonomousLongform && Boolean(bookRules?.narrativePerson && bookRules.protagonist),
+      hasStructuredBookRules: Boolean(bookRules?.narrativePerson && bookRules.protagonist),
     });
 
     const creativeTemperature = input.temperatureOverride;
@@ -590,8 +595,6 @@ export class WriterAgent extends BaseAgent {
     readonly lengthSpec: LengthSpec;
     readonly language?: "zh" | "en";
     readonly autonomous?: boolean;
-    readonly openingOnly?: boolean;
-    readonly openingCandidate?: string;
     readonly approvedOpening?: string;
     readonly hasStructuredBookRules?: boolean;
   }): string {
@@ -629,21 +632,6 @@ export class WriterAgent extends BaseAgent {
       reference,
       continuityNotes && `### ${isEn ? "Continuity notes (check only)" : "章纲备注（只核对）"}\n${continuityNotes}`,
     ].filter(Boolean).join("\n\n");
-    if (params.openingOnly) {
-      return [
-        isEn ? `Write the independent opening of chapter one of this story.` : `试写第一章的独立开篇。`,
-        direction,
-        continuity,
-        this.buildChapterContextBlock(params.externalContext, language),
-        isEn ? `## First-chapter plan for context\n${memo.task}` : `## 首章计划（后续只供核对）\n${memo.task}`,
-        params.openingCandidate && params.planCorrection
-          ? `${isEn ? "## Previous opening for the revision" : "## 上一版开篇，按反馈重新组织"}\n${params.openingCandidate}` : "",
-        params.planCorrection ? `${isEn ? "Opening feedback to address" : "本次开篇需要解决的问题"}\n${params.planCorrection}` : "",
-        isEn
-          ? `Write only the opening, with no title or notes. Count at most ${OPENING_MAX_CHARACTERS} non-whitespace characters including punctuation and any on-page notices. Use the approved opening's events and protected facts, and leave later scenes and gains for the rest of the chapter. Give the viewpoint character room to notice, judge and act in their own voice. Bring the first perceptible result onto the page and end at a natural handoff. The event facts do not prescribe their wording or choreography.`
-          : `只输出开篇正文，最多${OPENING_MAX_CHARACTERS}字，标点和面板计入，空白、标题和章外说明不计。按开篇该兑现的事件与锁定事实写，后续场景和收获留给章节余下部分。跟着视角人物眼下的感受、判断和行动，把第一次可感知的变化真正写出来，在自然的接续处收笔。可以自主安排措辞、信息出现顺序和动作。`,
-      ].filter(Boolean).join("\n\n");
-    }
     const approvedOpening = params.approvedOpening?.trim();
     const lengthRequirementBlock = this.buildLengthRequirementBlock(params.lengthSpec, language);
 
@@ -655,7 +643,7 @@ export class WriterAgent extends BaseAgent {
         `Write chapter ${params.chapterNumber}.`,
         direction ? `## User direction (overrides model defaults — must follow)\n${direction}` : "",
         continuity
-          ? `## Continuity reference — constraints, not coverage\nKeep these facts true and obey their limits, but do not reveal them just because they are supplied. Mention a background fact or figure only when a character needs it now, the reader needs it to understand the current stakes, or the author expressly asks for it here.\n\n${continuity}`
+          ? `## Continuity reference — constraints, not coverage\nCheck that choices, timing, resources and outcomes can all happen within these facts. Put a rule or limit on the page when it changes the action, the reader needs it to follow the stakes, or the author explicitly asks to show it. The chapter need not walk readers through the check.\n\n${continuity}`
           : "",
         previousTail
           ? `## End of the previous chapter\nThis chapter continues from here. Pick up its time, place and whatever the characters were in the middle of. It is already written; do not retell it.\n\n${previousTail}`
@@ -679,7 +667,7 @@ export class WriterAgent extends BaseAgent {
       `请写第${params.chapterNumber}章。`,
       direction ? `## 用户方向（优先于模型默认，必须遵循）\n${direction}` : "",
       continuity
-        ? `## 连续性备查｜不是正文清单\n这些事实不能写错，限制不能突破，但给了资料不等于本章要交代。人物眼下用得上、读者不看就不明白眼前的利害，或作者明确要求此处交代，再写相关数字或背景。\n\n${continuity}`
+        ? `## 连续性备查｜不是正文清单\n用这些事实核对人物的选择、时序、资源和结果能否成立。当前行动确实受规则限制、读者需要知道才能看懂利害，或作者明确要求展示时，再把条件写进正文。核对过程留在写作环节。\n\n${continuity}`
         : "",
       previousTail
         ? `## 上一章结尾\n本章从这里接着往下写：时间、地点和人物手上的事要接得上。这段已经写过，不要复述。\n\n${previousTail}`

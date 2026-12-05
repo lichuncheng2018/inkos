@@ -1,5 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { productionAuthority } from "./production-authority.js";
 
 export interface PlanningSeedMaterials {
   readonly authorIntent: string;
@@ -74,9 +75,9 @@ export async function loadPlanningSeedMaterials(params: {
   ]);
 
   return {
-    authorIntent,
+    authorIntent: productionAuthority(authorIntent),
     currentFocus,
-    brief,
+    brief: productionAuthority(brief),
     previousEndingExcerpt,
   };
 }

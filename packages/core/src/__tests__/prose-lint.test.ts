@@ -38,9 +38,16 @@ describe("Chinese prose lint", () => {
     expect(rules("他深吸一口气，推开了门。\n\n这不是恐惧，而是兴奋。\n\n屋里没有灯，也没有人。")).toEqual([]);
   });
 
-  it("catches a contrast split into a denial and an assertion on separate lines", () => {
-    const [finding] = lintChineseProse("陈平接过丹药，收进药瓶。\n\n不是多得了什么。\n\n是先前被人拿走的，终于回来了。");
-    expect(finding).toMatchObject({ rule: "split-contrast", quotes: ["不是多得了什么。是先前被人拿走的，终于回来了。"] });
+  it("does not flag one natural contrast, but catches a repeated split denial and assertion", () => {
+    expect(rules("陈平接过丹药，收进药瓶。\n\n不是多得了什么。\n\n是先前被人拿走的，终于回来了。")).toEqual([]);
+    const [finding] = lintChineseProse([
+      "不是多得了什么。",
+      "是先前被人拿走的，终于回来了。",
+      "不是日子变轻了。",
+      "是压在身上的人终于走了。",
+    ].join("\n\n"));
+    expect(finding).toMatchObject({ rule: "split-contrast" });
+    expect(finding.quotes).toHaveLength(2);
     // A plain denial followed by something else, and an answer to a question, are ordinary sentences.
     expect(rules("这不是他的包。周茂把包抢了回去。")).toEqual([]);
     expect(rules("“是你拿的？”\n\n“不是我。”\n\n“是他。”")).toEqual([]);

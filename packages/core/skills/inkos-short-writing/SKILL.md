@@ -32,13 +32,12 @@ Use this skill when the user wants a complete standalone commercial short story,
 - 读者少了某条信息就看不懂当前行动时，才用一句常用的话补上。规则在用到时顺带交代，不要把一整套设定逐条拆成一句一段念出来。同一事实交代清楚后，不再换一种清单重复登记，也不要把账本、规划、验收用语照搬成正文。用户或章纲未要求时，不为解释设定专门编排实验、核验或仪式动作。人物照常做事时，可以顺带看出变化，比如搬动东西、听清隔壁的动静。
 - 情感要有因由，主要通过处境和动作带出来：人物做了什么、停在哪里、注意到什么、说了什么，需要时再直接点明一句感受。保留获得好处时的喜悦、期待和轻松，警惕和克制须来自当下的具体理由。需要蓄势时可以把关键反应留到末句，不要求每段都后置情绪或用重句收尾。不用现成的情绪套话，例如心跳加速、深吸一口气、倒吸一口凉气、嘴角露出一丝笑意、眼前一亮、猛地睁开眼、愣住了、强迫自己冷静；也不要为每种情绪配置一套呼吸、指节、喉头和肌肉的细描。
 - 心理活动用人物当下会想的话，带他自己的口气：可以嘀咕、自嘲、算小账、简短自问，围绕眼前得失、疑问、愿望或决定展开。避免替人物写复盘报告、抽象人生判断或读者分析。现代经验和对自己“开挂”的自知，要落到人物自己的具体经历上，不写“穿越必有金手指”之类人人都能写的话。心理描写随意思和停顿分段，不要求一律独立成行。
-- 对话按各人眼下想要什么、顾忌什么来写，说法贴合各自的身份和脾气。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行问答一句带过，答案会改变选择时才写出有用的细节，别让人物替作者念设定。人物的心声可以带出他新想到的办法、顾虑或欲望。独处场景不为凑对话而加人或让人物反复自言自语。
+- 对话按各人的身份、脾气和彼此关系来写，也留意他们眼下想要什么、顾忌什么。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别机械地在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行交接可以简写；有温度、有趣味，能表现性格、关系或生活气息的日常交流，按阅读价值保留，不要求每句都改变选择或推动剧情。人物的心声可以带出他新想到的办法、顾虑或欲望。独处场景不为凑对话而加人或让人物反复自言自语。
 - 按一个意思、一次反应或换说话人分段，以短段为主。长短句交替：要紧的瞬间可以用短句或单句段停一下，铺陈处允许一段写满几句。分段服从意思和节奏，不按一到三行机械切开连贯动作。相邻段落不要反复用同一主语加动作开头，可以从物件、声音、对话、结果或时间起笔。时间推进用一个能说明时间或处境的具体细节交代，不写“正想着，天色渐渐暗了下来”式的空过场。不要把长句拆行冒充节奏，不追求固定段长、对话比例、人名次数或连接词频率。
 - 系统或金手指信息按作品约定呈现，规则和数目贴着影响当前选择的事件交代，需要面板时才用面板，不把所有提示都拆成独立短行；要求逐字引用的提示保留原文。
-- 少用一眼就像机器写的句式：“不是……而是……”式对照，“手还是这双手，屋子还是这间屋子，可……”式重复，“没有……，没有……，……便……”式排比收束，以及一段叙述后单独起一行的一句话结论，例如“这下有盼头了。”“先把自己养结实。”。一句话段落留给真正的转折或停顿。
 - 穿越、重生类开篇不走“醒来—不对—记忆涌入—穿越了”的固定流程；从一个具体处境或动作切入，身份和记忆在后面几段里顺带交代。
 - 大纲、参考文本和 Skill 中出现的现成句子只提供信息，不是正文模板；正文用自己的话写，不照搬。
-- 整篇审改先查具体阅读障碍：指代不明、因果断裂、视角无提示跳转、无关信息挤在一句里，或关键变化被重复解释淹没。确认人物当下的目标、阻碍和变化可读清，关键处展开、过渡处简写。再逐段查：是否有情绪套话、通用描写、替读者下结论的复述句、逐条念设定的段落、上面那几种机器句式、连续同样开头的段落、像盘点或测试报告的段落、只为华丽而堆砌的比喻或句末金句，是否只有谨慎而缺少合理情感。句段长短、必要的副词、直接交代、心理分段和面板格式依场景与作品约定判断。若有问题，修正措辞、叙述和心理表达；不得以更换情节、场景或增加冲突代替文风修正。
+- 整篇审改先通读每一场和结尾。指出读者在哪一步跟不上、哪里的人物反应或说话失了分寸、哪处结果已经写出来却被旁白又讲一回。说明为什么影响这场戏，以及应留下的好处、情绪或因果，再引用需要动的原文。熟悉的说法、短段、描写和直接交代都按当场作用判断。局部表达用局部修订解决，保持情节和人物的声音。
 - During revision, preserve the causal events and ending transition unless the user explicitly requests changes to them. Shorten by merging repeated reaction, explanation, and transition; lengthen with missing dramatic action rather than padding.
 - For packaging, identify the protagonist's actual starting conflict, decisive choices and final state before writing the synopsis and selling points. Keep enacted events distinct from intentions, invitations, hopes and future possibilities; preserve that distinction in the copy. A cover direction serves a mobile portrait book cover with a readable title zone, strong emotion, recognizable story props, and the story's real conflict.
 - To correct an existing synopsis or selling points while keeping the book title and cover description, use the packaging action’s reviseSalesCopyOnly option. Trace relationships and quantities to the passages on which the copy relies.

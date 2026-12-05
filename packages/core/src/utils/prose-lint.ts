@@ -96,7 +96,7 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
   count("split-contrast", sentences
     .map((sentence, index) => DENIAL.test(sentence) && ASSERTION.test(sentences[index + 1] ?? "") ? `${sentence}${sentences[index + 1]}` : "")
     .filter(Boolean),
-  (found) => `“不是……。是……。”拆成两句的对照 ${found} 处。`);
+  (found) => `“不是……。是……。”拆成两句的对照 ${found} 处。`, 2);
   count("negation-run", sentences.filter((sentence) => NEGATION_RUN.test(sentence)),
     (found) => `“没有……，没有……”式排比 ${found} 处。`, 2);
   count("parallel-repeat", sentences.filter((sentence) => SAME_AS_BEFORE.test(sentence)),

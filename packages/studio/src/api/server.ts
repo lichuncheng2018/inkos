@@ -2779,7 +2779,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       projectRoot: root,
       defaultLLMConfig: currentConfig.llm,
       modelOverrides: currentConfig.modelOverrides,
-      openingReviewEnabled: currentConfig.chapterQuality?.openingReviewEnabled ?? currentConfig.language === "zh",
+      openingReviewEnabled: currentConfig.chapterQuality?.openingReviewEnabled ?? (currentConfig.language === "zh" || undefined),
       chapterQualityLimits: currentConfig.chapterQuality,
       notifyChannels: currentConfig.notify,
       logger,

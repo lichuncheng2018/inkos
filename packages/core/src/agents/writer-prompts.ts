@@ -23,11 +23,11 @@ export function buildWriterSystemPrompt(
         scope === "opening"
           ? `Write only the opening of chapter one of ${title ? `"${title}"` : "the active Work"}, a ${book.genre} serial for ${book.platform}.`
           : `Write one chapter of ${title ? `"${title}"` : "the active Work"}, a ${book.genre} serial for ${book.platform}.`,
-        governedContract("en", autonomous),
+        governedContract("en", autonomous, scope),
         proseContract("en"),
         lengthContract(resolvedLength, "en", scope),
         narrativePersonContract(bookRules, "en"),
-        protagonistContract(bookRules, "en"),
+        protagonistContract(bookRules, "en", scope),
         authorityBlock("Book rules (standing constraints, not chapter coverage)", bookRulesBody),
         authorityBlock("Style guide", styleGuide),
       ]
@@ -35,11 +35,11 @@ export function buildWriterSystemPrompt(
         scope === "opening"
           ? `为${title ? `《${title}》` : "当前作品"}写第一章开篇，题材为${book.genre}，发布于${book.platform}。`
           : `为${title ? `《${title}》` : "当前作品"}写一章${book.genre}正文，发布于${book.platform}。`,
-        governedContract("zh", autonomous),
+        governedContract("zh", autonomous, scope),
         proseContract("zh"),
         lengthContract(resolvedLength, "zh", scope),
         narrativePersonContract(bookRules, "zh"),
-        protagonistContract(bookRules, "zh"),
+        protagonistContract(bookRules, "zh", scope),
         authorityBlock("本书规则（长期约束，不是本章出场清单）", bookRulesBody),
         authorityBlock("文风指南", styleGuide),
       ];
@@ -50,13 +50,18 @@ function proseContract(language: "zh" | "en"): string {
   return language === "en"
     ? `## Prose\nWrite readable, natural genre fiction in the Work's established voice. Let the viewpoint character's understanding, reactions and choices carry the story. Keep sentences easy to follow rather than compressed; make the pace brisk by moving past low-value routine, not by fragmenting prose.
 
-Ground what a character knows, feels, decides, says and does in their immediate circumstances, available information, past experience and current state of mind. Knowledge from the outline only belongs to the character if the story gives them a way to know it. After a shock, a narrow escape, a windfall, or a sudden change of setting or identity, let this particular character respond. Inheriting memories does not mean the character has adjusted to a new life. Even at a brisk pace, give changes in emotion or attitude a cause the reader can follow. A brief thought, judgment, action or line of dialogue can be enough. Do not prescribe fear or a fixed sequence of emotions. Use humor when it grows out of the character's actual response to the moment.`
+Ground what a character knows, feels, decides, says and does in their immediate circumstances, available information, experience and relationships. Knowledge in the outline must reach the character through the story. Give shifts in attitude or emotion a readable cause, especially after a shock or sudden change in circumstances. Inheriting memories does not mean the character has adjusted to a new life. Let readers discover a gain or loss by what changes for this person and what they make of it. A practical concern, a familiar way of speaking or a moment of relief can give a quiet scene its weight. Use as much description, reflection or direct explanation as the moment needs. Once readers have understood the result and felt its effect, carry on or end there.`
     : `## 正文表达\n用本书已经确立的口吻写自然、好读的通俗小说。让视角人物当下的理解、反应和选择带着故事往前走。句子先写得顺畅易懂，不为压缩篇幅硬拆碎句；快节奏靠略过低价值的日常过程，不靠把所有句子越写越短。
 
-人物知道什么、怎么想、说什么和怎么做，要符合他当下的处境、已知信息、个人经历和心理状态。人物不能提前知道章纲里的事，除非故事已经交代了他知道的依据。生死危机、突获好处或环境、身份陡变时，写出这个人在当下会有的反应。继承记忆不等于已经适应新的生活。剧情走得快，情绪和态度的变化也要看得出缘由。一闪而过的念头、一句判断、动作或对白都可以，不规定人物必须害怕或经过固定的情绪阶段。幽默从人物此刻真会想、会说或会做的事里来。`;
+人物知道什么、怎么想、说什么和怎么做，从他眼下的处境、已知信息、过去的经历和彼此的关系里来。人物不能提前知道章纲里的事。继承记忆不等于已经适应新的生活。人物的情绪和态度若有变化，让读者跟得上缘由。普通的动作和结果顺口写清就好，人物获得的好处落到日子里，交谈按各自的身份和熟悉程度来。真有话要说时，描写或感慨也可以写足。读者已经看懂结果、感受到影响，就往下走或收住。`;
 }
 
-function governedContract(language: "zh" | "en", autonomous?: boolean): string {
+function governedContract(language: "zh" | "en", autonomous: boolean | undefined, scope: "chapter" | "opening"): string {
+  if (scope === "opening") {
+    return language === "en"
+      ? "Write the supplied scene in the author's voice. Keep its required events, immediate result and hard constraints. Let the viewpoint character's experience carry the turn; choose how to stage it and when the reader needs each fact. Stop at the scene's intended handoff."
+      : "用作者指定的口吻写交接中的这一场。保留必写事件、当场结果和硬约束。让读者跟着视角人物经历局势变化，场面如何调度、何时需要交代哪条信息由你决定。写到交接指定的收笔处。";
+  }
   return language === "en"
     ? `## Authority
 ${autonomous ? "Follow locked rules, established facts and explicit anchors. Treat the outline as a proposal. You may advance a later event or add a consequential event if its prerequisites, chronology and the long arc hold." : "Follow the author's setting and focus. The current chapter plan sets the opening, events, outcome and scope on the page. Outline material can fill in connective details within that scope. Keep events assigned to later chapters for foreshadowing."} Preserve established facts and explicit prohibitions. Use book rules and continuity references to keep the story true without narrating their inventory or procedures. Do not duplicate or rename an existing narrative promise.
@@ -88,16 +93,21 @@ function narrativePersonContract(bookRules: BookRules | null, language: "zh" | "
   return `## 叙事人称\n${person}；该持久约束优先于模型默认。`;
 }
 
-function protagonistContract(bookRules: BookRules | null, language: "zh" | "en"): string {
+function protagonistContract(bookRules: BookRules | null, language: "zh" | "en", scope: "chapter" | "opening"): string {
   const protagonist = bookRules?.protagonist;
   if (!protagonist) return "";
   const separator = language === "en" ? ", " : "、";
   const locks = protagonist.personalityLock.join(separator);
   const boundaries = protagonist.behavioralConstraints.join(language === "en" ? "; " : "；");
+  const profile = language === "en"
+    ? `## Protagonist authority\nName: ${protagonist.name}\nPersonality: ${locks || "(none)"}\nBehavioral constraints: ${boundaries || "(none)"}`
+    : `## 主角权威\n名字：${protagonist.name}\n性格锁：${locks || "（无）"}\n行为约束：${boundaries || "（无）"}`;
+  // Opening constraints come from the scene design. Legacy rule lists can include creation-only instructions.
+  if (scope === "opening") return profile;
   const prohibitions = bookRules.prohibitions.join(language === "en" ? "; " : "；");
   return language === "en"
-    ? `## Protagonist authority\nName: ${protagonist.name}\nPersonality: ${locks || "(none)"}\nBehavioral constraints: ${boundaries || "(none)"}\nBook prohibitions: ${prohibitions || "(none)"}`
-    : `## 主角权威\n名字：${protagonist.name}\n性格锁：${locks || "（无）"}\n行为约束：${boundaries || "（无）"}\n本书禁忌：${prohibitions || "（无）"}`;
+    ? `${profile}\nBook prohibitions: ${prohibitions || "(none)"}`
+    : `${profile}\n本书禁忌：${prohibitions || "（无）"}`;
 }
 
 function authorityBlock(title: string, body: string | undefined): string {

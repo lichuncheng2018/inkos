@@ -23,6 +23,7 @@ import {
   isProtectedContextSource,
 } from "../utils/context-assembly.js";
 import { writeGovernedRuntimeArtifacts } from "../utils/runtime-writer.js";
+import { productionAuthority } from "../utils/production-authority.js";
 import { estimateTextTokens, type LLMClient } from "../llm/provider.js";
 import type { ContextCompressionCallback } from "../models/context-compression.js";
 import type {
@@ -918,7 +919,8 @@ async function maybeContextSource(
   protection: "protected" | "compressible",
 ): Promise<ContextPackage["selectedContext"][number] | null> {
     const path = join(storyDir, fileName);
-    const content = await readFileOrDefault(path);
+    const raw = await readFileOrDefault(path);
+    const content = fileName === "author_intent.md" || fileName === "book_rules.md" ? productionAuthority(raw) : raw;
 
     if (!content) return null;
 
@@ -940,7 +942,7 @@ async function maybeOutlineSectionSources(
   outlineSectionSelector?: OutlineSectionSelector,
 ): Promise<ContextPackage["selectedContext"]> {
     const path = join(storyDir, fileName);
-    const content = await readFileOrDefault(path);
+    const content = productionAuthority(await readFileOrDefault(path));
 
     if (!content) return [];
 

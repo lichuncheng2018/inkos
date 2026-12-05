@@ -7,11 +7,11 @@ import {join} from 'node:path';
 import {createWorkManifest,saveWorkManifest} from '../harness/work-store.js';
 import {syncWorkSourceArtifacts} from '../harness/source-sync.js';
 import {withExecutionEvidence} from '../harness/execution-evidence.js';
-import {CHAPTER_CANON,CHAPTER_OUTCOME,CHAPTER_TIMELINE,ContinuityAuditor} from '../agents/continuity.js';
+import {CHAPTER_CANON,CHAPTER_MOMENTUM,CHAPTER_OUTCOME,CHAPTER_TIMELINE,ContinuityAuditor} from '../agents/continuity.js';
 import {createLLMClient} from '../llm/provider.js';
 import {TurnArtifactDeliveries} from '../agent/turn-completion.js';
 import {ActionResultSchema} from '../harness/contracts.js';
-import {fixtureToolCalls,isReviewReadback} from './tool-call-fixtures.js';
+import {fixtureCausality,fixtureToolCalls,isReviewReadback} from './tool-call-fixtures.js';
 import {resolveOperationEvidence} from '../harness/operation-receipts.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 
@@ -30,13 +30,14 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
     const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
     const findings = [
       observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+      observe(CHAPTER_MOMENTUM, "resolved", [current]),
     ];
     if (!isReviewReadback(body.messages)) calls.set(name, body.messages);
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
       tool_calls: fixtureToolCalls(name, timeline ? { assessment: "resolved", summary: name, sourceRefs: [current, before],
         sameSceneEventPairs: [{ previousDayLine: 1, severalDaysBackLine: 3 }] }
-        : { summary: name, observations: findings }, name, body.messages),
+        : name === 'submit_chapter_causality' ? fixtureCausality() : { summary: name, observations: findings }, name, body.messages),
     } }] }));
   });
   server.listen(0, "127.0.0.1");
@@ -48,7 +49,7 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
     const result = await new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() }).auditChapter("", draft, 2, undefined, {
       language: "zh", contextPackage: { chapter: 2, selectedContext: [] }, autonomous: true, publication: { previousChapter: preceding },
     });
-    expect([...calls.keys()]).toEqual(["submit_chapter_review", "submit_chapter_timeline"]);
+    expect([...calls.keys()]).toEqual(["submit_chapter_review", "submit_chapter_causality", "submit_chapter_timeline"]);
     expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain(preceding);
     expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain('retrospectiveLines');
     expect(result.observations).toContainEqual(expect.objectContaining({
@@ -66,9 +67,15 @@ it('reviews a native chapter against its episode baseline and prevents delivery 
  const root=await mkdtemp(join(tmpdir(),'inkos-chapter-scope-'));const inputs:any[]=[];
  const server=createServer(async(req,res)=>{
   const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  const input=JSON.parse(body.messages.findLast((m:any)=>m.role==='user').content);if(!isReviewReadback(body.messages))inputs.push(input);
+  const name=body.tools[0].function.name;
+  if(name==='submit_chapter_causality'){
+   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,fixtureCausality(3),'causality',body.messages)}}]}));
+   return;
+  }
+  const input=body.messages.filter((m:any)=>m.role==='user'&&m.content.startsWith('{')).map((m:any)=>JSON.parse(m.content)).find((m:any)=>m.comparison);
+  if(!isReviewReadback(body.messages))inputs.push(input);
   const observation={code:'FIXTURE_EDIT_SCOPE',category:'scope',assessment:inputs.length===1?'issue':'resolved',summary:'Fixture scope assessment against before/current source.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1},{sourceId:input.comparison.sourceId,startLine:1,endLine:1}]};
-  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(body.tools[0].function.name,{summary:'Scoped chapter review.',observations:[observation]},'review-'+inputs.length,body.messages)}}]}));
+  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,{summary:'Scoped chapter review.',observations:[observation]},'review-'+inputs.length,body.messages)}}]}));
  });server.listen(0,'127.0.0.1');await once(server,'listening');
  try{
   await saveWorkManifest(root,createWorkManifest({id:'book',title:'Gallery',profileId:'longform-novel',language:'en'}));await mkdir(join(root,'works/book/source/chapters'),{recursive:true});

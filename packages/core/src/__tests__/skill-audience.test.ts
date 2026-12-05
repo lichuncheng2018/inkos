@@ -109,7 +109,7 @@ describe("built-in long-form skills by audience", () => {
   it("hands the prose writer the prose craft without planning, review or settlement material", async () => {
     const { skills } = await loadAvailableAgentSkills({ projectRoot: "" });
     const craft = skills.find((skill) => skill.id === "inkos-long-writing")!;
-    const voice = skills.find((skill) => skill.id === "inkos-ziling-style")!;
+    const voice = skills.find((skill) => skill.id === "inkos-author-style")!;
     const [writer] = (await hydrateActivatedSkillGuidance([{ skill: craft, resources: [] }], "写下一章", "writer"))!;
     expect(writer!.skill.body).toContain("### 中文正文");
     expect(writer!.skill.body).not.toContain("## Chapter planning");
@@ -124,29 +124,31 @@ describe("built-in long-form skills by audience", () => {
     expect(settler!.resources.map((resource) => resource.path)).toEqual(["references/state-projection.md"]);
 
     const writerVoice = skillBodyForAudience(voice.body, "writer");
-    expect(writerVoice).toContain("## 叙述口吻");
-    expect(writerVoice).toContain("突破、瓶颈、悟法");
-    expect(writerVoice).not.toContain("修炼用时间一笔带过");
+    expect(writerVoice).toContain("## 语言与叙述");
+    expect(writerVoice).toContain("允许省略主语");
+    expect(writerVoice).toContain("## 节奏与爽点");
+    expect(writerVoice).toContain("### 作者亲写《先买卡》节选");
+    expect(writerVoice).toContain("### 作者确认的自动修炼段落");
     expect(writerVoice).not.toContain("## 审稿与修订");
-    // Settlement records facts plainly; the comic voice has nothing to tell it.
-    expect(skillBodyForAudience(voice.body, "settler")).not.toContain("## 招牌手法");
+    // Settlement records facts plainly; the author voice has nothing to tell it.
+    expect(skillBodyForAudience(voice.body, "settler")).not.toContain("## 语言与叙述");
     const reviewerVoice = skillBodyForAudience(voice.body, "reviewer");
     expect(reviewerVoice).toContain("## 审稿与修订");
-    expect(reviewerVoice).toContain("修仙质感");
-    expect(reviewerVoice).toContain("有效铺垫和斗法过程按这场的分量留足");
+    expect(reviewerVoice).toContain("真正需要处理的是");
+    expect(reviewerVoice).toContain("先按整场阅读效果判断");
     for (const audience of ["writer", "reviser", "reviewer"]) {
       const body = skillBodyForAudience(voice.body, audience);
-      expect(body).toContain("普通正文每段最多80字");
-      expect(body).toContain("一段陈述正文只在段末放一个句号");
-      expect(body).toContain("普通交代直接转述");
-      expect(body).toContain("半角直双引号");
+      expect(body).toContain("句式、段长服从意思和阅读节奏");
+      expect(body).not.toContain("一段陈述正文只在段末放一个句号");
+      expect(body).toContain("普通交接可以转述");
+      expect(body).toContain("不是一套引号、面板或数字规范");
     }
     const plannerVoice = skillBodyForAudience(voice.body, "planner");
-    expect(plannerVoice).toContain("先排读者最等着看的关键一幕");
+    expect(plannerVoice).toContain("一章可以围绕一件要紧事，也可以连续推进多个相互关联的有效事件");
     expect(plannerVoice).not.toContain("普通正文每段最多80字");
     expect(plannerVoice).not.toContain("半角直双引号");
-    expect(writerVoice).toContain("章纲不是按顺序念的清单");
-    expect(writerVoice).toContain("念头从刚发生的事里来");
+    expect(plannerVoice).not.toContain("### 作者亲写《先买卡》节选");
+    expect(writerVoice).toContain("念头从人物的经历和当下处境里来");
   });
 
   it("leaves the check for a chapter told at one even temperature to the reviewer", async () => {

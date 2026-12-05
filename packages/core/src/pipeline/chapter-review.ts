@@ -1,4 +1,4 @@
-import { CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, PROCEDURE_DISPLACES_SCENE, PROSE_READABILITY, SCENE_STRUCTURE_ISSUE, type AuditResult, type PublicationReview } from "../agents/continuity.js";
+import { CHAPTER_CAUSALITY, CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, PROCEDURE_DISPLACES_SCENE, PROSE_READABILITY, SCENE_STRUCTURE_ISSUE, type AuditResult, type PublicationReview } from "../agents/continuity.js";
 import type { Observation } from "../models/observation.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -46,7 +46,11 @@ export function selectProseCleanupTargets(content: string, chapterNumber: number
   return { findings, targetLines: mergeReviewRanges(ranges) };
 }
 
-export type ChapterReviewRoute = "local" | "structural" | "canon" | "execution" | "subjective" | "ignore";
+export type ChapterReviewRoute = "local" | "structural" | "causal" | "canon" | "execution" | "subjective" | "ignore";
+
+export function isCausalityDetail(observation: Pick<Observation, "code">): boolean {
+  return observation.code.startsWith(`${CHAPTER_CAUSALITY}-`);
+}
 
 /** Route evidence-backed review findings without allowing one class to impersonate another. */
 export function routeChapterReviewFinding(observation: Observation): ChapterReviewRoute {
@@ -55,8 +59,44 @@ export function routeChapterReviewFinding(observation: Observation): ChapterRevi
   if (observation.code === CHAPTER_PLAN_DEVIATION || observation.category === "scope") return "canon";
   if (observation.code === PROCEDURE_DISPLACES_SCENE || observation.code === PROSE_READABILITY || observation.code.startsWith(`${PROSE_READABILITY}-`)) return "local";
   if (observation.code === CHAPTER_STRUCTURE_ISSUE || observation.code === SCENE_STRUCTURE_ISSUE) return "structural";
+  // A causal gap is repaired in place. It must not trigger a scene restructure.
+  if (isCausalityDetail(observation)) return "causal";
+  if (observation.code === CHAPTER_CAUSALITY) return "ignore";
   if (observation.assessment === "issue" || observation.assessment === "observation") return "subjective";
   return "ignore";
+}
+
+/** Bind a cited reference to its passage, preferring the reviewer's own line range over a repeated quote. */
+function locateCitedPassage(content: string, reference: { quote: string; startLine?: number; endLine?: number }) {
+  const lines = content.split(/\r?\n/u);
+  if (reference.startLine !== undefined && reference.endLine !== undefined
+    && reference.startLine >= 1 && reference.endLine >= reference.startLine && reference.endLine <= lines.length) {
+    const quote = lines.slice(reference.startLine - 1, reference.endLine).join("\n");
+    if (quote === reference.quote) return { quote, startLine: reference.startLine, endLine: reference.endLine };
+  }
+  const start = content.indexOf(reference.quote);
+  if (start < 0 || content.indexOf(reference.quote, start + 1) !== -1) return undefined;
+  const startLine = content.slice(0, start).split("\n").length;
+  return { quote: reference.quote, startLine, endLine: startLine + reference.quote.split("\n").length - 1 };
+}
+
+/** Select causal findings and split the ones whose cited passage cannot be bound to a safe edit. */
+export function selectCausalReviewTargets(content: string, chapterNumber: number, review: AuditResult) {
+  const sourceId = `chapter-${chapterNumber}`;
+  const contentHash = chapterReviewContentHash(content, chapterNumber);
+  const findings: Array<Observation & { evidence: string[] }> = [];
+  const untargeted: Observation[] = [];
+  const ranges: TextEditRange[] = [];
+  for (const observation of review.observations) {
+    if (routeChapterReviewFinding(observation) !== "causal" || observation.assessment !== "issue"
+      || (observation.targetHash && observation.targetHash !== contentHash)) continue;
+    const located = (observation.sourceRefs ?? []).flatMap((reference) =>
+      reference.sourceId === sourceId && reference.quote.trim() ? [locateCitedPassage(content, reference)].filter(Boolean) : []);
+    if (!located.length) { untargeted.push(observation); continue; }
+    for (const passage of located) ranges.push({ startLine: passage!.startLine, endLine: passage!.endLine });
+    findings.push({ ...observation, evidence: located.map(passage => passage!.quote) });
+  }
+  return { findings, untargeted, targetLines: mergeReviewRanges(ranges) };
 }
 
 /** Select only chapter/scene structural findings with unambiguous current-draft evidence. */
@@ -73,10 +113,13 @@ export function selectStructuralReviewTargets(content: string, chapterNumber: nu
 export function selectChapterCleanupTargets(content: string, chapterNumber: number, review: AuditResult) {
   const scenes = selectStructuralReviewTargets(content, chapterNumber, review);
   const prose = selectProseCleanupTargets(content, chapterNumber, review);
+  const causal = selectCausalReviewTargets(content, chapterNumber, review);
   return {
-    findings: [...scenes.findings, ...prose.findings],
-    targetLines: mergeReviewRanges([...scenes.targetLines, ...prose.targetLines]),
+    findings: [...scenes.findings, ...causal.findings, ...prose.findings],
+    targetLines: mergeReviewRanges([...scenes.targetLines, ...causal.targetLines, ...prose.targetLines]),
+    cleanupQuotes: prose.findings.flatMap(finding => finding.evidence),
     restructureScenes: scenes.findings.length > 0,
+    untargetedCausal: causal.untargeted,
   };
 }
 

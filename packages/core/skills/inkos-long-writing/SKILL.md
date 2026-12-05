@@ -25,7 +25,7 @@ Load `references/foundation-design.md` while creating or rebuilding a book found
 
 - Before listing scenes, follow the author's required events, order and protected facts. When the work uses an approved chapter plan, keep its opening, events and outcome in the assigned chapter. In autonomous writing, an outline proposal can move or be compressed when the author's anchors, necessary causes and the long arc still hold. Open where readers can see the book's promise at work, and state the concrete change as the chapter goal. In chapter one, carry any promised or assigned payoff through to the result actually happening on the page.
 - The writer gives every line of the memo about the same room, so the shape of the memo becomes the shape of the chapter. A dated list of small events comes out as a summary of days. A list of trips, tidying and confirmations comes out as a ledger. One line is one change in the situation; steps of the same errand stay on that line. Group events into scenes where action, pressure and consequence belong together. Do not prescribe a fixed scene count or divide the target into per-scene amounts. The chapter target and any hard range apply to the chapter as a whole; scene length follows the weight of events and the completeness of their causes and consequences. Keep routine transitions brief. Do not invent errands to reach the target, and do not schedule the chapter by word count.
-- Every scene advances the goal, obstructs it, or shows its result or cost. Leave out events that do none of these, including side errands added only for texture.
+- Every scene advances the goal, obstructs it, or shows its result or cost. A quieter exchange can also earn its place by revealing character, relationship or atmosphere when that has real reading value. Leave out routine side errands added only to fill space.
 - When several events of one kind fall in the same chapter, play out the one whose outcome matters. Mention the rest together if they change what the character knows, has, or does next. Skip them when the reader already has the result.
 - Side characters arrive with their own wants, and their business touches the goal. Plan what each person needs from the exchange. If a rule, price, quantity or deadline affects a choice, give the figure and unit that matter. Pass over routine directions, reporting and acknowledgments when they have no bearing on the scene.
 - Show the decisive step that produces the outcome. If it depends on what the character feels, notices or understands, include the particular change that makes the next action possible.
@@ -45,7 +45,7 @@ Give readers the details they need to follow the action, understand a choice or 
 
 ### 中文正文
 
-按作品约定的口吻写。用词朴素、口语自然，用常用词把人、事和因果说清楚，设定专名保持准确。让读者跟着人物当下能察觉、能知道的事，看到关键选择和结果。
+按作品约定的口吻写。用词朴素、口语自然，用常用词把人、事和因果说清楚，设定专名保持准确。让读者跟着人物当下能察觉、能知道的事，看到关键选择和结果。人物之间的熟悉、顾虑和关心可以从一句普通的话或一次自然的反应里透出来。得失写到这个人确实感受到了什么、原先哪件难事现在能怎么办；细节和感慨由场面决定。
 
 <!-- audience: reviser -->
 ## Prose
@@ -53,9 +53,9 @@ Give readers the details they need to follow the action, understand a choice or 
 - Write consequential scenes as things that happen in front of the reader: who is there, what each of them wants, what is said and done, and what comes of it. Reveal setting and backstory through action, evidence, dialogue, and sensory particulars. A synopsis or an analysis does not stand in for a scene.
 - Give readers the details they need to follow the action, understand a choice or feel what matters to the character. Once the point lands, move on.
 - Control information through what the viewpoint character can perceive and knows at that moment. While an urgent action is in progress, stay with the immediate decision, response and result. Let later concerns enter when they matter to what the character does. Leave what the action or dialogue already makes clear for the reader to take in. Deepen open questions through concrete evidence and do not manufacture twists by hiding facts the viewpoint should know.
-- In an exchange, each reply that matters changes leverage, reveals a constraint, creates a debt, or forces a choice. Subtext comes from what a character risks by speaking, withholding, or changing the subject.
+- Give speakers their own reasons for talking. A reply can show the trust, awkwardness or care between them, as well as change a choice. Give routine information in the form that suits the exchange.
 - Prefer concrete verbs, observable reactions, distinct voices, and readable paragraph rhythm over narrator conclusions, repeated hedges, decorative description, or synchronized crowd reactions.
-- When the result the chapter has been building toward arrives, give it the most room: show it happening in front of the viewpoint character. Include how they take it in only when that response changes what they do next or is needed to understand the result. When a cheat, system or helper does the work, stay with the result they can perceive. Follow a gain, cost or next choice only when the result creates one. Skip routine follow-through when the next meaningful moment is clear.
+- When the result the chapter has been building toward arrives, give it the most room: show it happening in front of the viewpoint character. Give their response room when it lets the reader feel what changed in their life, understand them better, or follow their next choice. When a cheat, system or helper does the work, stay with the result they can perceive. Follow a gain, cost or next choice only when the result creates one. Skip routine follow-through when the next meaningful moment is clear.
 - When several events of one kind fall in a chapter, play out the first or the weightiest and fold the rest together, keeping the one thing that differs in each. The character's response moves on each time instead of repeating in the same sentence shape.
 - End a chapter after a material change or fresh pressure, not with a mechanical cliffhanger formula. Show the after-effect of major payoffs before starting another escalation cycle.
 - Sentences in the memo, the references and the Skills supply information; the prose says it in its own words. Planning terms and rule-book wording become what this character would say to this person in this situation.
@@ -75,8 +75,8 @@ Give readers the details they need to follow the action, understand a choice or 
 - 眼前有急事就先写他这一轮怎么应对、结果怎样。正在打斗、追赶、救人或应付眼前的问话时，只带会影响这一步的念头与信息。身世、旧事和之后的盘算，等人物顾得上、碰到相关的事再写。作者要求当场发生的提示、选择和结果照常写出来。
 - 情感要有因由，主要通过处境和动作带出来：人物做了什么、停在哪里、注意到什么、说了什么，需要时再直接点明一句感受。得了好处时的喜悦、期待和轻松照常写；警惕和克制要有当下的具体理由。反应要专属于这个人和这件事。换到哪本书、哪个人身上都成立的身体反应（呼吸、心跳、出汗、喉咙这一类）不拿来报情绪：处境和念头已经让读者明白他的情绪，这一句直接删；还不明白，换成他此刻真会做的事或真会冒出来的那句话。需要蓄势时可以把关键反应留到末句，不要求每段都后置情绪或用重句收尾。
 - 心理活动用人物当下会想的话，带他自己的口气：嘀咕、自嘲、算小账、简短自问，围绕眼前的得失、疑问、愿望或决定。现代经验和对自己“开挂”的自知，落到人物自己的具体经历上。心理描写随意思和停顿分段，不要求一律独立成行。
-- 对话按各人眼下想要什么、顾忌什么来写，说法贴合各自的身份和脾气。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行问答一句带过，答案会改变选择时才写出有用的细节，别让人物替作者念设定。人物的心声可以带出他新想到的办法、顾虑或欲望。独处的场景不为凑对话加人。
-- 按一个意思、一次反应或换说话人分段，以短段为主，长短句交替：要紧的瞬间用短句或单句段停一下，铺陈处一段可以写满几句。分段服从意思和节奏，不按一到三行机械切开连贯动作。避免相邻几段反复用同一主语加动作起笔，不为句式变化刻意换词；单句成段留给真正的转折或停顿。
+- 对话按各人的身份、脾气和彼此关系来写，也留意他们眼下想要什么、顾忌什么。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别机械地在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行交接可以简写；有温度、有趣味，能表现性格、关系或生活气息的日常交流，按阅读价值保留，不要求每句都改变选择或推动剧情。人物的心声可以带出他新想到的办法、顾虑或欲望。独处的场景不为凑对话加人。
+- 按一个意思、一次反应或换说话人分段，以短段为主，长短句交替：要紧的瞬间可以用短句或单句段停一下，普通叙述中的自然停顿也可以单句成段，铺陈处一段可以写满几句。分段服从意思和节奏，不按一到三行机械切开连贯动作。避免相邻几段反复用同一主语加动作起笔，不为句式变化刻意换词。
 - 系统或金手指信息按作品约定呈现，规则和数目贴着影响当前选择的事件交代，需要面板时才用面板，不把所有提示都拆成独立短行；要求逐字引用的提示保留原文。
 - 人物照常做事时顺带看出变化，比如搬得动东西了、听得清隔壁的动静了。用户或章纲没有要求时，不为解释设定专门编排实验、核验或仪式。
 - 一章的头几行里已经有事发生，读者知道这个人眼下的麻烦或想要的东西；环境、醒来的过程和身体感觉等用得上时再写。穿越、重生类开篇从一个具体的处境或动作切入，身份、记忆和系统规则按眼前行动需要交代，不挤在同一句里，也不为补感觉延迟作者要求的系统激活与首次兑现。
@@ -94,21 +94,13 @@ Read the chapter the way its reader will before measuring it against the plan. R
 - Continuity: facts, time, places, resources, who knows what, and the state of open promises agree with the governed context and earlier chapters. Figures reconcile.
 - The goal: by the end of the chapter the protagonist has gained something the reader can see. Verify any required outcome in the approved chapter plan. In autonomous writing, a development can depart from the proposed direction when canon, explicit anchors and the long arc hold. Name passages with no reading or story value.
 - Scenes: the turning points are played out as scenes. Report passages that summarise day after day, restate an account already given, or extend sensation and reflection without changing a choice, revealing pressure or making a consequential process legible.
-- Movement: the reader's feeling rises and falls with the events. Report a payoff or a blow told in the same even tone as routine business, a gain that brings no pleasure or a danger that brings no fear, a turning point nobody present reacts to, and a chapter whose scenes all run at one temperature.
+- Movement: the reader's feeling rises and falls with the events. Report a material change that gets swallowed by routine or explanation. Judge the person’s response by their character and circumstances; earned composure, uncomplicated pleasure and relief all count.
 - Characters act from what they want, know and can afford. Nobody turns careless or competent because the plot needs it.
 - Voice: one narrating voice through the chapter, the one the Work has chosen — the user's instruction, then the author's stated intent, then the style guide, then the active voice Skill. What that voice allows is not a defect.
 - 中文行文：指出具体的阅读障碍，例如指代不明、因果断裂、视角无提示跳转、无关信息挤在一句里，或关键变化被重复解释淹没。检查人物当下的目标、阻碍和变化是否可读清，关键处是否展开、过渡处是否简写。句段长短、必要的副词、直接交代、心理分段和面板格式依场景与作品约定判断，不把默认技巧当作每句必守的模板。
 - Diagnose the smallest layer that actually causes a problem. A formatting failure is not evidence that the prose is bad.
 
-中文正文里常见的机器痕迹，见到就按原文行报出：
-
-- 情绪套话：心跳加速、深吸一口气、倒吸一口凉气、嘴角露出一丝笑意、眼前一亮、猛地睁开眼、愣住了、强迫自己冷静；为一种情绪配一整套呼吸、指节、喉头和肌肉的细描；一处反应接一处身上的小感觉（耳根发热、心里一热、指尖一僵、背后冒汗、胸口一松）来报情绪；替人物写一段想来想去、自己宽慰自己的心理，而那里本可以让他对人说一句话；只有谨慎而没有合理的情感。
-- 通用描写：放进任何一本书都成立的“破旧的屋顶”“粗糙的衣服”“头痛欲裂”；只为华丽而堆砌的比喻；矛盾意象、营业口吻和管理术语。
-- 替读者下结论：描写或算账之后补一句“就这些了”“这账算得明明白白”“这就是他的全部家当”；一段叙述后单独起一行的一句话结论；句末金句。
-- 机器句式：“不是……而是……”式对照，“手还是这双手，屋子还是这间屋子，可……”式重复，“没有……，没有……，……便……”式排比收束。
-- 念账和念设定：把一整套规则一句一段念出来；同一笔账换一种清单重复登记；把账本、规划、验收用语照搬成正文；像盘点或测试报告的段落。
-- 节奏：连续几段用同一主语加动作起笔；把长句拆行冒充节奏；“正想着，天色渐渐暗了下来”式的空过场；“醒来—不对—记忆涌入—穿越了”的固定开篇流程。
-- 人物：人人说俏皮话或警句；替人物写复盘报告、抽象的人生判断；“穿越必有金手指”之类人人都能写的话；每个念头都套职业比喻。
+中文审稿先读完一场：人说的话像他会对这个人说的吗，结果到了以后读者能不能体会到它的分量？若有重复解释或防御性复盘，指出前文哪里已经把事说清，和多出来的文字怎样冲淡了场面。原文行号只用来定位要修的部分。合人物的惯用语、自然的身体反应、短段或直接概述，都看当时能起什么作用。
 
 Load `references/reader-contract-and-progression.md` while reviewing chapters.
 

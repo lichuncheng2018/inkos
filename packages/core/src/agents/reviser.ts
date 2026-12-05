@@ -460,14 +460,14 @@ function rangeRewriteRequest(
       ? [
           `[Passage ${position + 1}]`,
           before && `Before it (stays as it is):\n${before}`,
-          `Rewrite this:\n${span.content.trim()}`,
+          `Passage to edit:\n${span.content.trim()}`,
           span.canOmit && `If this entire passage repeats what the reader already knows or adds only routine detail, and removing it loses no fact or consequence the scene needs, you may return only ${OMIT_PASSAGE} for this passage.`,
           after && `After it (stays as it is):\n${after}`,
         ]
       : [
           `【第${position + 1}处】`,
           before && `上文（不改）：\n${before}`,
-          `原文（重写这一段）：\n${span.content.trim()}`,
+          `需修改的原文：\n${span.content.trim()}`,
           span.canOmit && `若整处只有重复解释或无用过场，直接跳过仍能看清发生了什么，也没有丢掉必要事实或后果，可在这一处只交 ${OMIT_PASSAGE}。`,
           after && `下文（不改）：\n${after}`,
         ]).filter(Boolean).join("\n\n");
@@ -489,7 +489,7 @@ function rangeRewriteRequest(
         [
           "- Write only the prose that replaces what is marked for rewriting, as plain text: no explanation, heading, quotation wrapper or code fence, and do not copy in the text before or after it.",
           ...(several ? [`- Put a line reading [Passage N] before each one and give all ${spans.length} in order.`] : []),
-          "- Keep the narrator's voice and join the lines on either side naturally. Do not repeat what they already tell.",
+          "- Follow the requested or established voice and join the lines on either side naturally. Read the whole exchange before changing a line. Preserve what the characters mean to each other and what the reader still needs to learn.",
           "- Facts, figures, names and events stay. Text quoted verbatim in the story, such as system notices, stays word for word.",
           cleanup ? `- Keep only what the scene needs.${bounds ? ` Combined replacement length for the chapter's hard limits: ${bounds}.` : ""}` :
             `- Length: about that of the original unless the request says otherwise${current === undefined ? "." : ` (the original ${several ? "passages come" : "comes"} to ${current} ${budget!.countingMode === "en_words" ? "words" : "characters"})${bounds ? `; the replacement in total: ${bounds}.` : "."}`}`,
@@ -503,7 +503,7 @@ function rangeRewriteRequest(
         [
           "- 只写用来替换“原文”的正文，直接写：不解释，不加标题、引号包裹或代码块，上文和下文不要抄进来。",
           ...(several ? [`- 每一处前面单独一行写【第N处】，按顺序把${spans.length}处给全。`] : []),
-          "- 沿用人物和叙述者的口气，让上下文自然接上。上下文已经交代清楚的事省掉。",
+          "- 按本次要求或作品约定的口吻接好上下文。改一句前先读完整场，听清这句话是说给谁的，保留人物之间的意味和读者还需要知道的事。",
           "- 事实、数字、人名和事件不变；系统提示这类在故事里原样出现的文字逐字保留。",
           cleanup ? `- 只留下这场戏用得上的内容。${bounds ? `按全章硬性上下限折算，替换文字合计${bounds}。` : ""}` :
             `- 篇幅：请求没有另外要求时和原文相当${current === undefined ? "。" : `（原文${several ? "这几处合计" : ""}${current}${budget!.countingMode === "en_words" ? "词" : "字"}）${bounds ? `；替换文字合计${bounds}。` : "。"}`}`,
@@ -622,8 +622,8 @@ function buildRevisionProtocol(
 ): string {
   const modes: Record<ReviseMode, { readonly en: string; readonly zh: string }> = {
     polish: { en: "Edit wording only; keep facts, events, characters, and causality.", zh: "只改文字表面，保持事实、事件、人物和因果。" },
-    rewrite: { en: "Rewrite the affected passages; rewrite the whole chapter only when the instruction spans it. Write rewritten passages anew from the source facts instead of reusing source sentences, except text that must stay verbatim such as system prompts. Keep the actions and terms that change a decision; routine procedure or reference facts that need not be revealed here may be passed over without changing what is true.", zh: "重写受影响段落；只有要求跨越整章时才重写整章。重写的段落以原文为事实来源重新写出，不沿用原句；系统提示等必须逐字保留的内容除外。改变人物决定的动作、条件要留；例行流程和不必在此揭示的备查事实可以带过，不等于改动事实。" },
-    rework: { en: "Scenes and conflict may be restructured within the supplied authority. Write restructured passages anew from the source facts instead of reusing source sentences, except text that must stay verbatim such as system prompts.", zh: "可在输入权威范围内重构场景与冲突。重构的部分以原文为事实来源重新写出，不沿用原句；系统提示等必须逐字保留的内容除外。" },
+    rewrite: { en: "Rewrite the affected passages; rewrite the whole chapter only when the instruction spans it. Use the source for story facts. Keep wording that already serves the scene and text that must stay verbatim, such as system prompts. Keep the actions and terms that change a decision; routine procedure or reference facts that need not be revealed here may be passed over without changing what is true.", zh: "重写受影响段落；只有要求跨越整章时才重写整章。以原文为事实来源，同时保留已经自然、有效的表达。系统提示等须原样出现的文字逐字保留。改变人物决定的动作、条件要留；例行流程和不必在此揭示的备查事实可以带过，不等于改动事实。" },
+    rework: { en: "Scenes and conflict may be restructured within the supplied authority. Use the source for story facts and carry over effective reactions and wording where they still fit. Keep text that must stay verbatim, such as system prompts.", zh: "可在输入权威范围内重构场景与冲突。以原文为事实来源，原来有效的人物反应和表达能接上就留。系统提示等须原样出现的文字逐字保留。" },
     "anti-detect": { en: "Preserve story facts and causality while restating every sentence: vary sentence shape, word order, wording and paragraphing, and keep no source sentence except text that must stay verbatim such as system prompts.", zh: "保持剧情事实和因果，逐句换一种说法重新写：句式、语序、用词和分段都要变化，不保留原句；系统提示等必须逐字保留的内容除外。" },
     "spot-fix": { en: "Select only the source line ranges needed for the local request, then replace those ranges while preserving surrounding text. If the request flags passages as machine-like or suspected, first find what makes each one read that way, using the activated Skill's revision method, and repair that cause where it sits rather than rewording around it. The result is what the character is doing, seeing, or saying right now — not a ledger, rule sheet, or later projection — and keeps facts, numbers, names, and events.", zh: "先选择局部请求涉及的原文行范围，再替换这些范围，保留范围外正文。若请求标出检测为机器或疑似的段落，先按已激活 Skill 的修订方法找出每一处读着像机器写的具体原因，在原处对症重写，不是换个说法绕过去。写出来是人物此刻在做什么、看见什么、跟谁说话，不要写成流水账、规则清单或事后推演；事实、数字、人名和事件保持不变。" },
   };
@@ -639,8 +639,8 @@ function buildRevisionProtocol(
     },
   } as const;
   const expressionContract = language === "en"
-    ? "Source wording is not style authority. Apply the user's target style first, then the Work's style guide, then the active Skill's defaults. Preserve an old voice only when the user has explicitly chosen it. A prose-only revision may change narration, emotional expression, inner speech, sentence structure and paragraphing throughout the requested scope without changing story facts. Planning, inventory and validation language constrain facts; they are not prose templates."
-    : "原文措辞不是文风权威。表达优先服从用户指定的目标文风，其次是作品文风指南，再其次是已激活 Skill 的默认表达；只有用户明确选定的旧口吻才需要保留。只改文字也允许在请求范围内重写叙述、情感表达、心理活动、句式和分段，同时保持剧情事实。规划、账本与验收用语约束事实，不作为正文表达模板。";
+    ? "Use the author’s current style direction first, then the Work’s stated intent, style guide and book rules, then the active voice Skill and general writing defaults. Judge the cited passage in the full scene. Repair the cause, keeping the living detail, humor or direct feeling that already works. A repeated explanation can simply go when the scene already carries the fact. Keep the story and respect the authorized edit scope."
+    : "采用作者当次要求的文风，再依次参考作品的作者意图、文风指南、书规文风条款、已激活的文风 Skill 和通用默认。把指出的问题放回整场戏修，留住原来有用的生活细节、合口气的玩笑和直接的情感。读者已经知道的事，删掉重复说明就可以。保持剧情事实，在本次授权范围内改。";
   return language === "en"
     ? `Revise with the activated professional Skill and governed context. ${modes[mode].en}\n\n${expressionContract}\n\n${deliveries[delivery].en}`
     : `按已激活的专业 Skill 和 governed context 修订。${modes[mode].zh}\n\n${expressionContract}\n\n${deliveries[delivery].zh}`;

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { prepareWorkerMessages, type AgentContext } from "../agents/base.js";
-import { CHAPTER_STRUCTURE_ISSUE, SCENE_STRUCTURE_ISSUE, ContinuityAuditor } from "../agents/continuity.js";
+import { CHAPTER_CAUSALITY, CHAPTER_STRUCTURE_ISSUE, SCENE_STRUCTURE_ISSUE, ContinuityAuditor } from "../agents/continuity.js";
 import { ChapterPlanReviewerAgent } from "../agents/chapter-plan-reviewer.js";
 import { ComposerAgent } from "../agents/composer.js";
 import { PlannerAgent } from "../agents/planner.js";
@@ -514,13 +514,19 @@ it.each([true, false])("replans a structural chapter once and gates persistence 
   expect(await readFile(join(bookDir, "story/runtime/chapter-0001.plan.json"), "utf8")).toContain("conceals the duplicate");
 });
 
-it("rechecks and persists the final opening after one bounded rewrite", async () => {
+it("rechecks the final opening after one bounded local revision and retains the continuation", async () => {
   const { root, id, state } = await createRunnerWork({ persistedPlan: true });
-  const initial = "林舟先听见门外的剑鸣。";
-  const final = "剑光劈到门前，林舟抬盾挡住了第一剑。";
+  const opening = "林舟先听见门外的剑鸣。".padEnd(515, "声");
+  const continuation = "\n\n门里的人把热水搁到凳上。";
+  const initial = opening + continuation;
+  const final = "剑光劈到门前，林舟抬盾挡住了第一剑。" + continuation;
   const writer = vi.spyOn(WriterAgent.prototype, "writeChapter")
-    .mockResolvedValueOnce({ ...chapterOutput(1), content: initial })
-    .mockResolvedValueOnce({ ...chapterOutput(1), content: final });
+    .mockResolvedValue({ ...chapterOutput(1), content: initial });
+  const reviser = vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockImplementation(async (_dir, source, _chapter, _findings, _mode, _genre, options) => {
+    expect(options?.targetLines).toEqual([{ startLine: 1, endLine: 1 }]);
+    expect(options?.instruction).toContain("卖点通过动作出现");
+    return { revisedContent: source.replace(opening, final.slice(0, -continuation.length)), wordCount: 2 };
+  });
   vi.spyOn(ContinuityAuditor.prototype, "auditChapter").mockImplementation(async (_dir, content) => ({
     summary: "Checked the current chapter.", reviewedContentHash: chapterReviewContentHash(content, 1), observations: [],
   }));
@@ -530,12 +536,41 @@ it("rechecks and persists the final opening after one bounded rewrite", async ()
 
   const [result] = await fixturePipeline(root, { openingReviewEnabled: true }).writeChapters(id, 1);
   const [entry] = await state.loadChapterIndex(id);
-  expect(writer).toHaveBeenCalledTimes(2);
-  expect(writer.mock.calls[1]?.[0].planCorrection).toContain("卖点通过动作出现");
+  expect(writer).toHaveBeenCalledOnce();
+  expect(reviser).toHaveBeenCalledOnce();
   expect(review.mock.calls.map((call) => call[1])).toEqual([initial, final]);
   expect(result?.openingReview?.contentHash).toBe(chapterOpeningHash(final, "zh"));
   expect(entry?.openingReview?.contentHash).toBe(chapterOpeningHash(final, "zh"));
   expect(entry?.openingReview?.verdict).toBe("pass");
+});
+
+it.each([true, false])("routes evidence-backed causal gaps to a bounded repair and rechecks publication (repaired: %s)", async (repaired) => {
+  const { root, id, state } = await createRunnerWork({ persistedPlan: true });
+  const first = "Mara checks one ticket.\n\nHer brother keeps the door open.\n\nShe says all tickets match.";
+  const final = first.replace("She says all tickets match.", "She checks the others against the stub and puts them back.");
+  const sourceRef = { sourceId: "chapter-1", quote: "She says all tickets match." };
+  const detail = { code: `${CHAPTER_CAUSALITY}-coverage`, assessment: "issue" as const,
+    summary: "Checking one ticket cannot establish that all of them match.", evidence: [], sourceRefs: [sourceRef] };
+  vi.spyOn(WriterAgent.prototype, "writeChapter").mockResolvedValue({ ...chapterOutput(1), content: first });
+  const review = vi.spyOn(ContinuityAuditor.prototype, "auditChapter").mockImplementation(async (_dir, content) => ({
+    summary: "Reviewed.", reviewedContentHash: chapterReviewContentHash(content, 1),
+    observations: content === first ? [detail, { ...detail, code: CHAPTER_CAUSALITY }] : [],
+  }));
+  const revise = vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockResolvedValue({ revisedContent: repaired ? final : first, wordCount: 17 });
+  quietReaderAndState();
+  vi.spyOn(WriterAgent.prototype, "settleChapterState").mockResolvedValue({ ...chapterOutput(1), content: final });
+
+  const task = fixturePipeline(root).writeChapters(id, 1);
+  if (repaired) {
+    const [result] = await task;
+    expect(result?.review.reviewedContentHash).toBe(chapterReviewContentHash(final, 1));
+    expect(review.mock.calls[1]?.[4].priorFindings).toEqual([detail]);
+  } else {
+    await expect(task).rejects.toMatchObject({ code: "CHAPTER_QUALITY_UNRESOLVED", candidatePreserved: true });
+    expect(await state.loadChapterIndex(id)).toEqual([]);
+  }
+  expect(revise.mock.calls[0]?.[6]?.revisionPlan?.targetLines).toEqual([{ startLine: 5, endLine: 5 }]);
+  expect(revise.mock.calls[0]?.[6]?.cleanupQuotes).toEqual([]);
 });
 
 it("retains an opening whose blind review remains weak after the configured limit", async () => {
@@ -573,7 +608,7 @@ it("repairs a cited scene and a separate prose issue before reviewing the final 
   const [result] = await fixturePipeline(root).writeChapters(id, 1);
   expect(revise).toHaveBeenCalledOnce();
   expect(revise.mock.calls[0]?.[6]?.revisionPlan?.sharedDecisions).toContain("Restructure the complete scene");
-  expect(revise.mock.calls[0]?.[6]?.revisionPlan?.sharedDecisions).toContain("keep the result or the choice it opens");
+  expect(revise.mock.calls[0]?.[6]?.revisionPlan?.sharedDecisions).toContain("keep the change or the specific question it opens");
   expect(revise.mock.calls[0]?.[6]?.revisionPlan?.targetLines).toEqual([{ startLine: 1, endLine: 1 }, { startLine: 3, endLine: 3 }]);
   expect(revise.mock.calls[0]?.[3].map(finding => finding.code)).toEqual([SCENE_STRUCTURE_ISSUE, "procedure-displaces-scene"]);
   expect(audit.mock.calls[1]?.[1]).toBe(after);
@@ -661,7 +696,9 @@ it("cleans only cited paragraphs and keeps the xuanhuan voice through both revis
   await mkdir(join(bookDir, "story/outline"), { recursive: true });
   await writeFile(join(bookDir, "story/outline/story_frame.md"), "林舟靠修炼守住山门。", "utf8");
   await writeFile(join(bookDir, "story/outline/volume_map.md"), "第一章首次挡下剑气，第二章再学反击。", "utf8");
-  await writeFile(join(bookDir, "story/book_rules.md"), "# 书规\n灵力耗尽便无法御盾。\n", "utf8");
+  const canon = "灵力耗尽便无法御盾。";
+  const setupScope = "只建基础，不生成小说正文。";
+  await writeFile(join(bookDir, "story/book_rules.md"), `# 书规\n${canon}\n${setupScope}\n`, "utf8");
   await writeFile(join(bookDir, "story/book_rules.json"), JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }));
   await createInitialRuntimeState({ bookDir, language: "zh" });
   await state.saveChapterIndex(id, []);
@@ -722,19 +759,21 @@ it("cleans only cited paragraphs and keeps the xuanhuan voice through both revis
   expect(requests).toHaveLength(2);
   for (const request of requests) {
     expect(request.tools ?? []).toHaveLength(0);
+    const input = request.messages.map(message => message.content).join("\n");
+    expect(input).toContain(canon);
+    expect(input).not.toContain(setupScope);
     const prompt = request.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
-    expect(prompt).toContain("### inkos-ziling-style");
+    expect(prompt).toContain("### inkos-author-style");
     expect(prompt).not.toContain("### novel-live-writing");
     expect(prompt).not.toContain("对话强制「」");
     expect(prompt).toContain("## 审稿与修订");
-    expect(prompt).toContain("普通正文每段最多80字");
-    expect(prompt).toContain("作品已有明确格式时沿用作品约定");
-    expect(prompt).toContain("拖音用破折号");
+    expect(prompt).toContain("句式、段长服从意思和阅读节奏");
+    expect(prompt).not.toContain("一段陈述正文只在段末放一个句号");
   }
   const cleanup = revise.mock.calls[0]?.[6]?.contextPackage.selectedContext.find((entry) => entry.source === "pipeline:semantic-prose-cleanup");
-  expect(cleanup?.excerpt).toContain("只修引用中的具体问题");
-  expect(cleanup?.excerpt).toContain("按人物此刻能知道、正顾得上的事来写");
-  expect(cleanup?.excerpt).toContain("删掉动作或对白已经说明的解释");
+  expect(cleanup?.excerpt).toContain("先读完整场，只修引用指出的问题");
+  expect(cleanup?.excerpt).toContain("留住人物在意的事、说话口气和有效的生活细节");
+  expect(cleanup?.excerpt).toContain("重复解释或与眼下无关的例行过程可以合并或略去");
   expect(await readFile(join(bookDir, "chapters", chapterFile!), "utf8")).toContain(revised);
 });
 

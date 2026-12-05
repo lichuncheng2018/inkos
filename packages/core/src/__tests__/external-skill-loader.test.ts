@@ -12,6 +12,7 @@ import {
 } from "../skills/index.js";
 
 const BUILTIN_SKILL_IDS = [
+  "inkos-author-style",
   "inkos-continuation-writing",
   "inkos-fanfic-writing",
   "inkos-imitation-writing",
@@ -19,11 +20,9 @@ const BUILTIN_SKILL_IDS = [
   "inkos-long-market-research",
   "inkos-long-story-analysis",
   "inkos-long-writing",
-  "inkos-plainspoken-style",
   "inkos-play-illustration",
   "inkos-play-world",
   "inkos-sales-package-review",
-  "inkos-sankai-style",
   "inkos-script-writing",
   "inkos-short-market-research",
   "inkos-short-story-analysis",
@@ -34,7 +33,6 @@ const BUILTIN_SKILL_IDS = [
   "inkos-story-review",
   "inkos-storyboard",
   "inkos-translation",
-  "inkos-ziling-style",
   "novel-live-writing",
 ] as const;
 

@@ -6,6 +6,7 @@ const OpeningReviewSchema = z.object({
   contentHash: z.string().min(1),
   summary: z.string().min(1),
   verdict: z.enum(["pass", "revise"]).optional(),
+  reading: z.object({ assessment: z.enum(["strong", "adequate", "material_issue"]), evidence: z.string().min(1), reason: z.string().min(1) }).strict().optional(),
   checks: z.object({
     naturalness: z.object({ assessment: z.enum(["strong", "adequate", "material_issue"]), evidence: z.string().min(1), reason: z.string().min(1) }).strict(),
     immersion: z.object({ assessment: z.enum(["strong", "adequate", "material_issue"]), evidence: z.string().min(1), reason: z.string().min(1) }).strict(),

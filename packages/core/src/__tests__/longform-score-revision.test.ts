@@ -26,7 +26,7 @@ describe("longform high-score generation and revision path", () => {
   it("plans concrete events and delegates prose cleanup to the writing pipeline without extra revision calls", () => {
     expect(DEFAULT_REVISE_MODE).toBe("spot-fix");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("先定本章目标");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("每条事件都要推进目标、阻碍目标");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("事件应推进目标、阻碍目标");
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("其余写当天的活计");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("取出名称和实际作用");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("尚未取得的收益保留条件");
@@ -35,14 +35,15 @@ describe("longform high-score generation and revision path", () => {
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("章纲里不排体内感受、心理活动和感想");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("不套用固定的目标、阻力、体感、领悟、代价顺序");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("不要把“每章安排一处由事件推动的情绪或关系变化”当成配额");
-    expect(getPlannerMemoSystemPrompt("zh")).toContain("人物反应只在影响下一步、关系或理解时列");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("即使它当场没有引出新任务");
+    expect(getPlannerMemoSystemPrompt("zh")).toContain("时序、知情先后或承诺容易错位的场面就排清关键衔接");
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("接住结果的那一下");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("不要求每份所得都紧接着被使用");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("不强行追加期待");
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("最后一拍只留下下一件");
     expect(getPlannerMemoSystemPrompt("en")).toContain("do not turn it into a fixed sequence of aim, resistance, sensation, insight and cost");
     expect(getPlannerMemoSystemPrompt("en")).toContain("First set the chapter goal");
-    expect(getPlannerMemoSystemPrompt("en")).toContain("Every event advances the goal, obstructs it");
+    expect(getPlannerMemoSystemPrompt("en")).toContain("Events should advance the goal, obstruct it");
     expect(getPlannerMemoSystemPrompt("en")).toContain("the author's concrete effect or named future unlock");
     expect(getPlannerMemoSystemPrompt("en")).toContain("A reaction is not required after every result");
     expect(getPlannerMemoSystemPrompt("en")).toContain("do not require every gain to be immediately used");

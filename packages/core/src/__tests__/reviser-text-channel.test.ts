@@ -136,7 +136,7 @@ describe("reviser plain-text prose channel", () => {
     expect(system).not.toContain("通过指定结果工具提交");
     const request = userText(requests[0]!);
     expect(request).toContain(`上文（不改）：\n掌柜的把秤一撂。\n“就这些？”`);
-    expect(request).toContain(`原文（重写这一段）：\n${selected}`);
+    expect(request).toContain(`需修改的原文：\n${selected}`);
     expect(request).toContain("下文（不改）：\n门外有人咳了一声。");
     // The chapter separates paragraphs with a blank line; the reply used single newlines.
     expect(result.revisedContent).toBe("掌柜的把秤一撂。\n\n“就这些？”\n\n他把铜钱往桌上一拍。\n\n“三枚，一个子儿不少。”\n\n门外有人咳了一声。\n");

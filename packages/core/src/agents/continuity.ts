@@ -1,4 +1,4 @@
-import { Type } from "@sinclair/typebox";
+import { Type, type Static } from "@sinclair/typebox";
 import { BaseAgent } from "./base.js";
 import { SourcedReviewIndexToolSchema } from "./review-tool.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -19,6 +19,8 @@ export const CHAPTER_STRUCTURE_ISSUE = "chapter-structure-issue";
 export const SCENE_STRUCTURE_ISSUE = "scene-structure-issue";
 export const OPENING_QUALITY = "opening-quality";
 export const CHAPTER_OUTCOME = "chapter-outcome";
+export const CHAPTER_CAUSALITY = "chapter-causality";
+export const CHAPTER_MOMENTUM = "chapter-momentum";
 export const CHAPTER_CANON = "chapter-canon";
 export const CHAPTER_TIMELINE = "chapter-timeline";
 export const CHAPTER_LENGTH_FIT = "chapter-length-fit";
@@ -39,6 +41,41 @@ const TimelineReview = Type.Object({
     description: "Pair lines from the two provided reference groups only when both refer to the very same occurrence from the same scene time. Include a pair even if your overall judgment is compatible. Use an empty array when no pair shares an event and scene time.",
   }),
 }, { additionalProperties: false });
+
+const CausalLineRangeSchema = Type.Object({
+  startLine: Type.Integer({ minimum: 1 }),
+  endLine: Type.Integer({ minimum: 1 }),
+}, { additionalProperties: false });
+
+const CausalClaimSchema = Type.Object({
+  label: Type.String({ minLength: 1, maxLength: 48, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }),
+  claim: Type.String({ minLength: 1 }),
+  evidence: Type.Array(CausalLineRangeSchema, { maxItems: 4 }),
+  contraryEvidence: Type.Array(CausalLineRangeSchema, { maxItems: 4 }),
+  contraryEvidenceNote: Type.String({ minLength: 1 }),
+  outcomeLines: Type.Array(CausalLineRangeSchema, { maxItems: 4 }),
+  inference: Type.String({ minLength: 1 }),
+  extent: Type.String({ minLength: 1 }),
+  outcome: Type.String({ minLength: 1 }),
+  status: Type.Union([
+    Type.Literal("supported"),
+    Type.Literal("issue"),
+    Type.Literal("observation"),
+    Type.Literal("unavailable"),
+  ]),
+  summary: Type.String({ minLength: 1 }),
+}, { additionalProperties: false });
+
+const ChapterCausalityAuditSchema = Type.Object({
+  disposition: Type.Union([Type.Literal("issue"), Type.Literal("resolved"), Type.Literal("unavailable")]),
+  summary: Type.String({ minLength: 1 }),
+  dispositionLines: Type.Array(CausalLineRangeSchema, { maxItems: 8 }),
+  claims: Type.Array(CausalClaimSchema, { maxItems: 8 }),
+}, { additionalProperties: false });
+
+type CausalLineRange = Static<typeof CausalLineRangeSchema>;
+type CausalClaim = Static<typeof CausalClaimSchema>;
+type ChapterCausalityAudit = Static<typeof ChapterCausalityAuditSchema>;
 
 export interface PublicationReview {
   readonly previousChapter?: string;
@@ -82,17 +119,17 @@ export class ContinuityAuditor extends BaseAgent {
   ): Promise<AuditResult> {
     const isEnglish = options.language === "en";
     const reviewProtocol = isEnglish
-      ? "Audit this chapter against the activated review Skill and supplied governed context. Review the chapter as a whole. Leave numerical word-position deadlines to the writing stage. Identify each observation with a code, assessment and exact numbered source lines. Do not estimate length; the host computes it. Return a concise overall summary. An empty observations array is valid."
-      : "按已激活的审稿 Skill 和权威上下文审查全章。事件须在第几字前发生，留给写作环节处理。为每条观察提交代码、判断以及所给编号原文中的确切证据行。不估算字数，字数由宿主计算。提交简短总结，observations 为空是合法结果。";
+      ? "Audit the chapter as a reader against the activated review Skill and supplied governed context. Keep story appeal, natural language, believable characterization and proportionate emotion, payoff, and desire to continue as separate dimensions; they can disagree. Report concrete reading friction or a specific strength with exact numbered source lines. Do not let one dimension compensate for another or combine them into an overall score. Leave numerical word-position deadlines to the writing stage; the host computes length. An empty observations array is valid when no independent review questions are required; submit an observation for every required question."
+      : "结合已激活的审稿 Skill 和权威上下文，以读者身份审查全章。把故事吸引力、语言自然度、人物可信度与情绪合宜度、兑现效果、读者是否想继续看分开判断；这些维度可以各有强弱。只报有原文依据的实际阅读阻力或具体长处，引用确切行。不要让一个维度抵消另一个，也不要合成总分。事件须在第几字前发生，留给写作环节处理；字数由宿主计算。没有必答核对项时 observations 可以为空，每项必答核对都要记录观察。";
     const sceneReview = isEnglish
       ? `Read the exchange or aftermath as a whole. Use the local code only if the existing scene order can stay. When consecutive passages turn into a record of routine tasks or accounts, empty gestures between replies, or question-and-answer exposition without changing a choice, risk, feeling or relationship, report it as ${PROCEDURE_DISPLACES_SCENE} and cite the continuous span in the current chapter, limited to the passages that need the repair. Identify the consequential fact or action to keep and which routine steps can be passed over. Leave genuine character beats and details that drive a decision alone.`
       : `把一场交涉或事后的收尾连起来读。能保留场次组织、只需删减局部时，找出连续几段只在逐项记杂务、账目或设定的地方，也留意对白间反复出现的无用动作、只为交接设定的问答和重复说明的心声。这些内容如果没有影响人物的选择、风险、情绪或关系，又拖住了这场戏，用 ${PROCEDURE_DISPLACES_SCENE} 报一条正文质量问题。引用本章发生问题的最短连续范围。指出哪个事实、决定或人物反应要留下，哪几步可以带过。能显出人物、影响决定或留下有效线索的细节照留。`;
     const readabilityReview = isEnglish
-      ? `Read from the scene's chosen viewpoint. If stilted wording, unclear action or references, an unexpected shift in viewpoint, or a dump of background forces the reader to stop and work out what happened, report a local prose issue with code ${PROSE_READABILITY}-<distinct label>. Use the same code when the character treats information they cannot know as fact, unrelated later concerns interrupt an urgent action, or narration or inner speech repeats what the action or dialogue already makes clear. Also use it when unnecessary description makes the reader guess a result the viewpoint can already confirm and the scene is meant to settle. Judge even a memorable line in the context of the whole scene. Check whether what the character knows, feels, says and does fits the circumstances and what they have had time to understand. Flag an unsupported change in attitude or mood, immediate acceptance of a major change they do not yet understand, or thoughts and jokes that serve only as a transition. Identify the concrete mismatch and keep credible composure or humor. Cite only the current chapter lines that need editing, and name what breaks the scene there. This code is for wording or presentation that can be fixed without changing established events or facts. Preserve uncertainty the scene needs, effective details, and necessary terms.`
-      : `跟着这一场的视角人物读。如果生硬用词、指代不明、动作接不上、视角突然跳转，或一口气堆背景，让读者停下来猜发生了什么，用 ${PROSE_READABILITY}-具体短标签 报局部表达问题。人物把无从得知的事当事实、急事没处理完就插入与当下无关的后续盘算、旁白或心声重复解释动作和对白已经说清的意思，也用这个代码。人物能确认、场面也需要点明的结果，如果仍用多余的描写让读者猜，也要指出。把单看出彩的句子也放回整场戏，核对人物知道什么、此刻的情绪、言语和行动是否接得上眼前的事。留意尚未弄明白重大变化就若无其事、态度或情绪突然变了却看不出缘由，以及只为接下一段而冒出来的念头或调侃。说清哪句和处境不相称，保留有依据的冷静或幽默。只引用本章需要改的原文行，指出具体哪句打断了场面。这类问题必须能在保持事实和情节的前提下修顺。保留有效的细节、人物反应、必要术语以及场景确实需要的悬念。`;
+      ? `Read whole scenes in the intended voice: the author’s current direction, the Work’s stated intent and style guide, then the active Skill. Follow what the person can know and attend to, what the reader already understands, and what makes the result matter. Use ${PROSE_READABILITY}-<distinct label> for material friction that can be repaired without changing story facts or events. Explain where the reader lost the thread, where a reaction or line of dialogue stopped sounding like this person, or what the scene had already shown before the narration repeated or defended it. Direct exposition, reflection, description and a quiet reaction can earn their place. Assess their effect in context. Group repetitions of one problem within a scene into one finding. Quote only the current lines to edit; name the earlier cue, necessary information or useful character beat to keep in the summary. Stylistic alternatives without a material reading cost are observations.`
+      : `先按作者当次要求、作品意图和文风指南读完整场，再用已激活的 Skill 补足未约定的地方。顺着视角人物当下所知、所想和彼此的关系，判断读者在哪里看懂了变化、为什么在意它。用 ${PROSE_READABILITY}-具体短标签 报影响阅读且能在保留事实和事件的前提下修顺的问题。说清读者在哪里跟丢了、哪句反应或对白不像眼前这个人，或在旁白重复总结、说明限制之前，读者已经从哪里看明白。写景、感慨、直接交代和安静的反应都按当场的作用判断。场内同一原因合成一条，只引用需要编辑的当前正文行，在说明里写清前面已有的铺垫和这处要保留的有效信息或人物反应。可有可无的措辞偏好记作 observation。`;
     const structuralReview = isEnglish
-      ? `Classify structural issues before minor prose edits. Use ${CHAPTER_STRUCTURE_ISSUE} with assessment issue when the chapter lacks a consequential attempt or outcome, the ending breaks its causal progression, or multiple routine sequences displace the story's meaningful choices or consequences even though the required outcomes are present. A brief payoff followed by an extended chain of errands or confirmations can be structural without violating the plan. Use ${SCENE_STRUCTURE_ISSUE} with assessment issue if the solution is restructuring one exchange or scene, such as merging separate trips for the same result, restoring a missing causal turn, or reordering what the character learns, reacts to, or does within that scene so their response makes sense. If cutting a few redundant lines can repair the problem without reorganizing the scene, use the local prose code instead. Cite current draft lines that demonstrate the problem and identify the choices, changes, useful emotion or atmosphere to preserve. Quiet scenes, stylistic preferences and deliberate open questions alone do not qualify. Missing or forbidden plan events use ${CHAPTER_PLAN_DEVIATION}.`
-      : `先判断结构，再挑局部表达。用 ${CHAPTER_STRUCTURE_ISSUE} 报 issue 的情形：全章缺少会改变局面的尝试或结果，章末因果脱节，或多个例行场面占据主要篇幅，让有分量的选择、反应和后果没有得到展开。即便章纲该写的结果都出现了，核心结果刚兑现、大段篇幅只剩奔走交接或重复确认，仍可构成此问题。一个场景内须重排或合并场面才能解决的，用 ${SCENE_STRUCTURE_ISSUE} 报 issue，例如为同一结果来回见人、两段对话重复同一个转折、缺失决定结果的行动，或必须调整人物知情、反应与行动的顺序，才能让这一场成立。删掉少量冗句即可解决的才报局部问题。引用能说明问题的当前正文，并指出须保留的选择、后果、情绪或氛围。有意留白、安静场景和文风偏好本身不算问题。章纲事件漏写或越界用 ${CHAPTER_PLAN_DEVIATION}。`;
+      ? `Classify structural issues before minor prose edits. Use ${CHAPTER_STRUCTURE_ISSUE} with assessment issue when the chapter lacks a consequential attempt or outcome, the ending breaks its causal progression, or multiple routine sequences displace the story's meaningful choices or consequences even though the required outcomes are present. A brief payoff followed by an extended chain of errands or confirmations can be structural without violating the plan. Use ${SCENE_STRUCTURE_ISSUE} with assessment issue if the solution is restructuring one exchange or scene, such as merging separate trips for the same result, restoring a missing causal turn, or reordering what the character learns, reacts to, or does within that scene so their response makes sense. If cutting a few redundant lines can repair the problem without reorganizing the scene, use the local prose code instead. For a scene-level repair, cite the shortest complete scene or exchange that has to be reorganized. For a chapter-level issue, cite the draft lines that demonstrate it. Identify the choices, changes, useful emotion or atmosphere to preserve. Quiet scenes, stylistic preferences and deliberate open questions alone do not qualify. Missing or forbidden plan events use ${CHAPTER_PLAN_DEVIATION}.`
+      : `先判断结构，再挑局部表达。用 ${CHAPTER_STRUCTURE_ISSUE} 报 issue 的情形：全章缺少会改变局面的尝试或结果，章末因果脱节，或多个例行场面占据主要篇幅，让有分量的选择、反应和后果没有得到展开。即便章纲该写的结果都出现了，核心结果刚兑现、大段篇幅只剩奔走交接或重复确认，仍可构成此问题。一个场景内须重排或合并场面才能解决的，用 ${SCENE_STRUCTURE_ISSUE} 报 issue，例如为同一结果来回见人、两段对话重复同一个转折、缺失决定结果的行动，或必须调整人物知情、反应与行动的顺序，才能让这一场成立。删掉少量冗句即可解决的才报局部问题。场景问题引用需要重排的最小完整场面或交涉，整章结构问题引用能说明问题的当前正文。指出须保留的选择、后果、情绪或氛围。有意留白、安静场景和文风偏好本身不算问题。章纲事件漏写或越界用 ${CHAPTER_PLAN_DEVIATION}。`;
     const planSourceId = `chapter-${chapterNumber}-plan`;
     const planReview = isEnglish
       ? `Use ${planSourceId} as the approved scope of this chapter. Compare the draft against the memo's opening, required scenes, outcome and limits. Report ${CHAPTER_PLAN_DEVIATION} with assessment "issue" if it skips or replaces a required event or outcome, treats an unwritten prerequisite as already established, or adds a consequential plot event outside the assigned chapter scope. A required event changes power, resources, knowledge, a relationship, risk or direction. Omitting travel, tidying, courtesy, repeated confirmation or how-to is not a deviation. Foreshadowing, minor connective details and phrasing are allowed. Cite the applicable plan lines and the conflicting draft passage. When an event is missing, cite the nearest draft lines showing where it was skipped or replaced.`
@@ -102,7 +139,12 @@ export class ContinuityAuditor extends BaseAgent {
     const autonomousChecks = new Map<string, string>();
     if (options.autonomous) {
       autonomousChecks.set(CHAPTER_CANON, "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference.");
-      autonomousChecks.set(CHAPTER_OUTCOME, "Identify an actual, perceptible gain or useful change for the protagonist, with exact prose evidence. A mere plan, promised reward or completed routine does not count.");
+      autonomousChecks.set(CHAPTER_OUTCOME, isEnglish
+        ? "Identify an actual, perceptible gain or useful change for the protagonist, with exact prose evidence. A mere plan, promised reward or completed routine does not count. The gain has to reach the character: they notice it themselves, or it changes something concrete in their life. If only the narration sums up its meaning or hands the reader an abstract appraisal, report issue and cite those lines."
+        : "找出主角实际得到、读者能看见的收获或有利变化，并引用确切原文。只是计划、许诺或办完一件例行事务不算。收获要落到人物身上：由他自己发现，或改变了他生活里某件具体的事。如果只是旁白替读者总结意义、给出抽象评价，按 issue 报，并引用那几句。");
+      autonomousChecks.set(CHAPTER_MOMENTUM, isEnglish
+        ? "Read only the last three paragraphs. Judge whether the chapter reaches a natural endpoint: a concrete open question, an intention or live danger, a landed result, or a reflection that genuinely belongs to the character and adds something. Report issue only for an empty formulaic summary, forced outlook, or repetition that merely ties up what the reader already knows; cite the closing passage. A quiet ending or a meaningful reflection can pass without a new cliffhanger."
+        : "只读最后三段。判断全章是否自然收住：可以留下具体的未决问题、人物将要做的事或危险，也可以落在已经兑现的结果或真正属于人物、另有内容的感受上。只有空泛套话式总结、强行展望，或把读者已知内容再收拢复述一遍时才按 issue 报，并引用收尾那几句。安静收尾和有分量的感慨不必另造悬念，可以通过。");
       if (options.publication?.excess) {
         const { actual, maximum } = options.publication.excess;
         autonomousChecks.set(CHAPTER_LENGTH_FIT, "Measured prose length: " + actual + "; normal upper limit: " + maximum + ". Independently test the case for a natural long chapter. If any passage can be materially condensed without losing an earned consequence, decision, evidence or necessary reaction, mark issue, cite the smallest compressible passage(s) and say what must stay. Mark resolved only if reasonable compression or an earlier boundary would sacrifice a necessary story beat; cite the passage that makes the extra space necessary. Canon, payoff and faithful planning by themselves do not justify extra length.");
@@ -115,7 +157,9 @@ export class ContinuityAuditor extends BaseAgent {
       !options.planOnly && sceneReview,
       !options.planOnly && readabilityReview,
       options.chapterMemo && !options.autonomous && planReview,
-      options.autonomous && "This is a publication gate. Report issue for material reading friction, padding, broken character logic, weak outcome, or a hard contradiction. Use story-structure for an incoherent premise, sequence or chapter boundary that needs scene replanning. Cite the smallest complete passage a revision should address. A stylistic preference with no material impact is an observation. Use resolved for each required check that passes, unavailable when evidence cannot settle it. Let the story determine a natural endpoint. A length exception alone is never a quality issue.",
+      options.autonomous && (isEnglish
+        ? "This is a publication gate. Report issue for material reading friction, padding, broken character logic, weak outcome, or a hard contradiction. Also report when the ending breaks the chapter's causal progression, or when routine sequences displace the meaningful choices and consequences even though the planned outcomes are present. Use story-structure for an incoherent premise, sequence or chapter boundary that needs scene replanning. Cite the smallest complete passage a revision should address. A stylistic preference with no material impact is an observation. Use resolved for each required check that passes, unavailable when evidence cannot settle it. Let the story determine a natural endpoint. A length exception alone is never a quality issue."
+        : "这是一道发布关口。出现影响阅读的阻力、注水、人物逻辑断裂、收获薄弱或硬性矛盾时，报 issue。章末因果脱节，或章纲该有的结果虽然都在、却有多个例行场面挤占了有分量的选择和后果时，同样报 issue。前提、顺序或章界本身不成立、需要重排场次的，用 story-structure。引用修订需要处理的最小完整段落。只有文风偏好、没有实际阅读影响的，记 observation。必答核对通过用 resolved，证据不足以判断用 unavailable。让故事自己决定自然收尾。单纯篇幅超限不算质量问题。"),
       options.planOnly && (isEnglish ? "Check only chapter plan compliance." : "此轮只核对正文是否符合章纲。"),
     ].filter(Boolean).join("\n\n");
     const previousChapter = options.autonomous ? options.publication?.previousChapter : undefined;
@@ -160,8 +204,13 @@ export class ContinuityAuditor extends BaseAgent {
         }
       }
     }
-    const prior = (options.priorFindings ?? []).filter(finding => finding.code !== CHAPTER_TIMELINE);
-    const requiredChecks = new Map([...prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary] as const), ...autonomousChecks]);
+    const isCausalityCode = (code: string) => code === CHAPTER_CAUSALITY || code.startsWith(`${CHAPTER_CAUSALITY}-`);
+    const priorCausalityFindings = (options.priorFindings ?? []).filter(finding => isCausalityCode(finding.code));
+    const prior = (options.priorFindings ?? []).filter(finding => finding.code !== CHAPTER_TIMELINE && !isCausalityCode(finding.code));
+    const requiredChecks = new Map([
+      ...prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary] as const),
+      ...autonomousChecks,
+    ]);
     if (!options.publication?.excess && prior.some(finding => finding.code === CHAPTER_LENGTH_FIT)) {
       requiredChecks.set(CHAPTER_LENGTH_FIT, "Recheck the specific passages previously found compressible. Use this chapter as evidence for whether the compression preserved the necessary story and removed the cited repetition.");
     }
@@ -221,6 +270,105 @@ export class ContinuityAuditor extends BaseAgent {
         },
       },
     );
+    // The causal audit judges what the character can already know, so it needs the
+    // chapter memo and the tail of the previous chapter as background, not as evidence.
+    const causalBackground = [
+      sources.get(planSourceId) ? `本章章策：\n${sources.get(planSourceId)}` : "",
+      previousChapter ? `上一章结尾：\n${previousChapter.slice(-1500)}` : "",
+    ].filter(Boolean).join("\n\n") || undefined;
+    const causalAudit = options.planOnly ? undefined : await this.submitStructured(
+      [
+        { role: "system", content: isEnglish
+          ? `Run a focused causal audit, independent of chapter plan and prose style. Follow each consequential claim through evidence, inference, extent of what was actually checked or acted on, and outcome. For each claim, select exact current line ranges for supporting evidence and the strongest contrary evidence; if no contrary evidence appears, say so explicitly. Line ranges may cite only the current chapter; the chapter memo and the previous chapter are background for what the character already knows and which quantities and states are already established, never evidence. One matching reference supports that single test, not the repeatability of a measurement already observed to vary. Compare the claim's scope with the tested or acted-on scope, and check that relevant objects, quantities and states carry into the outcome. Verification that fits the character's actual reaction is enough; do not demand routine steps a reader can infer. A definite material break is status issue; a contained physical or wording ambiguity that does not change the main result is status observation; a supported chain is supported. Keep distinct claims separate. Previous causal findings, if supplied, are recheck questions only, never evidence. The top-level disposition is issue only if at least one claim is a material issue; limited observations alone leave it resolved. Return the required structured result only.`
+          : `做一次聚焦的因果核查，与章纲审查和行文审查分开。对每个有分量的主张，依次核对证据、推断、实际检查或行动覆盖的范围、以及结果。每个主张都用当前章确切行号分别选出支持证据与最强反证；若没有反证，要明确说明没有找到。行号只能引用本章正文；章策和上一章只用来判断人物此刻已经知道什么、哪些数量和状态是既成的，不作为证据引用。一次吻合的对照只支持当次结论，不能证明一个已经表现出波动的测量具有重复性。比较主张范围与实际核验或行动范围，并确认相关物件、数量和状态在结果里接得上。人物已经核对到符合他当时反应的程度就够，不要求补写读者能自然补足的例行核验步骤。确定的实质断点用 status issue；不改变主要结果的局部物理或措辞歧义用 status observation；因果链成立用 supported。彼此独立的主张分开提交。若提供了先前因果意见，只把它们当作待复核问题，不能当成证据。只有至少一条 material issue 时顶层 disposition 才用 issue；只有局部 observation 时仍用 resolved。只返回指定结构化结果。` },
+        { role: "user", content: JSON.stringify({
+          chapterNumber,
+          currentChapter: primarySourceId,
+          numberedLines: numberReviewSource(chapterContent),
+          ...(causalBackground ? { backgroundForCharacterKnowledge: causalBackground } : {}),
+          ...(priorCausalityFindings.length ? { previousCausalQuestions: priorCausalityFindings.map(({ code, summary, sourceRefs }) => ({
+            code, question: summary, previousEvidence: (sourceRefs ?? []).map(ref => ref.quote),
+          })) } : {}),
+        }) },
+      ],
+      {
+        name: "submit_chapter_causality",
+        label: isEnglish ? "Submit causal review" : "提交因果审查",
+        description: isEnglish
+          ? "Submit a structured independent causal audit with exact current-chapter line ranges."
+          : "提交独立的结构化因果核查，并引用当前章节的确切行范围。",
+        parameters: ChapterCausalityAuditSchema,
+        validate: submission => {
+          const lines = sourceLineBodies(chapterContent);
+          const labels = new Set<string>();
+          const validRanges = (ranges: readonly CausalLineRange[]) => ranges.every(range =>
+            range.startLine <= range.endLine && range.endLine <= lines.length
+            && lines.slice(range.startLine - 1, range.endLine).some(line => line.trim().length > 0));
+          if (!validRanges(submission.dispositionLines)) throw Object.assign(
+            new Error("Causal disposition cites an invalid current-chapter line range."), { code: "CHAPTER_CAUSALITY_RANGE_INVALID" });
+          for (const claim of submission.claims) {
+            if (labels.has(claim.label)) throw Object.assign(
+              new Error("Causal claims require distinct labels."), { code: "CHAPTER_CAUSALITY_LABEL_DUPLICATE", label: claim.label });
+            labels.add(claim.label);
+            if (![...claim.evidence, ...claim.contraryEvidence, ...claim.outcomeLines].every(range => validRanges([range]))) throw Object.assign(
+              new Error("Causal claim cites an invalid current-chapter line range."), { code: "CHAPTER_CAUSALITY_RANGE_INVALID", label: claim.label });
+            if (claim.status === "supported" && !claim.evidence.length) throw Object.assign(
+              new Error("A supported causal claim requires source evidence."), { code: "CHAPTER_CAUSALITY_EVIDENCE_REQUIRED", label: claim.label });
+            if ((claim.status === "issue" || claim.status === "observation")
+              && ![...claim.evidence, ...claim.contraryEvidence, ...claim.outcomeLines].length) throw Object.assign(
+              new Error("A causal finding requires current-chapter source lines."), { code: "CHAPTER_CAUSALITY_EVIDENCE_REQUIRED", label: claim.label });
+          }
+          const hasIssue = submission.claims.some(claim => claim.status === "issue");
+          if ((submission.disposition === "issue") !== hasIssue) throw Object.assign(
+            new Error("The causal disposition must match the material findings."), { code: "CHAPTER_CAUSALITY_DISPOSITION_MISMATCH" });
+          if (submission.disposition === "resolved" && submission.claims.some(claim => claim.status === "unavailable")) throw Object.assign(
+            new Error("An unresolved causal claim requires an unavailable disposition."), { code: "CHAPTER_CAUSALITY_DISPOSITION_MISMATCH" });
+          if (submission.disposition !== "unavailable" && !submission.dispositionLines.length) throw Object.assign(
+            new Error("A causal disposition requires current-chapter evidence."), { code: "CHAPTER_CAUSALITY_EVIDENCE_REQUIRED" });
+          return submission;
+        },
+      },
+      { temperature: options.temperature ?? 0.3, maxTokens: Math.min(4096, this.ctx.client.defaults.maxTokens), professionalGuidance: false, includeAuthorRequest: false },
+    );
+    const causalSourceRefs = (ranges: readonly CausalLineRange[]) => ranges.map(range => ({
+      sourceId: primarySourceId, startLine: range.startLine, endLine: range.endLine,
+    }));
+    // Causal citations keep their line ranges so a repeated quote still binds to the
+    // passage the audit cited instead of being dropped as an unsafe edit target.
+    const causalRanges: CausalLineRange[][] = causalAudit ? [
+      causalAudit.result.dispositionLines,
+      ...causalAudit.result.claims.filter(claim => claim.status === "issue" || claim.status === "observation")
+        .map(claim => [...claim.evidence, ...claim.outcomeLines]),
+    ] : [];
+    const causalObservations = causalAudit ? resolveObservationSources([
+      {
+        code: CHAPTER_CAUSALITY,
+        assessment: causalAudit.result.disposition,
+        category: "quality",
+        summary: causalAudit.result.summary,
+        evidence: [],
+        sourceRefs: causalSourceRefs(causalAudit.result.dispositionLines),
+      },
+      ...causalAudit.result.claims.filter(claim => claim.status === "issue" || claim.status === "observation").map(claim => ({
+        code: `${CHAPTER_CAUSALITY}-${claim.label}`,
+        assessment: claim.status as "issue" | "observation",
+        category: "quality" as const,
+        summary: [claim.claim, claim.summary, `推断：${claim.inference}`, `范围：${claim.extent}`, `结果：${claim.outcome}`,
+          claim.contraryEvidence.length
+            ? `反证见第${claim.contraryEvidence.map(range => range.startLine === range.endLine ? range.startLine : `${range.startLine}-${range.endLine}`).join("、")}行：${claim.contraryEvidenceNote}`
+            : `反证：${claim.contraryEvidenceNote}`].join("\n"),
+        evidence: [],
+        // Contrary evidence often sits in another scene. Keep it out of the edit
+        // targets so a repair does not rewrite the span between the two passages.
+        sourceRefs: causalSourceRefs([...claim.evidence, ...claim.outcomeLines]),
+      })),
+    ], new Map([[primarySourceId, chapterContent]])).map((observation, index) => ({
+      ...observation,
+      sourceRefs: observation.sourceRefs.map((reference, referenceIndex) => {
+        const range = causalRanges[index]?.[referenceIndex];
+        return range ? { ...reference, startLine: range.startLine, endLine: range.endLine } : reference;
+      }),
+    })) : [];
     const readTimeline = (finding: Parameters<typeof resolveObservationSources>[0][number]) =>
       resolveObservationSources([finding], new Map([[precedingSourceId, previousChapter ?? ""], [primarySourceId, chapterContent]]))[0]!;
     const retrospectiveLines = previousChapter ? sourceLineBodies(chapterContent).flatMap((text, index) =>
@@ -272,21 +420,30 @@ export class ContinuityAuditor extends BaseAgent {
       } : submission) });
     }
     const reviewedContentHash = chapterReviewContentHash(chapterContent,chapterNumber);
-    const observations = chronology
-      ? [...result.observations.filter(item => item.code !== CHAPTER_TIMELINE), chronology]
-      : result.observations;
+    const observations = [
+      ...result.observations.filter(item => item.code !== CHAPTER_TIMELINE && !isCausalityCode(item.code)),
+      ...causalObservations,
+      ...(chronology ? [chronology] : []),
+    ];
+    const causalUsage = causalAudit?.usage;
+    const timelineUsage = timeline?.usage;
     return {
       observations: observations.map(observation => ({
         ...observation,
         ...(!observation.category && (observation.code === CHAPTER_STRUCTURE_ISSUE || observation.code === SCENE_STRUCTURE_ISSUE)
           ? { category: "quality" as const } : {}),
+        ...(!observation.category && (observation.code === CHAPTER_CAUSALITY || observation.code.startsWith(`${CHAPTER_CAUSALITY}-`))
+          ? { category: "quality" as const } : {}),
         targetHash: reviewedContentHash,
         ...(options.autonomous ? { origin: "automatic-review" as const } : {}),
       })),
       summary: result.summary,
-      tokenUsage: timeline ? { promptTokens: usage.promptTokens + timeline.usage.promptTokens,
-        completionTokens: usage.completionTokens + timeline.usage.completionTokens,
-        totalTokens: usage.totalTokens + timeline.usage.totalTokens } : usage,
+      ...(causalAudit?.result.disposition === "unavailable" ? { unavailable: true } : {}),
+      tokenUsage: {
+        promptTokens: usage.promptTokens + (causalUsage?.promptTokens ?? 0) + (timelineUsage?.promptTokens ?? 0),
+        completionTokens: usage.completionTokens + (causalUsage?.completionTokens ?? 0) + (timelineUsage?.completionTokens ?? 0),
+        totalTokens: usage.totalTokens + (causalUsage?.totalTokens ?? 0) + (timelineUsage?.totalTokens ?? 0),
+      },
       reviewedContentHash,
       ...(reviewedArtifact?{reviewedArtifact}:{}),
     };
