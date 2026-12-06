@@ -23,6 +23,7 @@ import { createLeadingThinkTagStripper, stripLeadingThinkBlock } from "./think-t
 import {
   agentTrajectoryHeaders,
   beginAgentModelCall,
+  modelCallConfig,
 } from "./agent-trajectory.js";
 import { applyReasoningEffort, impliedApiFormat, resolveTransportApi, type LLMApiFormat } from "./api-format.js";
 
@@ -1632,7 +1633,10 @@ export async function chatCompletion(
   const signal = options?.signal;
   const errorCtx = { baseUrl: client._piModel?.baseUrl ?? "(unknown)", model, service: client.service };
   const modelCall = beginAgentModelCall();
-  const evidence = new TextModelCall(modelCall,model,resolved.maxTokens);
+  const evidence = new TextModelCall(modelCall,model,resolved.maxTokens,{messages},modelCallConfig({
+    service:client.service,api:client._piModel?.api,baseUrl:client._piModel?.baseUrl,
+    temperature:resolved.temperature,thinking:client.defaults.thinkingBudget>0?client.defaults.thinkingBudget:'disabled',
+  }));
   const failureFacts = (error:unknown) => {
     const wrapped=wrapLLMError(error,errorCtx);
     const status=providerHttpStatus(wrapped);
@@ -1694,7 +1698,7 @@ export async function chatCompletion(
           && (isTransientLLMTransportError(error) || isTransientLLMHttpError(error)) : undefined,
       },
     );
-    evidence.finish('done');
+    evidence.finish('done',undefined,response.content);
     return response;
   } catch (error) {
     evidence.finish('error',failureFacts(error));

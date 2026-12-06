@@ -21,7 +21,7 @@ const draft = {
 const revised = {
   ...draft,
   goal: "Mara recognizes the missing receipt.",
-  body: "## Scenes\n### Play out | shop | Mara\n- A stranger sets the receipt on the counter.\n- Mara recognizes the signature.\n",
+  body: "## Scenes\n### Play out | shop | Mara\n- A stranger sets the receipt on the counter.\n- Mara recognizes the signature.\n\n## Notes\n- The receipt stays on the counter.\n",
 };
 const problem = {
   code: "opening-delayed",

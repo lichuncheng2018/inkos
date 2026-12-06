@@ -13,6 +13,8 @@ export interface MemoDensityReport {
   readonly paperwork: ReadonlyArray<readonly [term: string, count: number]>;
   readonly noteCount: number;
   readonly longNotes: number;
+  /** No notes section, or a heading with nothing under it. The facts then sit in the beats. */
+  readonly notesMissing: boolean;
   /** A word-by-word schedule, such as "50字魂穿、100字遇袭", tells the writer to pad. */
   readonly pacingSchedule: boolean;
   readonly dense: boolean;
@@ -79,8 +81,20 @@ export function assessMemoDensity(body: string, language: "zh" | "en"): MemoDens
     || pacingSchedule;
   return {
     beats: beats.length, averageBeatLength, longBeats, paperwork,
-    noteCount: notes.length, longNotes, pacingSchedule, dense,
+    noteCount: notes.length, longNotes, notesMissing: notesStart < 0 || notes.length === 0,
+    pacingSchedule, dense,
   };
+}
+
+/**
+ * A memo with no notes leaves every figure inside the beats, so the writer
+ * narrates the ledger. Kept out of `dense` because a persisted non-autonomous
+ * memo is judged as a ledger on density alone.
+ */
+export function memoNotesFeedback(language: "zh" | "en"): string {
+  return language === "en"
+    ? "This memo has no notes, so the facts and figures sit inside the beats and the writer will narrate them. Keep the scenes exactly as they are and add a ## Notes section: one \"- \" line per fact the writer must check — system choices and running counts, income, spending and balances, cultivation, abilities and effects, what each character knows and is, timeline, inventory and ownership, locked story results, and what must not happen in this chapter. Do not repeat the scenes there."
+    : "这份章纲没有备注，事实和数字就留在节拍里，写手会把它们当正文念出来。场次原样保留，补上「## 备注」一节：每条「- 」一行，只放写手必须核对的事实——系统选择与累计次数、灵石收入支出与余额、修为能力与特效、人物认知与身份、时间线与库存归属、已锁定的剧情结果，以及本章不能发生的事。不要在备注里重复场次内容。";
 }
 
 /** What the planner is told when its memo comes back too dense; it resubmits once. */

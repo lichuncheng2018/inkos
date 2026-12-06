@@ -2,6 +2,8 @@ import { withWorkMutationScope, runInWorkMutationQueue } from "../utils/work-mut
 import { StateManager } from "../state/manager.js";
 import {withArtifactFieldScope} from "./artifact-field-scope.js";
 import { withExecutionEvidence } from "./execution-evidence.js";
+import { evidenceRetentionCutoff, evidenceRetentionPolicy } from "./evidence-retention.js";
+import { corePackageVersion } from "../utils/package-version.js";
 import { actionFailureFacts } from "./action-observation.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -58,6 +60,11 @@ export class CreativeHarnessRuntime {
     readonly baselineWork?: WorkManifest | null;
   }): HarnessEpisodeHandle {
     this.episodes.recoverInterruptedEpisodes();
+    // Raw model text expires on the configured window. Enforcing it here keeps the
+    // log bounded without a scheduler, and it only ever touches records older than
+    // the cutoff, so the episode starting now is never affected.
+    const cutoff = evidenceRetentionCutoff(evidenceRetentionPolicy());
+    if (cutoff) this.episodes.pruneModelContext({ before: cutoff });
     const profile = this.profiles.require(input.profileId);
     const work = input.work ?? null;
     if (work && work.profileId !== profile.id) {
@@ -77,6 +84,9 @@ export class CreativeHarnessRuntime {
       workId: episode.workId,
       type: "episode-started",
       payload: { profileId: profile.id, ...(input.authorRequest ? {authorRequest:input.authorRequest} : {}),
+        // Prompts and agent code change between releases while skill bodies are
+        // already identified by hash, so the build is what dates a record.
+        build: { ...(corePackageVersion() ? { core: corePackageVersion() } : {}), harness: HARNESS_VERSION },
         baseline: (input.baselineWork === undefined ? work : input.baselineWork)?.artifacts.map(a=>({artifactId:a.id,revisionId:a.currentRevisionId})) ?? null },
     }, episode.startedAt);
     return { episode, profile, work, authorRequest: input.authorRequest, baselineWork: input.baselineWork === undefined ? work : input.baselineWork };

@@ -88,14 +88,9 @@ const ReviewChapterParams = Type.Object({
   chapterNumber: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 
-const DraftOpeningParams = Type.Object({
-  bookId: Type.Optional(Type.String()),
-  instruction: Type.Optional(Type.String({ description: "Only the author's explicit requirements for this opening." })),
-});
-
 const ReviewOpeningParams = Type.Object({
   bookId: Type.Optional(Type.String()),
-  content: Type.String({ minLength: 1, description: "Exact opening or first-chapter prose. Only its first 500 characters are sent to the reviewer." }),
+  content: Type.String({ minLength: 1, description: "Exact first-chapter prose. The complete chapter is sent to the reviewer." }),
 });
 
 const ReviseChapterParams = Type.Object({
@@ -386,24 +381,6 @@ export function createWriteChaptersTool(
   };
 }
 
-export function createDraftChapterOpeningTool(
-  pipeline: PipelineRunner,
-  activeBookId: string,
-  options: LongformToolOptions = {},
-): AgentTool<typeof DraftOpeningParams> {
-  return {
-    name: "draft_chapter_opening",
-    label: "Draft the first 500 characters",
-    description: "Draft only the first-chapter opening and independently assess its reading quality. Use for an opening-only request. It does not change the saved chapter or story state.",
-    parameters: DraftOpeningParams,
-    async execute(_toolCallId, params, signal) {
-      const bookId = resolveBookId("draft_chapter_opening", params.bookId, activeBookId);
-      const opening = await runPipeline(pipeline, signal, options, () => pipeline.draftChapterOpening(bookId, params.instruction?.trim() || undefined));
-      return textResult(opening.content, { kind: "chapter_opening_draft", workId: bookId, ...opening, openingReview: opening.review });
-    },
-  };
-}
-
 export function createReviewChapterOpeningTool(
   pipeline: PipelineRunner,
   activeBookId: string,
@@ -411,8 +388,8 @@ export function createReviewChapterOpeningTool(
 ): AgentTool<typeof ReviewOpeningParams> {
   return {
     name: "review_chapter_opening",
-    label: "Blind review of the first 500 characters",
-    description: "Assess an opening independently from the outline, author notes, later prose and full-chapter continuity review. Pass exact prose, not descriptions or prior review findings.",
+    label: "Blind review of the first chapter",
+    description: "Assess a complete first chapter independently from the outline, author notes, later prose and continuity review. Pass exact prose, not descriptions or prior review findings.",
     parameters: ReviewOpeningParams,
     async execute(_toolCallId, params, signal) {
       const bookId = resolveBookId("review_chapter_opening", params.bookId, activeBookId);

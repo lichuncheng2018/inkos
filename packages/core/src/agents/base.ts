@@ -1,7 +1,7 @@
 import { compileContext, ContextSourceRegistry } from "../harness/context-compiler.js";
 import { createBuiltInWorkProfileRegistry } from "../harness/builtin-profiles.js";
 import { createHash } from "node:crypto";
-import { recordExecutionEvidence, currentExecutionProfile, currentExecutionWork, currentExecutionAuthorRequest } from "../harness/execution-evidence.js";
+import { recordExecutionEvidence, currentExecutionProfile, currentExecutionWork, currentExecutionAuthorRequest, withWorkerAgent } from "../harness/execution-evidence.js";
 import { loadWorkManifest } from "../harness/work-store.js";
 import { createSkillRegistry } from "../skills/registry.js";
 import { loadAvailableAgentSkills } from "../skills/builtin-loader.js";
@@ -48,11 +48,11 @@ export abstract class BaseAgent {
     messages: ReadonlyArray<LLMMessage>,
     options?: { readonly temperature?: number; readonly maxTokens?: number; readonly professionalGuidance?: WorkerGuidance },
   ): Promise<LLMResponse> {
-    return runWorkerAgent(this.ctx.client, this.ctx.model, await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance), {
+    return withWorkerAgent(this.name, async () => runWorkerAgent(this.ctx.client, this.ctx.model, await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance), {
       temperature:options?.temperature,maxTokens:options?.maxTokens,
       onStreamProgress: this.ctx.onStreamProgress,
       signal: this.ctx.signal,
-    });
+    }));
   }
 
   protected async submitStructured<TParameters extends TSchema>(
@@ -67,7 +67,7 @@ export abstract class BaseAgent {
   ): Promise<{ readonly result: Static<TParameters>; readonly usage: LLMResponse["usage"] }> {
     let usage: LLMResponse["usage"] = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     const { skillAudience, includeAuthorRequest, ...generationOptions } = options ?? {};
-    const result = await runWorkerAgentTool(
+    const result = await withWorkerAgent(this.name, async () => runWorkerAgentTool(
       this.ctx.client,
       this.ctx.model,
       await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, skillAudience, includeAuthorRequest),
@@ -80,7 +80,7 @@ export abstract class BaseAgent {
         onStreamProgress: this.ctx.onStreamProgress,
         onUsage: (value) => { usage = value; },
       },
-    );
+    ));
     return { result, usage };
   }
 

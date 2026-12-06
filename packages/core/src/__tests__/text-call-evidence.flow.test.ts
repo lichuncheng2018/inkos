@@ -53,6 +53,16 @@ it('joins text-generation timings, upstream retries and reported tokens to the s
     ]);
     expect(rows('model-request-format-retry')).toEqual([{modelCallId:starts[0]!.modelCallId,clientAttempt:2,reason:'system_role_unsupported',httpStatus:400}]);
     expect(rows('text-model-request-prepared').map(e=>e.sha256)).toEqual(submitted.map(s=>s.sha256));
+    // Each prepared request records the roles actually sent, so the compatibility
+    // retry that resubmits the system prompt as a user message is visible too.
+    expect(rows('text-model-request-prepared').map(e=>(e.requestContent as {messages:Array<{role:string}>}).messages.map(m=>m.role)))
+      .toEqual(submitted.map(s=>s.roles));
     expect(submitted.map(s=>s.roles)).toEqual([['system','user'],['system','user'],['user'],['system','user'],['system','user'],['system','user']]);
+    // The tool transport records its full context on `model-call-started`. Prose
+    // generation runs here, so the prompt and the produced text must be equally
+    // observable — otherwise the writer and reviser calls cannot be reviewed.
+    expect(starts[0]).toMatchObject({context:{messages:[{role:'system',content:'Write dialogue.'},{role:'user',content:'Finish the scene.'}]}});
+    expect(ends[0]).toMatchObject({status:'done',response:{stopReason:'stop',content:'Done'}});
+    expect(ends[2]).toMatchObject({status:'error',response:{stopReason:'error'}});
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 },15000);

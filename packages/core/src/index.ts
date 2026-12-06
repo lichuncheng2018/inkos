@@ -461,7 +461,7 @@ export { computeAnalytics, type AnalyticsData, type TokenStats } from "./utils/a
 export { arbitrateRuntimeStateDeltaHooks, type HookArbiterDecision } from "./utils/hook-arbiter.js";
 
 // Pipeline
-export { PipelineRunner, type PipelineConfig, type ChapterPipelineResult, type OpeningDraftResult, type WriteChaptersOptions, type ReviseResult, type ImportChaptersInput, type ImportChaptersResult, type TokenUsageSummary } from "./pipeline/runner.js";
+export { PipelineRunner, type PipelineConfig, type ChapterPipelineResult, type WriteChaptersOptions, type ReviseResult, type ImportChaptersInput, type ImportChaptersResult, type TokenUsageSummary } from "./pipeline/runner.js";
 export { chapterRevisionIssues, type ChapterRevisionIssue } from "./pipeline/chapter-revision-selection.js";
 export { reviewChapterOpening, type OpeningReview } from "./pipeline/opening-review.js";
 export { chapterProductionFromDetails, type ChapterProductionProgress, type ChapterProductionStage, type ChapterProductionStageStatus } from "./pipeline/chapter-production-progress.js";

@@ -15,6 +15,25 @@ export function recordExecutionEvidence(type: string, payload: Record<string, un
   storage.getStore()?.sink(type, payload);
 }
 
+const workerStorage = new AsyncLocalStorage<string>();
+
+/**
+ * Bind the worker that owns every model call made inside `task`.
+ *
+ * `trace.agentRole` only says "subagent", and `skills-applied` / `context-compiled`
+ * carry `worker` but are not emitted between the consecutive calls of one review
+ * pass, so a recorded call could not be attributed to the planner, the writer, the
+ * reviser or the auditor. The name is bound once per worker turn and read by the
+ * call record, which keeps attribution exact without repeating it on every event.
+ */
+export function withWorkerAgent<T>(worker: string, task: () => T): T {
+  return workerStorage.run(worker, task);
+}
+
+export function currentWorkerAgent(): string | undefined {
+  return workerStorage.getStore();
+}
+
 /** The replacement is an unpublished draft. Keep the author request and logs,
  * but do not bind automatic edits on it to the superseded manuscript's ranges. */
 export function withChapterDraftEvidence<T>(task: () => T): T {

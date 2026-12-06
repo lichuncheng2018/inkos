@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   HARNESS_VERSION,
@@ -326,7 +327,65 @@ export class CreativeEpisodeStore {
     }
   }
 
-  listEvents(episodeId: string, type?: string): CreativeEpisodeEvent[] {
+  /**
+   * Expire the raw model text in call records written before `before`.
+   *
+   * A recorded prompt carries unpublished prose and private author material, so
+   * how long it survives is a policy decision rather than a storage detail. Only
+   * the text is removed: which agent called, under which model and configuration,
+   * with which skills, and how the call ended all stay, so a pruned episode is
+   * still traceable. Each removed value leaves a receipt naming the field, its
+   * size and its hash, so the scope of the redaction is recorded rather than
+   * silently implied by an absent field.
+   *
+   * Episodes still running are left alone: their records belong to work in flight.
+   */
+  pruneModelContext(options: {
+    readonly before: string;
+    readonly workId?: string;
+    readonly dryRun?: boolean;
+  }): { readonly scannedEvents: number; readonly prunedEvents: number; readonly prunedBytes: number } {
+    const workId = options.workId === undefined ? null : WorkResourceIdSchema.parse(options.workId);
+    const rows = this.db.prepare(`
+      SELECT e.episode_id AS episodeId, e.seq, e.payload_json AS payloadJson
+      FROM creative_episode_events e
+      JOIN creative_episodes episode ON episode.episode_id = e.episode_id
+      WHERE e.type IN ('model-call-started', 'model-call-completed', 'text-model-request-prepared')
+        AND e.timestamp < ?
+        AND episode.status <> 'running'
+        AND (? IS NULL OR e.work_id = ? OR episode.work_id = ?)
+      ORDER BY e.timestamp ASC
+    `).all(options.before, workId, workId, workId) as unknown as ReadonlyArray<{
+      readonly episodeId: string;
+      readonly seq: number;
+      readonly payloadJson: string;
+    }>;
+
+    let prunedEvents = 0;
+    let prunedBytes = 0;
+    const update = this.db.prepare(
+      "UPDATE creative_episode_events SET payload_json = ? WHERE episode_id = ? AND seq = ?",
+    );
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const row of rows) {
+        const payload = JSON.parse(row.payloadJson) as Record<string, unknown>;
+        const redacted = redactRawModelText(payload);
+        if (!redacted.changed) continue;
+        prunedEvents++;
+        prunedBytes += redacted.bytes;
+        if (!options.dryRun) update.run(JSON.stringify(payload), row.episodeId, row.seq);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    return { scannedEvents: rows.length, prunedEvents, prunedBytes };
+  }
+
+  listEvents(
+    episodeId: string,
+    type?: string,
+    options?: { readonly redactModelText?: boolean },
+  ): CreativeEpisodeEvent[] {
     const id = HarnessIdSchema.parse(episodeId);
     const rows = this.db.prepare(`
       SELECT episode_id AS episodeId, seq, timestamp, type, work_id AS workId,
@@ -335,13 +394,19 @@ export class CreativeEpisodeStore {
       WHERE episode_id = ? AND (? IS NULL OR type = ?)
       ORDER BY seq ASC
     `).all(id, type ?? null, type ?? null) as unknown as ReadonlyArray<Record<string, unknown> & { readonly payloadJson: string }>;
-    return rows.map(({ payloadJson, capabilityId, actionId, ...row }) => CreativeEpisodeEventSchema.parse({
-      version: HARNESS_VERSION,
-      ...row,
-      ...(typeof capabilityId === "string" ? { capabilityId } : {}),
-      ...(typeof actionId === "string" ? { actionId } : {}),
-      payload: JSON.parse(payloadJson),
-    }));
+    return rows.map(({ payloadJson, capabilityId, actionId, ...row }) => {
+      const payload = JSON.parse(payloadJson) as Record<string, unknown>;
+      if (options?.redactModelText && typeof row.type === "string" && REDACTABLE_MODEL_EVENT_TYPES.has(row.type)) {
+        redactRawModelText(payload);
+      }
+      return CreativeEpisodeEventSchema.parse({
+        version: HARNESS_VERSION,
+        ...row,
+        ...(typeof capabilityId === "string" ? { capabilityId } : {}),
+        ...(typeof actionId === "string" ? { actionId } : {}),
+        payload,
+      });
+    });
   }
 
   /** Latest recorded recovery decision for one identified operation on this Work. */
@@ -512,4 +577,69 @@ function containsUploadedPath(value: unknown, uploadedPaths: ReadonlySet<string>
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * The payload fields that hold raw model text: the prompt context, and the
+ * produced text inside a response or a partial output. Everything else in a call
+ * record — model, configuration, agent, status, stop reason, token usage — is
+ * structural and survives pruning.
+ */
+const RAW_MODEL_TEXT_FIELDS = ["context", "partialOutput", "requestContent"] as const;
+
+/** Event kinds whose payload can carry raw model text. */
+const REDACTABLE_MODEL_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "model-call-started",
+  "model-call-completed",
+  "text-model-request-prepared",
+]);
+
+function redactionReceipt(value: unknown): { readonly redacted: true; readonly bytes: number; readonly sha256: string } {
+  const serialized = JSON.stringify(value) ?? "null";
+  return {
+    redacted: true,
+    bytes: Buffer.byteLength(serialized),
+    sha256: createHash("sha256").update(serialized).digest("hex"),
+  };
+}
+
+/** A value already replaced by a receipt keeps its original receipt; re-wrapping
+ * it would report the removal twice and overwrite the size and hash that describe
+ * what was actually dropped. */
+function isRedactionReceipt(value: unknown): boolean {
+  return isRecord(value) && value.redacted === true && value.reason === "evidence-retention-policy";
+}
+
+/**
+ * Replace raw model text in place and report what was removed. A response keeps
+ * its envelope — status, stop reason, usage — and loses only its content, so a
+ * pruned record still says how the call ended.
+ */
+function redactRawModelText(payload: Record<string, unknown>): { readonly changed: boolean; readonly bytes: number } {
+  let changed = false;
+  let bytes = 0;
+  const remove = (key: string): void => {
+    if (!(key in payload) || isRedactionReceipt(payload[key])) return;
+    const receipt = redactionReceipt(payload[key]);
+    payload[key] = { ...receipt, reason: "evidence-retention-policy", field: key };
+    bytes += receipt.bytes;
+    changed = true;
+  };
+  for (const key of RAW_MODEL_TEXT_FIELDS) remove(key);
+
+  if ("response" in payload) {
+    const response = payload.response;
+    if (isRecord(response) && "content" in response && !isRedactionReceipt(response.content)) {
+      const receipt = redactionReceipt(response.content);
+      payload.response = {
+        ...response,
+        content: { ...receipt, reason: "evidence-retention-policy", field: "response.content" },
+      };
+      bytes += receipt.bytes;
+      changed = true;
+    } else if (typeof response === "string") {
+      remove("response");
+    }
+  }
+  return { changed, bytes };
 }

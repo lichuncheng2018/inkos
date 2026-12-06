@@ -2779,7 +2779,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       projectRoot: root,
       defaultLLMConfig: currentConfig.llm,
       modelOverrides: currentConfig.modelOverrides,
-      openingReviewEnabled: currentConfig.chapterQuality?.openingReviewEnabled ?? (currentConfig.language === "zh" || undefined),
+      openingReviewEnabled: currentConfig.chapterQuality?.openingReviewEnabled,
       chapterQualityLimits: currentConfig.chapterQuality,
       notifyChannels: currentConfig.notify,
       logger,
@@ -2891,7 +2891,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   app.get("/api/v1/episodes/:id", async (c) => {
     const store = new CreativeEpisodeStore(join(root, ".inkos", "harness.sqlite"));
-    try { return c.json({ episode: store.requireEpisode(c.req.param("id")), events: store.listEvents(c.req.param("id")) }); }
+    try { return c.json({ episode: store.requireEpisode(c.req.param("id")), events: store.listEvents(c.req.param("id"), undefined, { redactModelText: true }) }); }
     finally { store.close(); }
   });
 

@@ -229,6 +229,120 @@ describe("reviser plain-text prose channel", () => {
     expect(result.revisedContent).toBe("新甲段。\n乙段不动。\n新丙段。\n");
   });
 
+  it("binds a passage whose replacement starts on the marker's own line", async () => {
+    const original = [
+      "第一段写得像一份清单，逐条列出规矩。",
+      "中间这一段没有人标出来，照原样留着。",
+      "第三段把账又念了一遍，一文不差地念。",
+      "结尾这一段也照原样留着，不许改动。",
+    ].join("\n") + "\n";
+    const requests = serve([
+      toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 3, endLine: 3 }, { startLine: 1, endLine: 1 }] }),
+      text("【第1处】老周把规矩说了个大概。\n（第2处）“还剩七文。”他把钱袋系紧。"),
+    ]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, { language: "zh", contextPackage: context, proseChannel: "text" });
+
+    expect(requests).toHaveLength(2);
+    expect(result.degraded).toBeUndefined();
+    expect(result.revisedContent).toBe([
+      "老周把规矩说了个大概。",
+      "中间这一段没有人标出来，照原样留着。",
+      "“还剩七文。”他把钱袋系紧。",
+      "结尾这一段也照原样留着，不许改动。",
+    ].join("\n") + "\n");
+  });
+
+  it("keeps every passage as it stands when the last attempt still carries no usable replacement", async () => {
+    const original = [
+      "第一段写得像一份清单，逐条列出规矩。",
+      "中间这一段没有人标出来，照原样留着。",
+      "第三段把账又念了一遍，一文不差地念。",
+      "结尾这一段也照原样留着，不许改动。",
+    ].join("\n") + "\n";
+    const requests = serve([
+      toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 1, endLine: 1 }, { startLine: 3, endLine: 3 }] }),
+      text(" "), text(" "), text(" "),
+    ]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, { language: "zh", contextPackage: context, proseChannel: "text" });
+
+    // Two strict attempts tell the model what was missing; the last one keeps the chapter instead of failing.
+    expect(requests).toHaveLength(4);
+    expect(requests[2]!.messages.at(-1)!.content).toContain("没有找到第1、2处的替换正文");
+    expect(result.revisedContent).toBe(original);
+    expect(result.degraded).toContain("第1、2处");
+  });
+
+  it("refuses a whole-chapter rewrite that arrives in place of the cited passages", async () => {
+    const original = [
+      "第一段写得像一份清单，逐条列出规矩。",
+      "中间这一段没有人标出来，照原样留着。",
+      "第三段把账又念了一遍，一文不差地念。",
+      "结尾这一段也照原样留着，不许改动。",
+    ].join("\n") + "\n";
+    const wholeChapter = [
+      "第一章　规矩",
+      "老周把规矩说了个大概，又把后面几天的经过从头讲了一遍。",
+      "第二天他照着做了一遍，把每一条都记在心里。",
+      "第三天他又做了一遍，确认自己没有漏掉任何一条。",
+      "第四天他开始教别人怎么做这件事。",
+      "第五天这件事传遍了整条街。",
+      "第二章　偏园",
+      "他搬到沟对面的小药园，开始了新的差事。",
+      "宋青禾给了他四块灵石作为修苗的报酬。",
+    ].join("\n\n");
+    const requests = serve([
+      toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 1, endLine: 1 }, { startLine: 3, endLine: 3 }] }),
+      text(wholeChapter), text(wholeChapter), text(wholeChapter),
+    ]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, { language: "zh", contextPackage: context, proseChannel: "text" });
+
+    // Nothing is bound, so the chapter keeps every byte and says which passages stayed.
+    expect(requests).toHaveLength(4);
+    expect(result.revisedContent).toBe(original);
+    expect(result.degraded).toContain("第1、2处");
+  });
+
+  it("rejects an unmarked whole-chapter rewrite on a strict round and keeps the original passage on the last", async () => {
+    const selected = "这段要改。";
+    const original = `开头。\n\n${selected}\n\n结尾。\n`;
+    const long = Array.from({ length: 120 }, (_, i) => `第${i + 1}条规矩写得清清楚楚。`).join("\n");
+    const requests = serve([text(long), text(long), text("改好了。")]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "zh", contextPackage: context, targetText: selected, proseChannel: "text",
+    });
+
+    expect(requests).toHaveLength(3);
+    expect(requests[1]!.messages.at(-1)!.content).toContain("只交被指出的这一处替换正文");
+    expect(result.revisedContent).toBe("开头。\n\n改好了。\n\n结尾。\n");
+  });
+
+  it("drops an unknown passage marker and its following lines on the last attempt", async () => {
+    const original = [
+      "第一段写得像一份清单，逐条列出规矩。",
+      "中间这一段没有人标出来，照原样留着。",
+      "第三段把账又念了一遍，一文不差地念。",
+      "结尾这一段也照原样留着，不许改动。",
+    ].join("\n") + "\n";
+    const requests = serve([
+      toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 1, endLine: 1 }, { startLine: 3, endLine: 3 }] }),
+      text("【第1处】\n第一段改后。"),
+      text("【第1处】\n第一段改后。"),
+      text("【第1处】\n第一段改后。\n【第3处】不该存在的文字。\n这段散落的文字也不该出现。\n【第2处】\n第三段改后。"),
+    ]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "zh", contextPackage: context, proseChannel: "text",
+    });
+
+    expect(requests).toHaveLength(4);
+    expect(result.degraded).toBeUndefined();
+    expect(result.revisedContent).toBe([
+      "第一段改后。",
+      "中间这一段没有人标出来，照原样留着。",
+      "第三段改后。",
+      "结尾这一段也照原样留着，不许改动。",
+    ].join("\n") + "\n");
+  });
+
   it("states the length gap in words and keeps the nearest complete rewrite", async () => {
     const attempts = ["one two three four five six seven", "```\nChapter 1: Kept\n\none two three four five six\n```", "one two three four five six seven eight nine"];
     const requests = serve(attempts.map((attempt) => text(attempt)));

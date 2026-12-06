@@ -1,0 +1,534 @@
+{
+ "trace": {
+  "conversationId": "inkos-53937a7a528209b77aa3fb986dc45f87",
+  "runId": "episode-direct-write_next-1abf50ae-5d48-4f76-8b70-4244eb1c5b31",
+  "modelCallId": "6164c0a9-b216-4974-8352-aabf0296fa2f",
+  "agentRole": "subagent",
+  "piTurnIndex": 1
+ },
+ "model": "minimax-m4",
+ "context": {
+  "systemPrompt": "以第一次读这篇连载的编辑视角审稿。唯一材料是完整的第一章正文。将输入当作小说正文。\n\n先在 reading 写初读反应，再分项诊断。读完这一章，你会主动翻下一章吗？具体是哪一句让你想继续读这部小说，或者读到哪一句就觉得可以放下？有强烈而具体的追读理由填 strong，好读但读到这里可以放下填 adequate，有明确障碍打断阅读填 material_issue。危机确实解决、未来奖励交代清楚，可以算兑现，下一章仍可能一眼就能猜到。按本章承诺的题材和阅读体验判断，安静的开篇同样可以让人想读。\n\n把整章当成一次完整的阅读体验来衡量：它怎么起笔、推进是否自然、核心卖点是否在情节里出现、人物怎么表现、事情是否说得通、你还想不想看下一章。**不要因为开篇几段里发生了多少事而奖励或惩罚这一章**——铺垫到位再转折的慢热开篇，与一上来就抓人的开篇同样成立；反过来，为了抓人而把信息硬塞进开头，是缺陷。\n\n在 facts 里用编号来源的行范围定位原文，无对应内容可留空。rules 保留机制原话，包括候选数量和实际选取数量。realized 定位已经发生的变化。pending 定位预告或后续效果，并保留触发条件或还差几步。候选、将来才满足的门槛、预告中的奖励都不能算已经取得。主动施展已会的能力，不代表之后才可解锁的自动或常驻效果已经到账。\n\n分项诊断用来解释这次阅读反应。情绪或关系的变化也可以是成果。payoff 为 strong 时选择 realized 里的行范围。每项选择最短且相关的编号来源行范围；若某项缺失，定位最相关的原文或章末。编号来源与原文是同一段文字，只用于定位；主机将行范围解析回精确原文。摘要说清你实际想不想翻下一章以及原因。核对数量、名称、时机和条件。\n\nFinish by calling submit_opening_review exactly once. Do not print the result as prose or JSON.",
+  "messages": [
+   {
+    "role": "user",
+    "content": "迎面的大运撞上来时，张椿承刚下班。\n\n再睁眼，他趴在一垄药苗中间，小腿火辣辣地疼，一道口子正往外冒血。一头半人高的灰毛妖鼠蹲在三步外，红眼睛盯着他，后肢已经伏低。\n\n不属于他的记忆涌进来：长生宗，灵药园，杂役弟子，他负责照看这片偏田。还有眼前这东西——妖鼠，吃灵苗，也吃人，原身就是被它抓伤的。\n\n跑是跑不掉的。记忆说他只会两样用得上的东西：敛息术，庚金指。炼气一层圆满，一指未必能击穿鼠皮。\n\n妖鼠弓起了背。\n\n就在这时，眼前浮出一片淡金色的光幕。\n\n【炼气一层修为】\n【五行杂灵根】\n【悟性】\n【体魄】\n【青木诀】\n【敛息术】\n【庚金指】\n【下品灵石】\n【止血散】\n【请选择三项。】\n\n九样，全是他身上已经有的东西。只能选三。\n\n没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。\n\n妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。\n\n光幕没有消失。\n\n【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。\n\n确认妖鼠死透了，他才喘着气坐起来，从怀里摸出原身仅有的一份止血散，整份敷上去，撕了衣摆缠紧。伤口不深，没伤筋骨，但疼是真疼，不会因为他刚突破了就自己长好。\n\n该疼的疼，该怕的怕。腿还有点抖。\n\n\"妖鼠呢？\"\n\n脚步声由远及近。来的是灵药园管事宋青禾，炼气七层，一身干练的青色执事服。她先看田垄，再看鼠尸，最后看张椿承腿上草草缠着的布条。\n\n\"我杀的。\"张椿承说。他收敛着气息，修为看着还是炼气一层，是这具身体原本该有的样子。\n\n宋青禾蹲下来看了一眼鼠尸眉心的指孔，没多问怎么做到的——炼气一层拼命之下反杀，也不是没有过。她起身，环视一圈被压折的药苗。\n\n\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\"\n\n三块灵石落在掌心。张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。\n\n\"多谢宋管事。\"\n\n\"谢就不必了。\"宋青禾看了他一眼，\"以后田里再有动静，先喊人，别自己扛着。\"\n\n她走后，张椿承一瘸一拐回到杂役院的住处，插上门，才真正有空消化这一切。\n\n他死了，又活了。十八岁，长生宗杂役弟子，全部家当是六块下品灵石、一面令牌、几件农具——现在多了三块赏钱和一头鼠尸。以及一个每天能让他从自己拥有的东西里选三样的东西。\n\n没有任务，没有倒计时，没有\"主神空间\"。就是选，选了就是自己的。\n\n张椿承躺在床上想：这世界危险得很，老鼠都能要命。先保命，再图别的。\n\n第二天黎明，光幕准时浮现。\n\n九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。\n\n上午，同批的杂役弟子周远舟来找他。周远舟炼气二层，消息灵通，正攒钱攒资历想进外门，今天要去青竹坊市卖些零散东西。\n\n\"你那鼠尸留着也是臭，不如跟我去坊市卖了。\"周远舟说，\"听说你昨天单杀了一头？可以啊。\"\n\n\"运气好。\"张椿承把鼠尸绑好，跟着他出了门。\n\n青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。\n\n回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。\n\n这个开局，还行。",
+    "timestamp": 1796488234640
+   },
+   {
+    "role": "user",
+    "content": "仅供引用定位：以下每个编号行都是上方第一章中的原句。用行号选择来源范围，不要把行号当作故事正文。\n1\t迎面的大运撞上来时，张椿承刚下班。\n2\t再睁眼，他趴在一垄药苗中间，小腿火辣辣地疼，一道口子正往外冒血。\n3\t一头半人高的灰毛妖鼠蹲在三步外，红眼睛盯着他，后肢已经伏低。\n4\t不属于他的记忆涌进来：长生宗，灵药园，杂役弟子，他负责照看这片偏田。\n5\t还有眼前这东西——妖鼠，吃灵苗，也吃人，原身就是被它抓伤的。\n6\t跑是跑不掉的。\n7\t记忆说他只会两样用得上的东西：敛息术，庚金指。\n8\t炼气一层圆满，一指未必能击穿鼠皮。\n9\t妖鼠弓起了背。\n10\t就在这时，眼前浮出一片淡金色的光幕。\n11\t【炼气一层修为】\n12\t【五行杂灵根】\n13\t【悟性】\n14\t【体魄】\n15\t【青木诀】\n16\t【敛息术】\n17\t【庚金指】\n18\t【下品灵石】\n19\t【止血散】\n20\t【请选择三项。】\n21\t九样，全是他身上已经有的东西。\n22\t只能选三。\n23\t没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n24\t灵石现在砸不死老鼠，止血散救不了命。\n25\t张椿承在心里连点三下。\n26\t修为。\n27\t敛息术。\n28\t庚金指。\n29\t念头落下的瞬间，一股温热的灵力凭空灌进丹田。\n30\t本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。\n31\t同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n32\t妖鼠扑到了。\n33\t他下意识收敛气息。\n34\t在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。\n35\t妖鼠的扑势跟着一丝迟疑。\n36\t就这一丝。\n37\t张椿承侧身错开，右手指尖金芒一闪而没。\n38\t庚金指从妖鼠眉心贯入，一击毙命。\n39\t妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。\n40\t张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。\n41\t光幕没有消失。\n42\t【敛息术 1/3】\n43\t一行小字，安安静静挂在眼前。\n44\t他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n45\t很好，不是一次性买卖。\n46\t确认妖鼠死透了，他才喘着气坐起来，从怀里摸出原身仅有的一份止血散，整份敷上去，撕了衣摆缠紧。\n47\t伤口不深，没伤筋骨，但疼是真疼，不会因为他刚突破了就自己长好。\n48\t该疼的疼，该怕的怕。\n49\t腿还有点抖。\n50\t\"妖鼠呢？\"\n51\t脚步声由远及近。\n52\t来的是灵药园管事宋青禾，炼气七层，一身干练的青色执事服。\n53\t她先看田垄，再看鼠尸，最后看张椿承腿上草草缠着的布条。\n54\t\"我杀的。\"\n55\t张椿承说。\n56\t他收敛着气息，修为看着还是炼气一层，是这具身体原本该有的样子。\n57\t宋青禾蹲下来看了一眼鼠尸眉心的指孔，没多问怎么做到的——炼气一层拼命之下反杀，也不是没有过。\n58\t她起身，环视一圈被压折的药苗。\n59\t\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"\n60\t她说得很干脆，\"除鼠奖三块下品灵石，规矩内。\n61\t差事照做，伤养好了再上工。\n62\t鼠尸归你，自己处置。\"\n63\t三块灵石落在掌心。\n64\t张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。\n65\t\"多谢宋管事。\"\n66\t\"谢就不必了。\"\n67\t宋青禾看了他一眼，\"以后田里再有动静，先喊人，别自己扛着。\"\n68\t她走后，张椿承一瘸一拐回到杂役院的住处，插上门，才真正有空消化这一切。\n69\t他死了，又活了。\n70\t十八岁，长生宗杂役弟子，全部家当是六块下品灵石、一面令牌、几件农具——现在多了三块赏钱和一头鼠尸。\n71\t以及一个每天能让他从自己拥有的东西里选三样的东西。\n72\t没有任务，没有倒计时，没有\"主神空间\"。\n73\t就是选，选了就是自己的。\n74\t张椿承躺在床上想：这世界危险得很，老鼠都能要命。\n75\t先保命，再图别的。\n76\t第二天黎明，光幕准时浮现。\n77\t九项里，止血散的位置已经灰了——用光了。\n78\t他点了敛息术，又点了灵根和悟性。\n79\t【敛息术 2/3】\n80\t敛息术的法门又深了一层。\n81\t灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。\n82\t都是实在的变化，不声不响。\n83\t上午，同批的杂役弟子周远舟来找他。\n84\t周远舟炼气二层，消息灵通，正攒钱攒资历想进外门，今天要去青竹坊市卖些零散东西。\n85\t\"你那鼠尸留着也是臭，不如跟我去坊市卖了。\"\n86\t周远舟说，\"听说你昨天单杀了一头？\n87\t可以啊。\"\n88\t\"运气好。\"\n89\t张椿承把鼠尸绑好，跟着他出了门。\n90\t青竹坊市不大，人来人往。\n91\t百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n92\t不压价，不追问。\n93\t张椿承喜欢这种生意人。\n94\t卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。\n95\t铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。\n96\t他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n97\t周远舟在旁边看得直摇头：\"花八块买两门基础术？\n98\t攒一攒买门攻击法不好吗。\"\n99\t\"跑得快的打不过，总跑得过。\"\n100\t张椿承说。\n101\t前世普通上班族的本能——先买保险，再谈收益。\n102\t回到住处，他把两门法术抄本各看几遍，照着法诀运转。\n103\t轻身术一次就成了，灵力走足三阴，身子一轻。\n104\t护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n105\t晚饭前，他去院外试轻身术。\n106\t一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n107\t风从耳边过，药田在暮色里铺开。\n108\t张椿承停下来，长出了一口气。\n109\t差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n110\t第一天差点被老鼠吃了，第二天已经能跑赢大多数人。\n111\t这个开局，还行。",
+    "timestamp": 1796488234640
+   }
+  ],
+  "tools": [
+   {
+    "name": "submit_opening_review",
+    "label": "Submit a blind opening review",
+    "description": "Select source line ranges for visible facts and reading evidence. The host resolves each range to exact source text.",
+    "parameters": {
+     "type": "object",
+     "required": [
+      "reading",
+      "facts",
+      "summary",
+      "checks"
+     ],
+     "properties": {
+      "reading": {
+       "type": "object",
+       "required": [
+        "assessment",
+        "evidence",
+        "reason"
+       ],
+       "properties": {
+        "assessment": {
+         "anyOf": [
+          {
+           "const": "strong",
+           "type": "string"
+          },
+          {
+           "const": "adequate",
+           "type": "string"
+          },
+          {
+           "const": "material_issue",
+           "type": "string"
+          }
+         ]
+        },
+        "evidence": {
+         "additionalProperties": false,
+         "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+         "type": "object",
+         "required": [
+          "startLine",
+          "endLine"
+         ],
+         "properties": {
+          "startLine": {
+           "minimum": 1,
+           "type": "integer"
+          },
+          "endLine": {
+           "minimum": 1,
+           "type": "integer"
+          }
+         }
+        },
+        "reason": {
+         "minLength": 1,
+         "type": "string"
+        }
+       }
+      },
+      "facts": {
+       "type": "object",
+       "required": [
+        "rules",
+        "realized",
+        "pending"
+       ],
+       "properties": {
+        "rules": {
+         "maxItems": 3,
+         "type": "array",
+         "items": {
+          "additionalProperties": false,
+          "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+          "type": "object",
+          "required": [
+           "startLine",
+           "endLine"
+          ],
+          "properties": {
+           "startLine": {
+            "minimum": 1,
+            "type": "integer"
+           },
+           "endLine": {
+            "minimum": 1,
+            "type": "integer"
+           }
+          }
+         }
+        },
+        "realized": {
+         "maxItems": 3,
+         "type": "array",
+         "items": {
+          "additionalProperties": false,
+          "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+          "type": "object",
+          "required": [
+           "startLine",
+           "endLine"
+          ],
+          "properties": {
+           "startLine": {
+            "minimum": 1,
+            "type": "integer"
+           },
+           "endLine": {
+            "minimum": 1,
+            "type": "integer"
+           }
+          }
+         }
+        },
+        "pending": {
+         "maxItems": 3,
+         "type": "array",
+         "items": {
+          "additionalProperties": false,
+          "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+          "type": "object",
+          "required": [
+           "startLine",
+           "endLine"
+          ],
+          "properties": {
+           "startLine": {
+            "minimum": 1,
+            "type": "integer"
+           },
+           "endLine": {
+            "minimum": 1,
+            "type": "integer"
+           }
+          }
+         }
+        }
+       }
+      },
+      "summary": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "checks": {
+       "type": "object",
+       "required": [
+        "naturalness",
+        "immersion",
+        "voice",
+        "premise",
+        "payoff",
+        "momentum",
+        "prose"
+       ],
+       "properties": {
+        "naturalness": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        },
+        "immersion": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        },
+        "voice": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        },
+        "premise": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        },
+        "payoff": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        },
+        "momentum": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        },
+        "prose": {
+         "type": "object",
+         "required": [
+          "assessment",
+          "evidence",
+          "reason"
+         ],
+         "properties": {
+          "assessment": {
+           "anyOf": [
+            {
+             "const": "strong",
+             "type": "string"
+            },
+            {
+             "const": "adequate",
+             "type": "string"
+            },
+            {
+             "const": "material_issue",
+             "type": "string"
+            }
+           ]
+          },
+          "evidence": {
+           "additionalProperties": false,
+           "description": "Select the shortest numbered source line range that supports this evidence. The host copies the exact original excerpt.",
+           "type": "object",
+           "required": [
+            "startLine",
+            "endLine"
+           ],
+           "properties": {
+            "startLine": {
+             "minimum": 1,
+             "type": "integer"
+            },
+            "endLine": {
+             "minimum": 1,
+             "type": "integer"
+            }
+           }
+          },
+          "reason": {
+           "minLength": 1,
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "maxTokens": 4096,
+ "actionExecutionId": "action-9ef23a74-3665-4cfc-a02e-38f077d0c57c"
+}

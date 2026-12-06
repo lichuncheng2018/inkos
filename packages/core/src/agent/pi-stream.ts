@@ -1,4 +1,4 @@
-import { recordExecutionEvidence } from "../harness/execution-evidence.js";
+import { recordExecutionEvidence, currentWorkerAgent } from "../harness/execution-evidence.js";
 import { HOST_PROGRESS_OPEN_TAG } from "../harness/execution-progress.js";
 import { randomUUID } from "node:crypto";
 import { createAssistantMessageEventStream, streamSimple } from "@mariozechner/pi-ai";
@@ -25,6 +25,7 @@ import {
 import {
   agentTrajectoryHeaders,
   beginAgentModelCall,
+  modelCallConfig,
 } from "../llm/agent-trajectory.js";
 import { isDeepSeekV4WireCompatId } from "../llm/providers/lookup.js";
 import { fetchWithProxy } from "../utils/proxy-fetch.js";
@@ -63,6 +64,23 @@ function recordPreparedRequest(modelCallId:string|undefined,model:Model<Api>,pay
 }
 
 /**
+ * `trace.agentRole` only distinguishes main / subagent / workflow, so the call
+ * record names the worker that asked and the settings it asked under.
+ */
+function modelCallRecordExtras(model: Model<Api>, options?: PiRequestOptions): Record<string, unknown> {
+  const agent = currentWorkerAgent();
+  return {
+    ...(agent !== undefined ? { agent } : {}),
+    config: modelCallConfig({
+      api: model.api,
+      baseUrl: model.baseUrl,
+      ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
+      thinking: String(options?.reasoning ?? (model.reasoning ? "enabled" : "disabled")),
+    }),
+  };
+}
+
+/**
  * The single Pi transport boundary used by both conversational and worker
  * agents. Pi keeps native tool calls; InkOS adds context guards, trajectory
  * headers, cancellation, and stream deadlines around the request.
@@ -73,6 +91,7 @@ export function guardedPiStream<TApi extends Api>(
   options?: PiRequestOptions,
   emptyRetries = 1,
   deadlineOptions?: StreamDeadlineOptions,
+  requiredToolRetries = 1,
 ): AssistantMessageEventStream {
   // Custom model entries default to text input. That SDK serialization hint
   // must not silently remove pixels already supplied by the author or a tool.
@@ -96,12 +115,12 @@ export function guardedPiStream<TApi extends Api>(
   });
   let canRecoverTruncation=false;
   const modelCall = beginAgentModelCall();
-  recordExecutionEvidence("model-call-started", { trace: modelCall, model: model.id, context, maxTokens: reservedOutputTokens });
+  recordExecutionEvidence("model-call-started", { trace: modelCall, model: model.id, ...modelCallRecordExtras(model, options), context, maxTokens: reservedOutputTokens });
   const traceHeaders = agentTrajectoryHeaders(model.baseUrl, modelCall, 1, {
     effort: String(options?.reasoning ?? (model.reasoning ? "enabled" : "disabled")),
   });
   const temperatureFallback = createTemperatureFallback(options, retryOptions =>
-    guardedPiStream(model, context, retryOptions, emptyRetries, deadlineOptions));
+    guardedPiStream(model, context, retryOptions, emptyRetries, deadlineOptions, requiredToolRetries));
   const source = guardAssistantMessageStream(
     model,
     (signal) => streamSimple(model, context, {
@@ -131,9 +150,20 @@ export function guardedPiStream<TApi extends Api>(
   // incremental object is meant for previews and may repair an unfinished string.
   const checked = model.api==='openai-completions' || model.api==='anthropic-messages'
     ? verifyStreamedToolArguments(source,model.api==='openai-completions') : source;
-  return observeModelStream(model, modelCall?.modelCallId, checked, emptyRetries > 0 && !options?.signal?.aborted ? (reason) => guardedPiStream(model,
-    reason==="missing_tool" ? requiredToolRetryContext(context,options?.toolChoice) : context,
-    reason==="increase_output_budget"?{...options,maxTokens:budget!.next}:reason==="length_without_tool"?{...options,requireToolAfterTruncation:false}:options, emptyRetries-1, deadlineOptions) : undefined,
+  // A missing required tool and an empty response are different failures with
+  // different corrections. Give each its own bounded budget so a transient
+  // empty response cannot consume the tool-contract feedback retry.
+  const retryBudget = { transport: emptyRetries, requiredTool: requiredToolRetries };
+  const retryStream = options?.signal?.aborted ? undefined : (reason?: RetryReason) => {
+    const isRequiredTool = reason === "missing_tool";
+    if ((isRequiredTool ? retryBudget.requiredTool : retryBudget.transport) <= 0) return undefined;
+    if (isRequiredTool) retryBudget.requiredTool -= 1; else retryBudget.transport -= 1;
+    return guardedPiStream(model,
+      isRequiredTool ? requiredToolRetryContext(context, options?.toolChoice) : context,
+      reason==="increase_output_budget"?{...options,maxTokens:budget!.next}:reason==="length_without_tool"?{...options,requireToolAfterTruncation:false}:options,
+      retryBudget.transport, deadlineOptions, retryBudget.requiredTool);
+  };
+  return observeModelStream(model, modelCall?.modelCallId, checked, retryStream,
   options?.toolChoice,context.tools,()=>canRecoverTruncation&&!options?.signal?.aborted,budget,temperatureFallback);
 }
 
@@ -148,8 +178,9 @@ export function guardedPiNonStreaming<TApi extends Api>(
   options?: PiRequestOptions,
   proxyUrl?: string,
   emptyRetries = 1,
+  requiredToolRetries = 1,
 ): AssistantMessageEventStream {
-  if (model.api !== "openai-completions") return guardedPiStream(model, context, options,emptyRetries);
+  if (model.api !== "openai-completions") return guardedPiStream(model, context, options,emptyRetries,undefined,requiredToolRetries);
   const reservedOutputTokens = Number.isFinite(options?.maxTokens)
     ? options!.maxTokens!
     : Number.isFinite(model.maxTokens)
@@ -168,10 +199,10 @@ export function guardedPiNonStreaming<TApi extends Api>(
   let canRecoverTruncation=false;
   const modelCall = beginAgentModelCall();
   const temperatureFallback = createTemperatureFallback(options, retryOptions =>
-    guardedPiNonStreaming(model, context, retryOptions, proxyUrl, emptyRetries));
+    guardedPiNonStreaming(model, context, retryOptions, proxyUrl, emptyRetries, requiredToolRetries));
   void (async () => {
     try {
-      recordExecutionEvidence("model-call-started", { trace: modelCall, model: model.id, context, maxTokens: reservedOutputTokens });
+      recordExecutionEvidence("model-call-started", { trace: modelCall, model: model.id, ...modelCallRecordExtras(model, options), context, maxTokens: reservedOutputTokens });
       const payload: Record<string, unknown> = {
         model: model.id,
         messages: toOpenAIChatMessages(context),
@@ -238,9 +269,17 @@ export function guardedPiNonStreaming<TApi extends Api>(
       eventStream.end();
     }
   })();
-  return observeModelStream(model, modelCall?.modelCallId, eventStream, emptyRetries > 0 && !options?.signal?.aborted ? (reason) => guardedPiNonStreaming(model,
-    reason==="missing_tool" ? requiredToolRetryContext(context,options?.toolChoice) : context,
-    reason==="increase_output_budget"?{...options,maxTokens:budget!.next}:reason==="length_without_tool"?{...options,requireToolAfterTruncation:false}:options, proxyUrl, emptyRetries-1) : undefined,
+  const retryBudget = { transport: emptyRetries, requiredTool: requiredToolRetries };
+  const retryStream = options?.signal?.aborted ? undefined : (reason?: RetryReason) => {
+    const isRequiredTool = reason === "missing_tool";
+    if ((isRequiredTool ? retryBudget.requiredTool : retryBudget.transport) <= 0) return undefined;
+    if (isRequiredTool) retryBudget.requiredTool -= 1; else retryBudget.transport -= 1;
+    return guardedPiNonStreaming(model,
+      isRequiredTool ? requiredToolRetryContext(context, options?.toolChoice) : context,
+      reason==="increase_output_budget"?{...options,maxTokens:budget!.next}:reason==="length_without_tool"?{...options,requireToolAfterTruncation:false}:options,
+      proxyUrl, retryBudget.transport, retryBudget.requiredTool);
+  };
+  return observeModelStream(model, modelCall?.modelCallId, eventStream, retryStream,
     options?.toolChoice,context.tools,()=>canRecoverTruncation&&!options?.signal?.aborted,budget,temperatureFallback);
 }
 
@@ -348,7 +387,7 @@ function missingRequiredTool(message: AssistantMessage, choice: unknown, offered
     || calls.some(call => !offered?.some(tool => tool.name === call.name));
 }
 
-function observeModelStream(model: Model<Api>, modelCallId: string | undefined, source: AsyncIterable<AssistantMessageEvent>, retry?: (reason?:RetryReason) => AssistantMessageEventStream, toolChoice?: unknown, offered?: Context["tools"], canRecoverTruncation?:()=>boolean,budget?:OutputBudget, temperatureFallback?:ReturnType<typeof createTemperatureFallback>): AssistantMessageEventStream {
+function observeModelStream(model: Model<Api>, modelCallId: string | undefined, source: AsyncIterable<AssistantMessageEvent>, retry?: (reason?:RetryReason) => AssistantMessageEventStream|undefined, toolChoice?: unknown, offered?: Context["tools"], canRecoverTruncation?:()=>boolean,budget?:OutputBudget, temperatureFallback?:ReturnType<typeof createTemperatureFallback>): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let started = false;
   const forward = (event: Parameters<typeof output.push>[0]) => {
@@ -373,13 +412,16 @@ function observeModelStream(model: Model<Api>, modelCallId: string | undefined, 
           for await (const retried of temperatureFallback.retry()) forward(retried);
           return;
         }
-        if (event.type === "error" && retry && event.error.stopReason !== "aborted"
+        if (event.type === "error" && event.error.stopReason !== "aborted"
           && (errorCode==="MODEL_STREAM_INACTIVITY" || errorCode==="MODEL_TOOL_ARGUMENTS_INVALID")) {
-          recordExecutionEvidence("model-call-completed", {modelCallId,status:"error",response:event.error,
-            ...(lastPartial?.content.length?{partialOutput:lastPartial}:{})});
-          recordExecutionEvidence("model-call-retry", {modelCallId,reason:errorCode});
-          for await (const retried of retry()) forward(retried);
-          return;
+          const retried = retry?.();
+          if (retried) {
+            recordExecutionEvidence("model-call-completed", {modelCallId,status:"error",response:event.error,
+              ...(lastPartial?.content.length?{partialOutput:lastPartial}:{})});
+            recordExecutionEvidence("model-call-retry", {modelCallId,reason:errorCode});
+            for await (const retriedEvent of retried) forward(retriedEvent);
+            return;
+          }
         }
         if(budget && event.type==="done" && event.message.stopReason==="length"){
           const partialTool=discardedToolOutputs.has(event.message)
@@ -387,10 +429,12 @@ function observeModelStream(model: Model<Api>, modelCallId: string | undefined, 
           recordExecutionEvidence("model-call-completed",{modelCallId,status:"output_limit",response:event.message,
             outputBudget:budget.current,partialTool:Boolean(partialTool)});
           const visible=event.message.content.some(part=>part.type==="text" && part.text.trim().length>0);
-          if(retry && !partialTool && (!visible || budget.requiresToolResult) && budget.next>budget.current){
+          const retried = !partialTool && (!visible || budget.requiresToolResult) && budget.next>budget.current
+            ? retry?.("increase_output_budget") : undefined;
+          if(retried){
             recordExecutionEvidence("model-call-retry",{modelCallId,reason:"MODEL_OUTPUT_LIMIT",recovery:"increase_output_budget",
               previousOutputBudget:budget.current,nextOutputBudget:budget.next,sameContext:true});
-            for await(const retried of retry("increase_output_budget"))forward(retried);
+            for await(const retriedEvent of retried)forward(retriedEvent);
           }else{
             const failure={...event.message,content:event.message.content.filter(part=>part.type!=="toolCall"),stopReason:"error" as const,
               errorCode:"MODEL_OUTPUT_LIMIT",errorMessage:`The model reached its ${budget.current}-token output limit before completing a tool call.`};
@@ -398,22 +442,26 @@ function observeModelStream(model: Model<Api>, modelCallId: string | undefined, 
           }
           return;
         }
-        if(event.type==="done" && event.message.stopReason==="length" && retry && canRecoverTruncation?.()
+        if(event.type==="done" && event.message.stopReason==="length" && canRecoverTruncation?.()
           && !discardedToolOutputs.has(event.message) && !lastPartial?.content.some(part=>part.type==="toolCall")
           && !event.message.content.some(part=>part.type==="toolCall")){
-          recordExecutionEvidence("model-call-completed",{modelCallId,status:"output_limit_without_tool",response:event.message});
-          recordExecutionEvidence("model-call-retry",{modelCallId,reason:"MODEL_OUTPUT_LIMIT",recovery:"required_tool_choice",sameContext:true});
-          for await(const retried of retry("length_without_tool"))forward(retried);
-          return;
+          const retried = retry?.("length_without_tool");
+          if(retried){
+            recordExecutionEvidence("model-call-completed",{modelCallId,status:"output_limit_without_tool",response:event.message});
+            recordExecutionEvidence("model-call-retry",{modelCallId,reason:"MODEL_OUTPUT_LIMIT",recovery:"required_tool_choice",sameContext:true});
+            for await(const retriedEvent of retried)forward(retriedEvent);
+            return;
+          }
         }
         if (event.type === "done"
           && !discardedToolOutputs.has(event.message)
           && !lastPartial?.content.some(part => part.type === "toolCall")
           && !event.message.content.some(part => part.type === "toolCall" || (part.type === "text" && part.text.trim().length > 0))) {
           recordExecutionEvidence("model-call-completed", { modelCallId, status: "empty", response: event.message });
-          if (retry) {
+          const retried = retry?.();
+          if (retried) {
             recordExecutionEvidence("model-call-retry", { modelCallId, reason: "MODEL_EMPTY_RESPONSE" });
-            for await (const retried of retry()) forward(retried);
+            for await (const retriedEvent of retried) forward(retriedEvent);
           } else {
             const failure = { ...event.message, stopReason: "error" as const, errorCode: "MODEL_EMPTY_RESPONSE",
               errorMessage: "The provider completed without text or a tool call; the transport retry budget is exhausted." };
@@ -424,9 +472,10 @@ function observeModelStream(model: Model<Api>, modelCallId: string | undefined, 
         if (event.type === "done" && event.message.stopReason !== "length"
           && !discardedToolOutputs.has(event.message) && missingRequiredTool(event.message, toolChoice, offered)) {
           recordExecutionEvidence("model-call-completed", { modelCallId, status: "invalid_tool_choice", response: event.message });
-          if (retry) {
+          const retried = retry?.("missing_tool");
+          if (retried) {
             recordExecutionEvidence("model-call-retry", { modelCallId, reason: "MODEL_REQUIRED_TOOL_MISSING" });
-            for await (const retried of retry("missing_tool")) forward(retried);
+            for await (const retriedEvent of retried) forward(retriedEvent);
           } else {
             const failure = { ...event.message, stopReason: "error" as const, errorCode: "MODEL_REQUIRED_TOOL_MISSING",
               errorMessage: "The provider completed without the required tool call; the transport retry budget is exhausted." };

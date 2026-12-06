@@ -51,7 +51,7 @@ describe("ChapterProductionSummary", () => {
         premise:{assessment:"strong",evidence:"她按住剑柄。",reason:"卖点通过动作出现。"},
       }},
     })}));
-    expect(html).toContain("黄金500字复核");
+    expect(html).toContain("首章盲读复核");
     expect(html).toContain("通过");
     expect(html).toContain("卖点通过动作出现");
     expect(html).toContain("她按住剑柄");

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { CHAPTER_CANON, CHAPTER_CAUSALITY, CHAPTER_LENGTH_FIT, CHAPTER_OUTCOME, CHAPTER_TIMELINE, ContinuityAuditor, OPENING_QUALITY, PROCEDURE_DISPLACES_SCENE } from "../agents/continuity.js";
+import { CHAPTER_CANON, CHAPTER_CAUSALITY, CHAPTER_LENGTH_FIT, CHAPTER_OUTCOME, CHAPTER_PLAN_DEVIATION, CHAPTER_TIMELINE, ContinuityAuditor, OPENING_QUALITY, PROCEDURE_DISPLACES_SCENE } from "../agents/continuity.js";
 import * as lengthRequests from "../agents/chapter-length-request.js";
 import { ComposerAgent } from "../agents/composer.js";
 import { PlannerAgent } from "../agents/planner.js";
@@ -130,6 +130,12 @@ async function fixture() {
       updatedState: "state", updatedHooks: "hooks", updatedChapterSummaries: "summaries" };
   });
   const validator = vi.spyOn(StateValidatorAgent.prototype, "validate").mockResolvedValue({ consistent: true, reconciliationRequired: false, observations: [] });
+  // Chapter one is blind-reviewed as a complete chapter by default; individual tests override this.
+  vi.spyOn(openingReviewModule, "reviewChapterOpening").mockImplementation(async (_ctx, content) => ({
+    summary: "The first chapter reads as one complete reading experience.", verdict: "pass" as const,
+    reading: { assessment: "strong" as const, evidence: content.slice(0, 10), reason: "想继续读下一章。" },
+    checks: openingChecks, contentHash: chapterOpeningHash(content, "zh"),
+  }));
   return { root, state, bookDir, pipeline, planner, writer, extend, auditor, plan, settle, validator };
 }
 
@@ -182,18 +188,18 @@ it("passes author-approved prose through the chapter tool and binds the opening 
   });
 });
 
-it("publishes a passing automatic opening without human approval or inherited setup instructions", async () => {
+it("publishes a passing automatic first chapter without human approval or inherited setup instructions", async () => {
   const f = await fixture();
   const content = short + "\n\n" + extension;
-  const creationOnly = "只创建基础，不写黄金500字或任何小说正文。";
+  const creationOnly = "只创建基础，不写任何小说正文。";
   const canon = "港口钥匙是林青亲手接过的。";
   await writeFile(join(f.bookDir, "story", "book_rules.md"), `${canon}\n${creationOnly}\n`, "utf8");
   const reader = vi.spyOn(openingReviewModule, "reviewChapterOpening").mockResolvedValue({
-    summary: "The opening gives the reader a reason to continue.", verdict: "pass",
+    summary: "The first chapter gives the reader a reason to continue.", verdict: "pass",
     checks: openingChecks, contentHash: chapterOpeningHash(content, "zh"),
   });
   const result = await createWriteChaptersTool(f.pipeline, bookId).execute("auto-opening", {
-    startChapterNumber: 1, instruction: "全自动写第一章，按黄金500字标准复核开篇。",
+    startChapterNumber: 1, instruction: "全自动写第一章。",
   });
   expect(result.details).toMatchObject({ completedCount: 1 });
   expect(reader).toHaveBeenCalledExactlyOnceWith(expect.anything(), content, "zh");
@@ -203,7 +209,7 @@ it("publishes a passing automatic opening without human approval or inherited se
   expect((await f.state.loadChapterIndex(bookId))[0]?.openingReview?.verdict).toBe("pass");
 });
 
-it("preserves the autonomous candidate when an explicit opening review cannot recommend it", async () => {
+it("publishes an adequate first chapter that the blind reader would not recommend", async () => {
   const f = await fixture();
   const content = short + "\n\n" + extension;
   const reader = vi.spyOn(openingReviewModule, "reviewChapterOpening").mockResolvedValue({
@@ -211,7 +217,21 @@ it("preserves the autonomous candidate when an explicit opening review cannot re
     reading: openingFinding,
     checks: openingChecks, contentHash: chapterOpeningHash(content, "zh"),
   });
-  await expect(f.pipeline.writeChapters(bookId, 1, { externalContext: "按黄金500字标准复核开篇" }))
+  const result = await f.pipeline.writeChapters(bookId, 1);
+  expect(result).toHaveLength(1);
+  expect(reader).toHaveBeenCalledExactlyOnceWith(expect.anything(), content, "zh");
+  expect((await f.state.loadChapterIndex(bookId))[0]?.openingReview?.verdict).toBe("revise");
+});
+
+it("preserves the autonomous candidate when the blind reader reports a material issue", async () => {
+  const f = await fixture();
+  const content = short + "\n\n" + extension;
+  const reader = vi.spyOn(openingReviewModule, "reviewChapterOpening").mockResolvedValue({
+    summary: "A specific problem breaks the reading experience.", verdict: "revise",
+    reading: { ...openingFinding, assessment: "material_issue" },
+    checks: openingChecks, contentHash: chapterOpeningHash(content, "zh"),
+  });
+  await expect(f.pipeline.writeChapters(bookId, 1))
     .rejects.toMatchObject({ code: "CHAPTER_QUALITY_REJECTED", candidatePreserved: true, pauseProduction: true });
   expect(reader).toHaveBeenCalledExactlyOnceWith(expect.anything(), content, "zh");
   expect(await f.state.loadChapterIndex(bookId)).toEqual([]);
@@ -284,7 +304,7 @@ it("regenerates the latest published chapter from an isolated checkpoint and kee
   expect(await listChapterVersions(f.bookDir, 2)).toHaveLength(1);
 });
 
-it("protects the approved opening during focused revision and reviews the actually published text", async () => {
+it("hands the whole chapter to the reviser and reviews the actually published text", async () => {
   const f = await fixture();
   const reaction = "船上有人把湿帽子揭下来，替她把灯提了过去。";
   const repeated = "刚才数过的螺丝，确实一颗也没有少。";
@@ -300,9 +320,12 @@ it("protects the approved opening during focused revision and reviews the actual
     return reviewed(content, chapter, finding);
   });
   const reviser = vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockImplementation(async (_dir, original, _chapter, _issues, _mode, _genre, options) => {
+    // The reviser reads the whole numbered chapter and selects its own ranges,
+    // so the host pins neither a passage nor a line range here.
     expect(options?.targetText).toBeUndefined();
-    expect(options?.targetLines).toEqual([{ startLine: 5, endLine: 5 }, { startLine: 9, endLine: 9 }]);
-    expect(options?.cleanupQuotes).toEqual([redundant, repeated]);
+    expect(options?.targetLines).toBeUndefined();
+    // Omission is not offered: a flagged sentence must be repaired, not deleted.
+    expect(options?.cleanupQuotes).toBeUndefined();
     return { revisedContent: original.replace(redundant, finalTail).replace("\n\n" + repeated, ""), wordCount: 1520 };
   });
   const result = await f.pipeline.writeNextChapter(bookId);
@@ -327,6 +350,86 @@ it("keeps an author-approved opening outside the editable scope of a causal repa
     revise, record: vi.fn(), addUsage: sum => sum, approvedOpening: opening,
   })).rejects.toMatchObject({ code: "CHAPTER_QUALITY_REJECTED" });
   expect(revise).not.toHaveBeenCalled();
+});
+
+it("keeps the reviewed draft when a focused revision cannot run and no blocking issue remains", async () => {
+  const content = short + "\n\n" + extension;
+  const audit = reviewed(content, 1, evidence(content, 1, PROCEDURE_DISPLACES_SCENE, "issue", extension));
+  // A failed revision may still return a partial rewrite; the reviewed original must win.
+  const revise = vi.fn().mockResolvedValue({ revisedContent: content.replace(extension, "改写了一半。"), unavailable: "定点修订不可用，保留已通过复核的草稿：没有找到第1、2、3处的替换正文" });
+  const result = await produceAutonomousChapter({
+    chapter: 1, length: { target: 2000, countingMode: "zh_chars" },
+    initial: async () => ({ title: "潮钟", content }), extend: vi.fn(), review: async () => audit,
+    revise, record: vi.fn(), addUsage: sum => sum,
+  });
+  expect(revise).toHaveBeenCalledOnce();
+  expect(result.draft.content).toBe(content);
+  expect(result.audit.observations).toContainEqual(expect.objectContaining({ code: "revision-unavailable", assessment: "unavailable" }));
+});
+
+it("still stops production when a blocking issue could not be revised", async () => {
+  const content = short + "\n\n" + extension;
+  const audit = reviewed(content, 1, evidence(content, 1, CHAPTER_CANON, "issue", extension));
+  const revise = vi.fn().mockResolvedValue({ revisedContent: content, unavailable: "定点修订不可用，保留已通过复核的草稿：没有找到第1、2、3处的替换正文" });
+  await expect(produceAutonomousChapter({
+    chapter: 1, length: { target: 2000, countingMode: "zh_chars" },
+    initial: async () => ({ title: "潮钟", content }), extend: vi.fn(), review: async () => audit,
+    revise, record: vi.fn(), addUsage: sum => sum,
+  })).rejects.toMatchObject({ code: "CHAPTER_REVISION_UNAVAILABLE", pauseProduction: true });
+  expect(revise).toHaveBeenCalledOnce();
+});
+
+it("treats a chapter plan deviation as a blocking save failure and ranks it as a strong candidate", async () => {
+  const content = short + "\n\n" + extension;
+  const deviation = evidence(content, 1, CHAPTER_PLAN_DEVIATION, "issue", extension);
+  const audit = reviewed(content, 1, deviation);
+  const revise = vi.fn().mockResolvedValue({ revisedContent: content, unavailable: "定点修订不可用" });
+  const record = vi.fn();
+  await expect(produceAutonomousChapter({
+    chapter: 1, length: { target: 2000, countingMode: "zh_chars" },
+    initial: async () => ({ title: "潮钟", content }), extend: vi.fn(), review: async () => audit,
+    revise, record, addUsage: sum => sum,
+  })).rejects.toMatchObject({ code: "CHAPTER_REVISION_UNAVAILABLE", pauseProduction: true });
+  expect(revise).toHaveBeenCalledOnce();
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({ content }), 100, expect.anything());
+});
+
+it("invalidates a legacy resumed review by advancing the publication review key", async () => {
+  const content = chapterTwo;
+  const legacy = { ...reviewed(content, 2, undefined, [CHAPTER_TIMELINE]),
+    publicationReviewKey: JSON.stringify([4, chapterReviewContentHash(short, 1), null]) };
+  const review = vi.fn(async () => reviewed(content, 2, undefined, [CHAPTER_TIMELINE]));
+  await produceAutonomousChapter({ chapter: 2, length: { target: 2000, countingMode: "zh_chars" as const },
+    previousChapter: short, initial: async () => ({ title: "开闸", content }), extend: vi.fn(),
+    review, revise: vi.fn(), record: vi.fn(), addUsage: (sum: typeof usage) => sum,
+    resumedReview: legacy });
+  expect(review).toHaveBeenCalledTimes(1);
+});
+
+it("publishes the reviewed original when local cleanup introduces a canon violation", async () => {
+  const f = await fixture();
+  const original = [short, redundant, extension].join("\n\n");
+  const rejected = original.replace(redundant, finalTail);
+  f.writer.mockImplementationOnce(async ({ onCandidate }) => {
+    const draft = { title: "潮钟", content: original };
+    await onCandidate?.(draft);
+    return draft;
+  });
+  f.auditor.mockImplementationOnce(async (_dir, content, chapter) =>
+    reviewed(content, chapter, evidence(content, chapter, PROCEDURE_DISPLACES_SCENE, "issue", redundant)));
+  f.auditor.mockImplementationOnce(async (_dir, content, chapter) =>
+    reviewed(content, chapter, evidence(content, chapter, CHAPTER_CANON, "issue", finalTail)));
+  vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockResolvedValueOnce({ revisedContent: rejected, wordCount: 2140 });
+
+  const result = await f.pipeline.writeNextChapter(bookId);
+
+  expect(f.auditor.mock.calls.map(call => call[1])).toEqual([original, rejected]);
+  expect(f.settle.mock.calls[0]?.[0].content).toBe(original);
+  expect(result.review.reviewedContentHash).toBe(chapterReviewContentHash(original, 1));
+  expect(result.review.observations).toContainEqual(expect.objectContaining({ code: PROCEDURE_DISPLACES_SCENE }));
+  expect(result.review.observations).toContainEqual(expect.objectContaining({ code: "revision-reverted" }));
+  expect(result.revisionApplied).toBe(false);
+  expect(await readFile(join(f.bookDir, "chapters", "0001_潮钟.md"), "utf8")).toContain(original);
 });
 
 it("stops the batch on a repeated core-setting violation and preserves the stronger rejected candidate", async () => {
@@ -462,7 +565,10 @@ it("compresses a long chapter and rechecks the actual revised prose before publi
     return reviewed(prose, chapter, evidence(prose, chapter, CHAPTER_LENGTH_FIT, "issue", tail), [CHAPTER_LENGTH_FIT]);
   });
   const revise = vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockImplementationOnce(async (_dir, _prose, _ch, _issues, _mode, _genre, options) => {
-    expect(options?.targetText).toBe(tail);
+    // A length miss needs room the cited passage may not have; the reviser
+    // picks that wider range itself from the whole chapter.
+    expect(options?.targetText).toBeUndefined();
+    expect(options?.targetLines).toBeUndefined();
     return { revisedContent: existing, wordCount: 1520 };
   });
   const result = await f.pipeline.writeNextChapter(bookId);
@@ -478,8 +584,9 @@ it("does not reuse a legacy generic review as approval for a long chapter", asyn
   const review = vi.fn(async () => old);
   await expect(produceAutonomousChapter({ chapter: 2, length: { target: 2000, countingMode: "zh_chars" },
     initial: async () => ({ title: "尾声", content }), extend: vi.fn(), resumedReview: old,
-    review, revise: vi.fn(), record: vi.fn(), addUsage: sum => sum })).rejects.toMatchObject({ code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE" });
-  expect(review).toHaveBeenCalledOnce();
+    review, revise: vi.fn(), record: vi.fn(), addUsage: sum => sum   })).rejects.toMatchObject({ code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE" });
+  // An incomplete answer is asked once more before production pauses.
+  expect(review).toHaveBeenCalledTimes(2);
 });
 
 it("reuses a reviewed candidate only while the preceding chapter's chronology source is unchanged", async () => {
@@ -497,7 +604,7 @@ it("reuses a reviewed candidate only while the preceding chapter's chronology so
   expect(review).toHaveBeenCalledTimes(2);
 });
 
-it("uses the incorrect passage as the repair scope and keeps corroborating timeline evidence intact", async () => {
+it("leaves the repair scope to the reviser and rechecks the published prose", async () => {
   const anchor = "昨夜她接到了渡船班次变更的通知。";
   const wrong = "几天前那份通知送来时，她就有了这个念头。";
   const revisedContent = anchor + "\n\n" + chapterTwo + "\n\n收到通知时，她就有了这个念头。";
@@ -510,7 +617,9 @@ it("uses the incorrect passage as the repair scope and keeps corroborating timel
   const result = await produceAutonomousChapter({ chapter: 2, length: { target: 2000, countingMode: "zh_chars" },
     previousChapter: short, initial: async () => ({ title: "开闸", content: initialContent }), extend: vi.fn(),
     review, revise, record: vi.fn(), addUsage: sum => sum });
-  expect(revise).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: initialContent }), [finding], wrong);
+  // The finding reaches the reviser with its cited lines; how far the repair
+  // has to reach is the reviser's call, not a host-pinned range.
+  expect(revise).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: initialContent }), [finding], undefined, undefined);
   expect(result.draft.content).toBe(revisedContent);
   expect(result.audit.reviewedContentHash).toBe(chapterReviewContentHash(revisedContent, 2));
 });

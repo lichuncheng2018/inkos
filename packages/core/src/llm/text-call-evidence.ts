@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {recordExecutionEvidence} from '../harness/execution-evidence.js';
+import {currentWorkerAgent, recordExecutionEvidence} from '../harness/execution-evidence.js';
 import type {AgentModelCallTrace} from './agent-trajectory.js';
 
 type UsageFormat = 'chat' | 'responses' | 'anthropic' | 'pi';
@@ -54,8 +54,12 @@ export class TextModelAttempt {
 
   serializedRequest(payload:unknown, kind:'http_body'|'sdk_payload'):string {
     const body=JSON.stringify(payload);
+    const requestContent=payload!==null && typeof payload==='object' && !Array.isArray(payload)
+      ? Object.fromEntries(Object.entries(payload).filter(([key])=>key==='system'||key==='messages'||key==='input'||key==='instructions'))
+      : {};
     recordExecutionEvidence('text-model-request-prepared',{modelCallId:this.modelCallId,clientAttempt:this.number,kind,
-      bytes:Buffer.byteLength(body),sha256:createHash('sha256').update(body).digest('hex')});
+      bytes:Buffer.byteLength(body),sha256:createHash('sha256').update(body).digest('hex'),
+      ...(Object.keys(requestContent).length?{requestContent}:{})});
     return body;
   }
 
@@ -77,19 +81,29 @@ export class TextModelAttempt {
 export class TextModelCall {
   private readonly id:string;
   private attempts=0;
-  constructor(private readonly trace:AgentModelCallTrace|undefined, private readonly model:string, private readonly maxTokens:number) {
+  constructor(private readonly trace:AgentModelCallTrace|undefined, private readonly model:string, private readonly maxTokens:number,
+    /** The tool transport records its full context on `model-call-started`. Prose
+     * generation runs on the text transport, so it must record the same context —
+     * otherwise the two calls that decide literary quality stay unobservable. */
+    private readonly context?:unknown,
+    /** The resolved request settings, so a later reader can tell which
+     * configuration produced the prose instead of inferring it from the model id. */
+    private readonly config?:Record<string,unknown>) {
     this.id=trace?.modelCallId??randomUUID();
   }
   start() {
     this.attempts++;
     if(this.attempts===1) recordExecutionEvidence('model-call-started',{
       modelCallId:this.id,trace:this.trace,model:this.model,maxTokens:this.maxTokens,modality:'text',transport:'text-completion',
+      ...(currentWorkerAgent()!==undefined?{agent:currentWorkerAgent()}:{}),
+      ...(this.config!==undefined?{config:this.config}:{}),
+      ...(this.context!==undefined?{context:this.context}:{}),
     });
     recordExecutionEvidence('model-attempt-started',{modelCallId:this.id,clientAttempt:this.attempts});
     return new TextModelAttempt(this.attempts,this.id);
   }
-  finish(status:'done'|'error',failure?:{code:string;httpStatus?:number}) {
+  finish(status:'done'|'error',failure?:{code:string;httpStatus?:number},content?:string) {
     if(this.attempts)recordExecutionEvidence('model-call-completed',{modelCallId:this.id,status,attempts:this.attempts,
-      response:{stopReason:status==='done'?'stop':'error'},...failure});
+      response:{stopReason:status==='done'?'stop':'error',...(content!==undefined?{content}:{})},...failure});
   }
 }

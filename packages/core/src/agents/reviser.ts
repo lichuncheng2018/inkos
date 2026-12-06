@@ -43,6 +43,8 @@ export interface ReviseOutput {
   readonly retainedOperation?:RetainedLineOperation;
   readonly wordCount: number;
   readonly editPermission?: ReturnType<typeof authorEditPermission>;
+  /** Set when the last attempt could not bind every passage and kept that passage's original text instead. */
+  readonly degraded?: string;
   readonly tokenUsage?: {
     readonly promptTokens: number;
     readonly completionTokens: number;
@@ -102,11 +104,19 @@ export class ReviserAgent extends BaseAgent {
     }));
     chapterContent=normalizedBody;
     const isEnglish = options.language === "en";
+    // The reviewer cites numbered lines; the reviser reads the whole numbered
+    // chapter and decides how far a repair has to reach.
+    const citedAt = (issue: Observation) => (issue.sourceRefs ?? []).map((ref) =>
+      ref.startLine === undefined ? ref.quote
+        : `${ref.startLine}${ref.endLine !== undefined && ref.endLine !== ref.startLine ? `-${ref.endLine}` : ""}`);
     const observationText = observations.length > 0
       ? observations.map((issue) => [
           `- ${issue.code}: ${issue.summary}`,
           ...(issue.evidence.length > 0
             ? [`  ${isEnglish ? "Evidence" : "证据"}: ${issue.evidence.join("; ")}`]
+            : []),
+          ...(citedAt(issue).length > 0
+            ? [`  ${isEnglish ? "Cited at" : "审稿指出的位置"}: ${citedAt(issue).join(isEnglish ? "; " : "；")}`]
             : []),
         ].join("\n")).join("\n")
       : (isEnglish ? "- Follow the user's explicit revision instruction in the governed context." : "- 按 governed context 中的用户明确修订要求执行。");
@@ -241,7 +251,7 @@ export class ReviserAgent extends BaseAgent {
     else{
     const plan=await this.submitStructured(messages,{
       name:'submit_chapter_edit_ranges',label:'Select chapter edit ranges',
-      description:'Select the smallest non-overlapping inclusive source line ranges needed for the requested local changes. Do not submit prose or select unrelated passages.',
+      description:'Select the non-overlapping inclusive source line ranges this request actually needs, having read the whole chapter. Default to the smallest ranges; widen to the related context when the problem spans it, and to the scene or the chapter when the problem is that large. Do not submit prose and do not select passages unrelated to the findings.',
       parameters:Type.Object({ranges:Type.Array(TextEditRangeSchema,{minItems:1})},{additionalProperties:false}),
       validate:result=>{textRangeEditContract(originalChapter,result.ranges);return result;},
     },{maxTokens:Math.min(maxTokens,4096),professionalGuidance:false});
@@ -283,12 +293,15 @@ export class ReviserAgent extends BaseAgent {
       }
       return result;
     };
+    let keptPassages: readonly number[] = [];
     const { result, usage } = textLanguage
       ? await this.writeRangeReplacements(messages,originalChapter,contract.ranges.map((range,index)=>({
           field:replacementFields[index]!,content:range.content,
           canOmit: cleanupQuotes?.some(quote => quote.trim() === range.content.trim()),
           start:"startOffset" in range?range.startOffset:splitSourceLines(originalChapter).slice(0,range.startLine-1).join("").length,
-        })),replacementBudget,textLanguage,maxTokens,accept).catch(error=>nearest.recover(error))
+        })),replacementBudget,textLanguage,maxTokens,accept)
+        .then(value => { keptPassages = value.kept; return value; })
+        .catch(error=>nearest.recover(error))
       : await this.submitStructured([...messages,{role:'user',content:JSON.stringify({editableRanges,replacementBudget,instruction:'Submit only replacement text in each named field. Read protectedPrefix, your proposed replacement and protectedSuffix together as one sentence. Keep the wording and punctuation supplied by either neighbor in that neighbor. These selections identify the original authorized source, even if the current revision split a selection into multiple paragraphs. Continue improving the current prose within that same permission. The replacement budget is shared by all fields, not per field. Allocate it across the selections before writing. Rephrase redundant wording to make room for the requested change while preserving established facts. For non-whitespace-characters, punctuation, Latin letters and digits also count; only whitespace is excluded. Keep the original trailing newline when present. Preserve all source bytes outside the selected ranges.'})}], {
       name: "submit_chapter_range_replacements",
       label: "Submit chapter range replacements",
@@ -318,6 +331,9 @@ export class ReviserAgent extends BaseAgent {
       revisedContent,
       wordCount: revisedContent.length,
       tokenUsage:{promptTokens:planUsage.promptTokens+(usage?.promptTokens??0),completionTokens:planUsage.completionTokens+(usage?.completionTokens??0),totalTokens:planUsage.totalTokens+(usage?.totalTokens??0)},
+      ...(keptPassages.length ? { degraded: textLanguage === "en"
+        ? `Passage ${keptPassages.join(", ")} kept its original text: the reply carried no usable replacement for it.`
+        : `第${keptPassages.join("、")}处没有收到可用的替换正文，保留原文。` } : {}),
     };
   }
 
@@ -385,20 +401,27 @@ export class ReviserAgent extends BaseAgent {
     language: "zh" | "en",
     maxTokens: number,
     accept: (replacements: Record<string, string>) => Promise<Record<string, string>>,
-  ): Promise<{ readonly result: Record<string, string>; readonly usage: LLMResponse["usage"] }> {
-    return this.writeProse(
+  ): Promise<{ readonly result: Record<string, string>; readonly usage: LLMResponse["usage"]; readonly kept: readonly number[] }> {
+    let kept: readonly number[] = [];
+    const { result, usage } = await this.writeProse(
       [...messages, { role: "user", content: rangeRewriteRequest(source, spans, budget, language) }],
       // Replacement prose is new writing; it takes the writer's temperature.
       { temperature: 0.7, maxTokens, language },
-      (reply) => accept(bindRangeReplies(reply, source, spans, language)),
+      async (reply, attempt) => {
+        // The final attempt binds what it can instead of losing the whole edit to a format slip.
+        const bound = bindRangeReplies(reply, source, spans, language, attempt.last);
+        kept = bound.kept;
+        return accept(bound.replacements);
+      },
     );
+    return { result, usage, kept };
   }
 
   /** Plain-text prose turns. A rejected draft goes back with the reason, as a rejected tool result would. */
   private async writeProse<T>(
     messages: ReadonlyArray<LLMMessage>,
     options: { readonly temperature: number; readonly maxTokens: number; readonly language: "zh" | "en" },
-    accept: (reply: string) => T | Promise<T>,
+    accept: (reply: string, attempt: { readonly index: number; readonly last: boolean }) => T | Promise<T>,
   ): Promise<{ readonly result: T; readonly usage: LLMResponse["usage"] }> {
     const turns: LLMMessage[] = [...messages];
     let usage: LLMResponse["usage"] = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -412,7 +435,7 @@ export class ReviserAgent extends BaseAgent {
         totalTokens: usage.totalTokens + response.usage.totalTokens,
       };
       try {
-        return { result: await accept(response.content), usage };
+        return { result: await accept(response.content, { index: attempt, last: attempt === PROSE_ATTEMPTS - 1 }), usage };
       } catch (error) {
         this.ctx.signal?.throwIfAborted();
         failure = error;
@@ -431,7 +454,13 @@ export class ReviserAgent extends BaseAgent {
 type SourceSpan = { readonly field: string; readonly content: string; readonly start: number; readonly canOmit?: boolean };
 type ReplacementBudget = { readonly countingMode: LengthSpec["countingMode"]; readonly minimum: number; readonly maximum?: number };
 
-const PASSAGE_MARKER = /^[ \t]*(?:【\s*第?\s*(\d+)\s*处\s*】|\[\s*Passage\s+(\d+)\s*\])[ \t]*[:：]?[ \t]*$/iu;
+/**
+ * A passage marker and whatever the model wrote after it on the same line.
+ * Models put the marker on its own line, wrap it in bold or a heading, use
+ * another bracket style, or start the replacement on the marker's own line;
+ * every one of those still names the same passage.
+ */
+const PASSAGE_MARKER = /^[ \t]*(?:\*\*)?(?:【\s*第?\s*(\d+)\s*处\s*】|\[\s*Passage\s+(\d+)\s*\]|[（(]\s*第?\s*(\d+)\s*处\s*[)）]|第\s*(\d+)\s*处\s*[:：]|Passage\s+(\d+)\s*[:：])(?:\*\*)?[ \t]*[:：]?[ \t]*(.*)$/iu;
 /** Shorter lines (a beat, an ellipsis, a sound) can legitimately repeat next to themselves. */
 const ECHO_MIN_CHARS = 12;
 const OMIT_PASSAGE = "[[OMIT]]";
@@ -489,6 +518,7 @@ function rangeRewriteRequest(
         [
           "- Write only the prose that replaces what is marked for rewriting, as plain text: no explanation, heading, quotation wrapper or code fence, and do not copy in the text before or after it.",
           ...(several ? [`- Put a line reading [Passage N] before each one and give all ${spans.length} in order.`] : []),
+          "- Submit replacement prose only for the passages listed above. Do not continue the story past them, and do not write a chapter title or another chapter's heading.",
           "- Follow the requested or established voice and join the lines on either side naturally. Read the whole exchange before changing a line. Preserve what the characters mean to each other and what the reader still needs to learn.",
           "- Facts, figures, names and events stay. Text quoted verbatim in the story, such as system notices, stays word for word.",
           cleanup ? `- Keep only what the scene needs.${bounds ? ` Combined replacement length for the chapter's hard limits: ${bounds}.` : ""}` :
@@ -503,6 +533,7 @@ function rangeRewriteRequest(
         [
           "- 只写用来替换“原文”的正文，直接写：不解释，不加标题、引号包裹或代码块，上文和下文不要抄进来。",
           ...(several ? [`- 每一处前面单独一行写【第N处】，按顺序把${spans.length}处给全。`] : []),
+          "- 只交上面列出的这几处的替换正文，不要续写后面的剧情，也不要写章名或其他章节的标题。",
           "- 按本次要求或作品约定的口吻接好上下文。改一句前先读完整场，听清这句话是说给谁的，保留人物之间的意味和读者还需要知道的事。",
           "- 事实、数字、人名和事件不变；系统提示这类在故事里原样出现的文字逐字保留。",
           cleanup ? `- 只留下这场戏用得上的内容。${bounds ? `按全章硬性上下限折算，替换文字合计${bounds}。` : ""}` :
@@ -512,13 +543,32 @@ function rangeRewriteRequest(
       ].filter(Boolean).join("\n\n");
 }
 
-/** Split a plain-text reply into one replacement per span and fit each to the bytes around its span. */
+/**
+ * A reply that carries far more text than the passage it replaces is rewriting
+ * the chapter, not the passage. The last attempt keeps the passage instead of
+ * letting a whole-chapter rewrite in through a passage-sized door.
+ */
+function overshoots(span: SourceSpan, replacement: string): boolean {
+  const original = span.content.trim().length;
+  const submitted = replacement.trim().length;
+  return submitted > original * 3 + 200;
+}
+
+/**
+ * Split a plain-text reply into one replacement per span and fit each to the
+ * bytes around its span. Strict mode rejects a reply it cannot bind, so the
+ * model is told what was missing and tries again. Lenient mode is the last
+ * attempt: it binds only what it can identify as that passage's replacement and
+ * leaves every other passage exactly as it was, reporting which ones kept
+ * their original text. It never guesses where unmarked prose belongs.
+ */
 function bindRangeReplies(
   reply: string,
   source: string,
   spans: ReadonlyArray<SourceSpan>,
   language: "zh" | "en",
-): Record<string, string> {
+  lenient = false,
+): { readonly replacements: Record<string, string>; readonly kept: readonly number[] } {
   const text = reply.replace(/\r\n?/g, "\n").trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1");
   const marked = new Map<number, string[]>();
   const unmarked: string[] = [];
@@ -527,37 +577,70 @@ function bindRangeReplies(
     const markerLine = line.trim().replace(/^#{1,6}[ \t]+/u, "").replace(/^\*\*(.+)\*\*$/u, "$1");
     const marker = PASSAGE_MARKER.exec(markerLine);
     if (!marker) { current.push(line); continue; }
-    const index = Number(marker[1] ?? marker[2]);
-    if (index < 1 || index > spans.length || marked.has(index)) {
+    const index = Number(marker[1] ?? marker[2] ?? marker[3] ?? marker[4] ?? marker[5]);
+    const inline = marker[6]?.trim() ?? "";
+    if (index < 1 || index > spans.length) {
+      // A marker for a passage that was never asked for has nowhere to go;
+      // drop it and the unmarked lines after it rather than leaking them in.
+      if (lenient) { current = []; continue; }
       throw proseRejection("WORKER_RESULT_INVALID", language,
         "Use each supplied passage marker once and give a replacement for every passage.",
         "每个给出的段落标记只写一次，并交齐对应的替换正文。");
     }
+    const repeated = marked.get(index);
+    if (repeated) {
+      if (!lenient) {
+        throw proseRejection("WORKER_RESULT_INVALID", language,
+          "Use each supplied passage marker once and give a replacement for every passage.",
+          "每个给出的段落标记只写一次，并交齐对应的替换正文。");
+      }
+      current = repeated;
+      if (inline) current.push(inline);
+      continue;
+    }
     current = [];
     marked.set(index, current);
+    if (inline) current.push(inline);
   }
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const separator = /\S[ \t]*\r?\n[ \t]*\r?\n/.test(source) ? eol + eol : eol;
   const missing: number[] = [];
+  const kept: number[] = [];
   const replacements = spans.map((span, position) => {
-    const lines = marked.get(position + 1) ?? (spans.length === 1 && marked.size === 0 ? unmarked : []);
+    const lines = marked.get(position + 1)
+      ?? (spans.length === 1 && marked.size === 0 ? unmarked : undefined)
+      ?? [];
     const before = nearbyLines(source.slice(0, span.start), -2);
     const after = nearbyLines(source.slice(span.start + span.content.length), 2);
     const paragraphs = lines.map((line) => line.trim()).filter(Boolean);
     if (span.canOmit !== undefined && paragraphs.some(line => line.includes(OMIT_PASSAGE))) {
       if (span.canOmit && paragraphs.length === 1 && paragraphs[0] === OMIT_PASSAGE) return [span.field, ""] as const;
-      throw proseRejection("WORKER_RESULT_INVALID", language, "Return the necessary prose for this passage.", "请交回这一处仍需保留的正文。");
+      if (!lenient) throw proseRejection("WORKER_RESULT_INVALID", language, "Return the necessary prose for this passage.", "请交回这一处仍需保留的正文。");
+      kept.push(position + 1);
+      return [span.field, span.content] as const;
     }
     // A model sometimes hands the surrounding lines back along with its replacement.
     const echoes = (line: string | undefined, context: string[]) => line !== undefined && line.length >= ECHO_MIN_CHARS && context.includes(line);
     while (paragraphs.length > 1 && echoes(paragraphs[0], before)) paragraphs.shift();
     while (paragraphs.length > 1 && echoes(paragraphs.at(-1), after)) paragraphs.pop();
-    if (paragraphs.length === 0) missing.push(position + 1);
+    if (paragraphs.length === 0) {
+      // The last attempt keeps the passage as it stands rather than losing the edit.
+      if (lenient) { kept.push(position + 1); return [span.field, span.content] as const; }
+      missing.push(position + 1);
+    }
     const core = span.content.trim();
     const lead = span.content.slice(0, span.content.indexOf(core));
     const tail = span.content.slice(lead.length + core.length);
     const indent = /[ \t\u3000]*$/u.exec(lead)![0];
-    return [span.field, lead + paragraphs.join(separator + indent) + tail] as const;
+    const replacement = lead + paragraphs.join(separator + indent) + tail;
+    // A reply that rewrote the whole chapter must not enter through one cited passage.
+    if (overshoots(span, replacement)) {
+      if (lenient) { kept.push(position + 1); return [span.field, span.content] as const; }
+      throw proseRejection("WORKER_RESULT_INVALID", language,
+        "Return only the cited passage's replacement prose, not the whole chapter.",
+        "只交被指出的这一处替换正文，不要把整章都交回来。");
+    }
+    return [span.field, replacement] as const;
   });
   if (missing.length > 0) {
     throw spans.length === 1
@@ -568,7 +651,7 @@ function bindRangeReplies(
           `没有找到第${missing.join("、")}处的替换正文；每一处前面要单独一行写【第N处】`,
         );
   }
-  return Object.fromEntries(replacements);
+  return { replacements: Object.fromEntries(replacements), kept };
 }
 
 /** What a rejected plain-text draft is told; the figures replace the JSON a tool result would carry. */
@@ -625,7 +708,7 @@ function buildRevisionProtocol(
     rewrite: { en: "Rewrite the affected passages; rewrite the whole chapter only when the instruction spans it. Use the source for story facts. Keep wording that already serves the scene and text that must stay verbatim, such as system prompts. Keep the actions and terms that change a decision; routine procedure or reference facts that need not be revealed here may be passed over without changing what is true.", zh: "重写受影响段落；只有要求跨越整章时才重写整章。以原文为事实来源，同时保留已经自然、有效的表达。系统提示等须原样出现的文字逐字保留。改变人物决定的动作、条件要留；例行流程和不必在此揭示的备查事实可以带过，不等于改动事实。" },
     rework: { en: "Scenes and conflict may be restructured within the supplied authority. Use the source for story facts and carry over effective reactions and wording where they still fit. Keep text that must stay verbatim, such as system prompts.", zh: "可在输入权威范围内重构场景与冲突。以原文为事实来源，原来有效的人物反应和表达能接上就留。系统提示等须原样出现的文字逐字保留。" },
     "anti-detect": { en: "Preserve story facts and causality while restating every sentence: vary sentence shape, word order, wording and paragraphing, and keep no source sentence except text that must stay verbatim such as system prompts.", zh: "保持剧情事实和因果，逐句换一种说法重新写：句式、语序、用词和分段都要变化，不保留原句；系统提示等必须逐字保留的内容除外。" },
-    "spot-fix": { en: "Select only the source line ranges needed for the local request, then replace those ranges while preserving surrounding text. If the request flags passages as machine-like or suspected, first find what makes each one read that way, using the activated Skill's revision method, and repair that cause where it sits rather than rewording around it. The result is what the character is doing, seeing, or saying right now — not a ledger, rule sheet, or later projection — and keeps facts, numbers, names, and events.", zh: "先选择局部请求涉及的原文行范围，再替换这些范围，保留范围外正文。若请求标出检测为机器或疑似的段落，先按已激活 Skill 的修订方法找出每一处读着像机器写的具体原因，在原处对症重写，不是换个说法绕过去。写出来是人物此刻在做什么、看见什么、跟谁说话，不要写成流水账、规则清单或事后推演；事实、数字、人名和事件保持不变。" },
+    "spot-fix": { en: "Read the whole chapter, select the source line ranges the request actually needs, then replace those ranges and leave everything outside them untouched. The range follows the problem, not a line count: default to the smallest range; widen to the surrounding text, the whole exchange, a repeated explanation, a broken causal link or an awkward join when that is where the problem sits; and take in the scene or the chapter when the scene or the chapter is what is wrong. If the request flags passages as machine-like or suspected, first find what makes each one read that way, using the activated Skill's revision method, and repair that cause where it sits rather than rewording around it. The result is what the character is doing, seeing, or saying right now — not a ledger, rule sheet, or later projection — and keeps facts, numbers, names, and events. Do not lower the chapter's overall reading quality to satisfy one finding: leave what already reads naturally, with humor or warmth, alone; keep core facts, system rules, character relationships and locked story results unchanged; and introduce no unauthorized setting drift.", zh: "先读完整章，再选这次修订真正需要的原文行范围，然后替换这些范围，范围外的正文保持不动。范围跟着问题走，不按行数硬限：默认只选最小范围；问题落在前后文、一整段对白、一处重复解释、断掉的因果或别扭的衔接上，就把相关范围一起选进来；整场戏或整章表达确实有问题时，可以选到整场或整章。若请求标出检测为机器或疑似的段落，先按已激活 Skill 的修订方法找出每一处读着像机器写的具体原因，在原处对症重写，不是换个说法绕过去。写出来是人物此刻在做什么、看见什么、跟谁说话，不要写成流水账、规则清单或事后推演；事实、数字、人名和事件保持不变。不要为了满足一条审稿意见降低整章的阅读质量：已经自然、有趣、有温度的内容不动；核心事实、系统规则、人物关系和已锁定的剧情结果不变；不引入未经授权的设定漂移。" },
   };
   const deliveries = {
     tool: { en: "Submit the result through the required tool.", zh: "通过指定结果工具提交。" },

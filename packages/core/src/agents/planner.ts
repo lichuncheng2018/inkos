@@ -18,7 +18,7 @@ import {
   type ContextPackage,
 } from "../models/input-governance.js";
 import { loadPlanningSeedMaterials, type PlanningSeedMaterials } from "../utils/planning-materials.js";
-import { assessMemoDensity, memoDensityFeedback } from "../utils/memo-density.js";
+import { assessMemoDensity, memoDensityFeedback, memoNotesFeedback } from "../utils/memo-density.js";
 import { ChapterMemoToolSchema } from "./planner-tool.js";
 import {
   buildPlannerUserMessage,
@@ -326,6 +326,8 @@ export class PlannerAgent extends BaseAgent {
           if (densityChecked) return submitted;
           densityChecked = true;
           const report = assessMemoDensity(submitted.body, language);
+          // A memo whose figures sit in the beats is the shape the notes exist to prevent.
+          if (report.notesMissing) throw Object.assign(new Error(memoNotesFeedback(language)), { code: "MEMO_NOTES_MISSING" });
           if (report.dense) throw Object.assign(new Error(memoDensityFeedback(report, language)), { code: "MEMO_TOO_DENSE" });
           return submitted;
         },

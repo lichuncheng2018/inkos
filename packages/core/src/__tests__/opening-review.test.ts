@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runWorkerAgentTool } from "../agent/worker-agent.js";
 import type { AgentContext } from "../agents/base.js";
 import { reviewChapterOpening } from "../pipeline/opening-review.js";
-import { chapterOpeningExcerpt, chapterOpeningHash, openingCharacterCount } from "../utils/chapter-opening.js";
+import { chapterOpeningHash, openingBody } from "../utils/chapter-opening.js";
 
 vi.mock("../agent/worker-agent.js", () => ({ runWorkerAgentTool: vi.fn() }));
 const runReview = vi.mocked(runWorkerAgentTool);
@@ -11,25 +11,26 @@ const dimensions = ["naturalness", "immersion", "voice", "premise", "payoff", "m
 const sourceRange = (startLine: number, endLine = startLine) => ({ startLine, endLine });
 
 describe("opening review", () => {
-  it("counts visible Unicode characters, punctuation and system panels and excludes the document heading", () => {
-    expect(openingCharacterCount("# 第1章 标题\r\n\r\n𠮷，\n\n【好】", "zh")).toBe(5);
-    const prose = "甲".repeat(499) + "𠮷";
-    const chapter = `# 第1章 标题\n\n${prose}。后文`;
-    expect(chapterOpeningExcerpt(chapter, "zh")).toBe(prose);
-    expect(chapterOpeningHash(chapter, "zh")).toBe(chapterOpeningHash(prose, "zh"));
-    expect(chapterOpeningHash("乙" + prose, "zh")).not.toBe(chapterOpeningHash(prose, "zh"));
+  it("drops the chapter heading and sends the complete first chapter without truncation", () => {
+    const body = ["鞋没人收。", "甲".repeat(1200), "后文第一句。", "后文第二句。"].join("\n\n");
+    const chapter = `# 第1章 不得送审的标题\r\n\r\n${body}`;
+    expect(openingBody(chapter, "zh")).toBe(body);
+    expect(openingBody(body, "zh")).toBe(body);
+    expect(chapterOpeningHash(chapter, "zh")).toBe(chapterOpeningHash(body, "zh"));
+    expect(chapterOpeningHash("乙" + body, "zh")).not.toBe(chapterOpeningHash(body, "zh"));
   });
 
-  it("sends only the visible opening and keeps a merely readable draft below the recommendation threshold", async () => {
-    const excerpt = `鞋没人收。\n\n${"甲".repeat(495)}`;
-    const chapter = `# 第1章 不得送审的标题\n\n${excerpt}\n\n不能曝光的后文`;
+  it("sends the whole chapter to the blind reader and keeps a merely readable draft below the recommendation threshold", async () => {
+    const body = ["鞋没人收。", "甲".repeat(1200), "后文第一句。", "后文第二句。"].join("\n\n");
+    const chapter = `# 第1章 不得送审的标题\n\n${body}`;
     const finding = { assessment: "adequate", evidence: sourceRange(1), reason: "鞋留在门外，具体可见。" };
     const checks = Object.fromEntries(dimensions.map((key) => [key, finding]));
     runReview.mockImplementationOnce(async (_client, _model, messages, tool) => {
       expect(messages.map(({ role }) => role)).toEqual(["system", "user", "user"]);
-      expect(messages[1]?.content).toBe(excerpt);
+      expect(messages[1]?.content).toBe(body);
       expect(messages[2]?.content).toContain("1\t鞋没人收。");
-      expect(messages.map(({ content }) => content).join("")).not.toContain("不能曝光");
+      expect(messages[2]?.content).toContain("4\t后文第二句。");
+      expect(messages.map(({ content }) => content).join("")).not.toContain("不得送审的标题");
       const summary = "鞋没人来收，情境明确，后文动力偏弱。";
       const facts = { rules: [], realized: [], pending: [] };
       const reading = { ...finding, reason: "知道鞋在门外，读到这里随时能停。" };
@@ -39,7 +40,7 @@ describe("opening review", () => {
     });
     const result = await reviewChapterOpening(context, chapter, "zh");
     expect(result.verdict).toBe("revise");
-    expect(result.contentHash).toBe(chapterOpeningHash(excerpt, "zh"));
+    expect(result.contentHash).toBe(chapterOpeningHash(body, "zh"));
     expect(result.checks.voice.evidence).toBe("鞋没人收。");
   });
 

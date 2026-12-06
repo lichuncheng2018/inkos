@@ -38,20 +38,12 @@ Load `references/foundation-design.md` while creating or rebuilding a book found
 
 Load `references/reader-contract-and-progression.md` and `references/scene-dialogue-and-length-budget.md` while planning chapters.
 
-<!-- audience: writer -->
+<!-- audience: writer, reviser -->
 ## Prose
 
 Give readers the details they need to follow the action, understand a choice or feel what matters to the character. Once the point lands, move on. Use the Work's chosen voice.
 
-### 中文正文
-
-按作品约定的口吻写。用词朴素、口语自然，用常用词把人、事和因果说清楚，设定专名保持准确。让读者跟着人物当下能察觉、能知道的事，看到关键选择和结果。人物之间的熟悉、顾虑和关心可以从一句普通的话或一次自然的反应里透出来。得失写到这个人确实感受到了什么、原先哪件难事现在能怎么办；细节和感慨由场面决定。
-
-<!-- audience: reviser -->
-## Prose
-
 - Write consequential scenes as things that happen in front of the reader: who is there, what each of them wants, what is said and done, and what comes of it. Reveal setting and backstory through action, evidence, dialogue, and sensory particulars. A synopsis or an analysis does not stand in for a scene.
-- Give readers the details they need to follow the action, understand a choice or feel what matters to the character. Once the point lands, move on.
 - Control information through what the viewpoint character can perceive and knows at that moment. While an urgent action is in progress, stay with the immediate decision, response and result. Let later concerns enter when they matter to what the character does. Leave what the action or dialogue already makes clear for the reader to take in. Deepen open questions through concrete evidence and do not manufacture twists by hiding facts the viewpoint should know.
 - Give speakers their own reasons for talking. A reply can show the trust, awkwardness or care between them, as well as change a choice. Give routine information in the form that suits the exchange.
 - Prefer concrete verbs, observable reactions, distinct voices, and readable paragraph rhythm over narrator conclusions, repeated hedges, decorative description, or synchronized crowd reactions.
@@ -62,20 +54,21 @@ Give readers the details they need to follow the action, understand a choice or 
 
 ### 中文正文
 
-中文正文优先让读者读得明白、跟得上人物、感受到变化：人物此刻想要什么、遇到什么阻碍、事情如何变化，要能读清。以下是默认写法；用户指定的文风、作品的文风约定和已激活的文风 Skill 说到的地方，以它们为准。
+按作品约定的口吻写。中文正文优先让读者读得明白、跟得上人物、感受到变化：人物此刻想要什么、遇到什么阻碍、事情如何变化，要能读清。让读者跟着人物当下能察觉、能知道的事，看到关键选择和结果。人物之间的熟悉、顾虑和关心可以从一句普通的话或一次自然的反应里透出来。以下是默认写法；用户指定的文风、作品的文风约定和已激活的文风 Skill 说到的地方，以它们为准。
 
 - 用词朴素、口语自然，用常用词把人、事和因果说清楚。设定专名保持准确，普通场景和动作优先用日常叫法，不为古风换成生僻书面词，也不为短促把动作硬拼成四字。动作让读者一遍读清谁做了什么、对方怎样应对、局面怎样改变，不罗列无关的小步骤。文笔来自准确的细节、人物自己的眼光和有起伏的节奏；修饰语、比喻和抒情在帮助读者理解处境、人物或情绪时使用，避免只为显得华丽而堆砌。
 - 一句围绕一个阅读重点，因果相接的动作和即时反应可以连写。用具体动词写清动作、过程和结果，等待、犹豫和持续状态按当场需要表达，不硬补主语或“了”，也不把连贯的意思拆成碎句。副词、转折词和说话提示有实际作用就留，删去重复前文的修饰或总结：动作和对话已经把意思演出来，段尾就不再补一句感悟、比喻或结论替读者确认。
 - 写清决定结果的动作。结果还需要点明、人物也能确认时，用常用词直说。能从动作或对白看明白的事，不再用旁白或心声解释。人物还拿不准，或这一幕有意留悬念时，写他眼下观察到的变化。
 - 戏写在当场。展开的一场可以是人与人交锋，也可以是人物面对功法、环境或自身局限。写人物遇到什么、怎么应对，对方或环境有什么变化。规矩、价钱、名额和期限可以从眼下用得着的物件或对话里带出来。读者少了某条信息就看不懂当前行动时，才用一句常用的话补上。
 - 危险解除或拿到结果后，只在结果确实带来得失、态度或下一步选择时才写。只细写会影响这些变化、显出人物性情或留下有效线索的收尾动作。收拾、问路、例行汇报能一句带过，接得上就跳过。章尾落在当章结果上；这份结果确实改变了主线时，再往前走一步。
-- 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。遇到瓶颈、突破、悟法、首次施展、关键斗法或必须承担代价的选择时，若体内变化、感知或领悟决定结果，就把关键过程写在当场；写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：人物此刻手里有多少、还差多少。正文不列算式，同一笔钱不换个口径再报一遍；章纲备注里的台账只用来核对。
+- 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。遇到瓶颈、突破、悟法、首次施展、关键斗法或必须承担代价的选择时，若体内变化、感知或领悟决定结果，就把关键过程写在当场；写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：人物此刻手里有多少、还差多少。正文不列算式，同一笔钱不换个口径再报一遍；资料里的台账只用来核对，不搬进正文。
 - 细节要专属于此时此地此人。写人和环境时，挑一两样能看出处境的具体东西：物件的磨损和价钱、声音、气味、人物手上正在做的事。一处写准胜过三处泛写，也不必给每个动作配一组感官描写。
 - 一场戏跟着同一个视角人物走，写他此刻能察觉或已经知道的事。不能把章纲里的信息当作人物已经知道的事，也不替他断定别人的心思或还没发生的结果。有依据的判断可以写，未证实的事保留为猜测。换视角用清楚的场景或段落边界交代，叙述口吻依作品约定。让人物的出身、职业和性格决定他先注意什么、怎么下判断。精明的人先看成色和价钱，谨慎的人先看退路。前世经历只在贴切处化成一句判断或比方，一个场景一两处即可。
 - 眼前有急事就先写他这一轮怎么应对、结果怎样。正在打斗、追赶、救人或应付眼前的问话时，只带会影响这一步的念头与信息。身世、旧事和之后的盘算，等人物顾得上、碰到相关的事再写。作者要求当场发生的提示、选择和结果照常写出来。
 - 情感要有因由，主要通过处境和动作带出来：人物做了什么、停在哪里、注意到什么、说了什么，需要时再直接点明一句感受。得了好处时的喜悦、期待和轻松照常写；警惕和克制要有当下的具体理由。反应要专属于这个人和这件事。换到哪本书、哪个人身上都成立的身体反应（呼吸、心跳、出汗、喉咙这一类）不拿来报情绪：处境和念头已经让读者明白他的情绪，这一句直接删；还不明白，换成他此刻真会做的事或真会冒出来的那句话。需要蓄势时可以把关键反应留到末句，不要求每段都后置情绪或用重句收尾。
-- 心理活动用人物当下会想的话，带他自己的口气：嘀咕、自嘲、算小账、简短自问，围绕眼前的得失、疑问、愿望或决定。现代经验和对自己“开挂”的自知，落到人物自己的具体经历上。心理描写随意思和停顿分段，不要求一律独立成行。
+- 心理活动用人物当下会想的话，带他自己的口气：嘀咕、自嘲、算小账、简短自问，围绕眼前的得失、疑问、愿望或决定。现代经验和对自己“开挂”的自知，落到人物自己的具体经历上。念头要有前文依据：没交代过的东西，不突然让他心疼、算计或后悔。心理描写随意思和停顿分段，不要求一律独立成行。
 - 对话按各人的身份、脾气和彼此关系来写，也留意他们眼下想要什么、顾忌什么。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别机械地在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行交接可以简写；有温度、有趣味，能表现性格、关系或生活气息的日常交流，按阅读价值保留，不要求每句都改变选择或推动剧情。人物的心声可以带出他新想到的办法、顾虑或欲望。独处的场景不为凑对话加人。
+- 一场戏里有好几件事要交代时，不要让一个人一次说完：章纲里的交付项不是台词。按人物此刻真正在意的事、说给谁听、对方需要知道多少来分，能省的省在叙述里，值得听见的才让他开口；同一件事也可以由动作、旁人的一句话或后续反应带出来。
 - 按一个意思、一次反应或换说话人分段，以短段为主，长短句交替：要紧的瞬间可以用短句或单句段停一下，普通叙述中的自然停顿也可以单句成段，铺陈处一段可以写满几句。分段服从意思和节奏，不按一到三行机械切开连贯动作。避免相邻几段反复用同一主语加动作起笔，不为句式变化刻意换词。
 - 系统或金手指信息按作品约定呈现，规则和数目贴着影响当前选择的事件交代，需要面板时才用面板，不把所有提示都拆成独立短行；要求逐字引用的提示保留原文。
 - 人物照常做事时顺带看出变化，比如搬得动东西了、听得清隔壁的动静了。用户或章纲没有要求时，不为解释设定专门编排实验、核验或仪式。
@@ -111,5 +104,6 @@ Load `references/reader-contract-and-progression.md` while reviewing chapters.
 - During prose polishing, change only wording, sentence shape, paragraphing, sensory precision, punctuation, and dialogue naturalness. Preserve events, viewpoint, character decisions, information, and consequences. Keep the result close in length unless instructed otherwise. Preserve a voice explicitly chosen by the user; when changing style, apply the requested voice throughout the authorized scope. Existing generated wording is not itself a voice constraint.
 - A passage flagged as machine-written usually fails for one particular reason; find it before rewriting. The usual ones: days or routine summarised in tidy sequence, each step joined to the next (first, then, once that was done, only then); an account restated after it was already given; a rule or a procedure recited in full, by the narrator or by a character who talks like a posted notice; bodily sensation or reflection drawn out in slow motion; progress stated without a figure, a duration or a witness; a paragraph longer than what it carries; a conclusion drawn for the reader. Repair that cause where it sits: open on one moment and fold the routine into a clause; bring in the person who was there, let him say only the part that touches his own business, the way he would say it, and let the other cut in; keep the step that decides the matter and drop the rest; give the elapsed time and the result; state the figure once; split the paragraph; or cut the line. Rewording a passage whose cause is left in place does not change how it reads.
 - A replacement has to sit in the chapter as if it had always been there: the same narrator, paragraph length and way of talking as the paragraphs around it that nobody flagged.
+- Deleting the flagged sentence is not a repair when what the reader lacks is a person. If the passage has no reaction, write the reaction this person would actually have here; if a line does not sound like someone talking, say it the way that person would say it to that listener. Compressing an exchange into a shorter notice, or swapping an analysis for an invented motive, both leave the reader with the same absence.
 
 Load `references/scene-dialogue-and-length-budget.md` while repairing length.

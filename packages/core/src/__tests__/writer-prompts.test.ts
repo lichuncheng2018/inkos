@@ -30,24 +30,17 @@ describe("writer system prompt scope", () => {
     expect(withGuide).toContain("全书由主人公二十年后口述。");
   });
 
-  it("writes only the first-chapter opening under a 500-character ceiling", () => {
-    const prompt = buildWriterSystemPrompt(book, null, "", "", "zh", undefined, "opening");
-    expect(prompt).toContain("写第一章开篇");
-    expect(prompt).toContain("最多500个非空白字符，包含标点和系统面板");
-    expect(prompt).toContain("只输出正文，不要章名、标题、前言或说明");
-    expect(prompt).not.toContain("青木诀还在运转");
-    expect(prompt).not.toContain("## 章名");
-  });
-
-  it("keeps the full-chapter contract by default and has an equivalent English opening contract", () => {
+  it("keeps the full-chapter contract with no separate opening fragment contract", () => {
     const fullChapter = buildWriterSystemPrompt(book, null, "", "", "zh");
     expect(fullChapter).toContain("用户目标：2000 字");
+    expect(fullChapter).not.toContain("最多500个非空白字符");
+    expect(fullChapter).not.toContain("写第一章开篇");
+    expect(fullChapter).not.toContain("只输出正文，不要章名、标题、前言或说明");
 
-    const opening = buildWriterSystemPrompt({ ...book, language: "en" }, null, "", "", "en", undefined, "opening");
-    expect(opening).toContain("Write only the opening of chapter one");
-    expect(opening).toContain("500 non-whitespace characters, including punctuation and any system panel");
-    expect(opening).toContain("no title, heading, preamble or explanation");
-    expect(opening).toContain("Inheriting memories does not mean the character has adjusted to a new life");
-    expect(opening).not.toContain("## Chapter titles");
+    const english = buildWriterSystemPrompt({ ...book, language: "en" }, null, "", "", "en");
+    expect(english).not.toContain("Write only the opening of chapter one");
+    expect(english).not.toContain("500 non-whitespace characters");
+    expect(english).toContain("Inheriting memories does not mean the character has adjusted to a new life");
+    expect(english).toContain("## Chapter titles");
   });
 });

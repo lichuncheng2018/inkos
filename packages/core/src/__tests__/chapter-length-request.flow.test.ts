@@ -16,10 +16,11 @@ it('carries an original new-chapter range through repair, persisted metadata and
  const root=await mkdtemp(join(tmpdir(),'inkos-chapter-contract-'));
  const authorRequest='Preserve chapter one. Write chapter two in 8 to 12 words.';
  let bound=true,soft=false,replacements=0;const requests:any[]=[];
+ let unrequestedSourceQuote='';
  const server=createServer(async(req,res)=>{
   const chunks:Buffer[]=[];for await(const c of req)chunks.push(Buffer.from(c));const body=JSON.parse(Buffer.concat(chunks).toString());requests.push(body);
   const name=body.tools[0].function.name;
-  const args=name==='submit_chapter_length_bounds'?(bound?{target:0,minimum:8,maximum:12,sourceQuote:'Write chapter two in 8 to 12 words.'}:soft?{target:20,minimum:0,maximum:0,sourceQuote:'Write about twenty words.'}:{target:0,minimum:0,maximum:0,sourceQuote:''}):{revisedContent:replacements++===0?'word '.repeat(18):'Mara quietly returns the key and waits beside the door.'};
+  const args=name==='submit_chapter_length_bounds'?(bound?{target:0,minimum:8,maximum:12,sourceQuote:'Write chapter two in 8 to 12 words.'}:soft?{target:20,minimum:0,maximum:0,sourceQuote:'Write about twenty words.'}:{target:0,minimum:0,maximum:0,sourceQuote:unrequestedSourceQuote}):{revisedContent:replacements++===0?'word '.repeat(18):'Mara quietly returns the key and waits beside the door.'};
   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'length-'+requests.length,type:'function',function:{name,arguments:JSON.stringify(args)}}]}}]}));
  });server.listen(0,'127.0.0.1');await once(server,'listening');
  try{
@@ -43,8 +44,15 @@ it('carries an original new-chapter range through repair, persisted metadata and
   bound=false;
   const saved=(await loadIndex()).find(c=>c.number===2)!;
   expect(await resolveChapterLengthRequest(ctx,{authorRequest:'Make the final action quieter.',workTitle:'After Closing',chapterNumber:2,fallback:saved.lengthSpec!})).toEqual(spec);
+  for (const quote of ['</parameter>\n</invoke>\n','none']) {
+   unrequestedSourceQuote=quote;
+   const requestCount=requests.length;
+   expect(await resolveChapterLengthRequest(ctx,{authorRequest:'写下一章',workTitle:'After Closing',chapterNumber:2,fallback:saved.lengthSpec!})).toEqual(spec);
+   expect(requests.length).toBe(requestCount+1);
+  }
   soft=true;
   expect(await resolveChapterLengthRequest(ctx,{authorRequest:'Write about twenty words.',workTitle:'After Closing',chapterNumber:2,fallback:saved.lengthSpec!})).toEqual(buildLengthSpec(20,'en'));
+  await expect(resolveChapterLengthRequest(ctx,{authorRequest:'Write the next chapter.',workTitle:'After Closing',chapterNumber:2,fallback:saved.lengthSpec!})).rejects.toMatchObject({code:'CHAPTER_LENGTH_REQUEST_SOURCE_INVALID'});
   await writeFile(join(dir,'0002_Return.md'),'# Chapter 2: Return\n\n'+'word '.repeat(18));
   expect((await readBookExportSource(state,'work')).delivery.chapters).toMatchObject([{chapterNumber:2,status:'needs_revision',measurements:{count:18}}]);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}

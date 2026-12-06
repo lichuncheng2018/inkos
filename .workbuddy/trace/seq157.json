@@ -1,0 +1,1640 @@
+{
+ "actionExecutionId": "action-9ef23a74-3665-4cfc-a02e-38f077d0c57c",
+ "result": {
+  "status": "success",
+  "summary": "Write chapters",
+  "content": "Saved 1 chapter(s) for \"gou-zai-xiuxianjie-meitian-jiuxuansan\". No automatic prose changes were reported. Quality review needs attention.",
+  "artifacts": [
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "book-b2c0e7e29a",
+    "revisionId": "rev-7bdd80d1af36637c",
+    "path": "source/book.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "current_state-4fec928833",
+    "revisionId": "rev-66a2eb2664f959e7",
+    "path": "source/story/current_state.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "pending_hooks-0585891c1d",
+    "revisionId": "rev-bf8ad06fe96e6fac",
+    "path": "source/story/pending_hooks.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter_summaries-1eef45d21b",
+    "revisionId": "rev-d0ca1271a8e167a6",
+    "path": "source/story/chapter_summaries.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "index-37008d4c7a",
+    "revisionId": "rev-3594728c462a1f92",
+    "path": "source/chapters/index.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter_summaries-805f791484",
+    "revisionId": "rev-64f7d2dc7f47abd8",
+    "path": "source/story/state/chapter_summaries.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "current_state-374caee104",
+    "revisionId": "rev-e0e6386324695b1d",
+    "path": "source/story/state/current_state.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "hooks-cd06734920",
+    "revisionId": "rev-221c8d3f72282cb4",
+    "path": "source/story/state/hooks.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "manifest-45034c7388",
+    "revisionId": "rev-0997ea0d14c6e09a",
+    "path": "source/story/state/manifest.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+    "revisionId": "rev-e41cad505e02f3eb",
+    "path": "source/chapters/0001_下班遇大运，睁眼见妖鼠.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "memory-3fc703761a"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter-0001.context-d52f786df4",
+    "revisionId": "rev-561ec112f68f9064",
+    "path": "source/story/runtime/chapter-0001.context.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter-0001.intent-a3d44dbc4e",
+    "revisionId": "rev-3fcf9b73c691029e",
+    "path": "source/story/runtime/chapter-0001.intent.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter-0001.plan-5527b64a71",
+    "revisionId": "rev-613bc89a4232b50c",
+    "path": "source/story/runtime/chapter-0001.plan.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter-0001.trace-249555f6e9",
+    "revisionId": "rev-c5763de7f04a2e7a",
+    "path": "source/story/runtime/chapter-0001.trace.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter_summaries-cc98aed168",
+    "revisionId": "rev-d0ca1271a8e167a6",
+    "path": "source/story/snapshots/1/chapter_summaries.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "current_state-4f77106c74",
+    "revisionId": "rev-66a2eb2664f959e7",
+    "path": "source/story/snapshots/1/current_state.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "pending_hooks-4dfa4ef24d",
+    "revisionId": "rev-bf8ad06fe96e6fac",
+    "path": "source/story/snapshots/1/pending_hooks.md"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "production_plan-06728c7cf1",
+    "revisionId": "rev-363c3926cf057c28",
+    "path": "source/story/snapshots/1/production_plan.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "chapter_summaries-b701d8a667",
+    "revisionId": "rev-64f7d2dc7f47abd8",
+    "path": "source/story/snapshots/1/state/chapter_summaries.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "current_state-3c7cd8e501",
+    "revisionId": "rev-e0e6386324695b1d",
+    "path": "source/story/snapshots/1/state/current_state.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "hooks-e7d42abd0d",
+    "revisionId": "rev-221c8d3f72282cb4",
+    "path": "source/story/snapshots/1/state/hooks.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "manifest-6c10287d92",
+    "revisionId": "rev-0997ea0d14c6e09a",
+    "path": "source/story/snapshots/1/state/manifest.json"
+   },
+   {
+    "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+    "artifactId": "texture_bank-d06d3c12a4"
+   }
+  ],
+  "observations": [
+   {
+    "code": "chapter-canon",
+    "summary": "D1九项完整、只选三项（修为/敛息术/庚金指）、当场突破炼气二层、敛息避敌、一指杀鼠、【敛息术 1/3】、宋青禾给3块免赔留差事鼠尸归他、D1用尽止血散、公开一层敛息遮掩，全部与硬锁一致；D2选敛息术、灵根、悟性；灵石6→9→14→6与账本一致；轻身术护体诀D2买下学会，D3常驻敛息未提前。唯一偏差在第100行“加上原有的，一共十四块”的表述重复计数口径不清，但数字本身成立，不构成硬性矛盾。",
+    "reviewQuestion": "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference.",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "resolved",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "【炼气一层修为】\n【五行杂灵根】\n【悟性】\n【体魄】\n【青木诀】\n【敛息术】\n【庚金指】\n【下品灵石】\n【止血散】\n【请选择三项。】\n\n九样，全是他身上已经有的东西。只能选三。\n\n没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "\"我杀的。\"张椿承说。他收敛着气息，修为看着还是炼气一层，是这具身体原本该有的样子。\n\n宋青禾蹲下来看了一眼鼠尸眉心的指孔，没多问怎么做到的——炼气一层拼命之下反杀，也不是没有过。她起身，环视一圈被压折的药苗。\n\n\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\""
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。"
+     }
+    ]
+   },
+   {
+    "code": "chapter-outcome",
+    "summary": "收获逐项落到人物生活里：修为突破到二层并由他自己用庚金指杀鼠、宋青禾给3块灵石且免赔留差事、鼠尸卖5块、买下轻身术与护体诀并真的学会（第106行“轻身术一次就成了…护体诀…确实是成了”），回程第108行轻身术实际减轻受伤小腿负担，章末余额六块、差事保住。均是事件产生的可见变化，不是旁白总结。",
+    "reviewQuestion": "找出主角实际得到、读者能看见的收获或有利变化，并引用确切原文。只是计划、许诺或办完一件例行事务不算。收获要落到人物身上：由他自己发现，或改变了他生活里某件具体的事。如果只是旁白替读者总结意义、给出抽象评价，按 issue 报，并引用那几句。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "resolved",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。\n\n妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\"\n\n三块灵石落在掌心。张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。"
+     }
+    ]
+   },
+   {
+    "code": "chapter-momentum",
+    "summary": "收尾停在结果与人物感受上：第108行轻身术让受伤小腿坠胀感轻了大半，第112行“差事保住了，手里剩六块灵石”，第114行“第一天差点被老鼠吃了，第二天已经能跑赢大多数人”，第116行“这个开局，还行。”是有内容的人物判断，不是空泛展望，也没重复已知情节。",
+    "reviewQuestion": "只读最后三段。判断全章是否自然收住：可以留下具体的未决问题、人物将要做的事或危险，也可以落在已经兑现的结果或真正属于人物、另有内容的感受上。只有空泛套话式总结、强行展望，或把读者已知内容再收拢复述一遍时才按 issue 报，并引用收尾那几句。安静收尾和有分量的感慨不必另造悬念，可以通过。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "resolved",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。\n\n这个开局，还行。"
+     }
+    ]
+   },
+   {
+    "code": "opening-quality",
+    "summary": "第一句大运撞来、第二段已在妖鼠爪下流血流，两段内进危机；面板九项真列出来，第28行取舍理由（灵石砸不死老鼠、止血散救不了命）、第36行敛息让妖鼠“迟疑”、第42行一指贯入眉心，卖点在动作里兑现。第50行对“1/3”的推测留出长期期待。人物声口统一：第52行“很好，不是一次性买卖”、第104行“跑得快的打不过，总跑得过”，周远舟第102行的摇头、许松年不压价不追问，都符合各自利益，不靠震惊衬托。宋青禾第64行“没多问怎么做到的”处理得利落。",
+    "reviewQuestion": "Judge the complete first chapter on whether a first-time reader would read the next one. Evaluate how it opens, how naturally it moves, whether the central premise appears in action, how the characters behave, whether the events hold together, and whether the chapter leaves a reason to continue. Use the chapter's own evidence. Do not reward or punish it for how much happens in its first paragraphs; a slow build that earns its turn is as valid as an immediate hook, and a forced hook that crowds the opening is a defect.",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "resolved",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "迎面的大运撞上来时，张椿承刚下班。\n\n再睁眼，他趴在一垄药苗中间，小腿火辣辣地疼，一道口子正往外冒血。一头半人高的灰毛妖鼠蹲在三步外，红眼睛盯着他，后肢已经伏低。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。"
+     }
+    ]
+   },
+   {
+    "code": "procedure-displaces-scene",
+    "summary": "第96—104行把“卖鼠—看价—买术—被问—回答”逐项铺开：许松年报“五块”、旁白补一句“不压价，不追问。张椿承喜欢这种生意人”、再复述两门术各四块、周远舟摇头质疑、主角答“跑得快的打不过，总跑得过”并以“前世普通上班族的本能——先买保险，再谈收益”解释一遍。这些步骤没有改变选择（买什么在进店前已由主角的惜命性格决定），只是把设定与账目交接完；真正有分量的取舍（放弃更贵的攻击法术、留周转钱）被挤成一句。可留下：许松年的五块成交、主角选轻身术与护体诀而非攻击术这一决定，以及周远舟那句质疑所透露的两人不同算账。可带过：许松年“不压价不追问”的评价、两门术各四块的复述、以及“先买保险，再谈收益”的旁白解释——主角的回答已把意思说清，后面这句是重复证明。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "issue",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。"
+     }
+    ]
+   },
+   {
+    "code": "prose-readability-旁白重复解释",
+    "summary": "第88行“都是实在的变化，不声不响”前已有第86行【敛息术 2/3】与“法门又深了一层、灵根效率好了些、悟性让他理清了记忆”，三个具体后果已让读者看懂，末尾这句总结只是替读者归纳。同样，第50行已写明“有计数，计数满了，多半会有东西”，第52行“很好，不是一次性买卖”紧接着又把结论说一遍；第52行保留更有人物声口，第50行的推断与第52行的判断重复。属可删可留的措辞问题，不影响阅读推进。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "observation",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。"
+     }
+    ]
+   },
+   {
+    "code": "prose-readability-灵石口径绕",
+    "summary": "第100行“卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块”口径绕：十一块应是“原有九块+卖鼠五块”之前的表述混乱，读者算不出十一与十四的对应关系，需回翻第68行三块与第76行六块才能拼。数字本身与账本相符（6+3=9，9+5=14，14-8=6），只是句子本身没交代清楚。改法是把卖鼠所得与手中余额分开说清一处即可。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "observation",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+     }
+    ]
+   },
+   {
+    "code": "chapter-causality",
+    "summary": "核心因果链（九选三→突破与强化→敛息迟疑→庚金指毙鼠→宋青禾免责发赏→卖出鼠尸购术）均有本章正文支持，数量与状态（六→九→十四→六块灵石、止血散用尽后灰化、鼠尸售出、公开修为仍为一层）前后接得上。仅发现一处局部计数措辞歧义（第50行“1/3”被读作进度基数，第86行跳为“2/3”），不影响主要结果。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "resolved",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。",
+      "startLine": 32,
+      "endLine": 42
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+      "startLine": 84,
+      "endLine": 88
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。\n\n回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。",
+      "startLine": 100,
+      "endLine": 112
+     }
+    ]
+   },
+   {
+    "code": "chapter-causality-stealth-counter-ambiguity",
+    "summary": "面板计数在首日显示【敛息术 1/3】，次日升至【2/3】，构成本章内计数口径的一处歧义。\n计数递增与强化次数一致，仅“1/3”的字面含义存在不改变结果的局部歧义。\n推断：无论取哪种读法，两次选择后敛息术强化层级确实各深一层（第32行、第88行均有“深了一层/脱胎换骨”的独立描述），计数递增本身与强化次数一致，仅数字语义存在双解。\n范围：仅核验首日与次日两次显示的数值及其与实际强化次数的对应；不涉及第三次或计数满后的效果（正文未写）。\n结果：计数从1/3递增到2/3，与实际两次强化次数吻合，仅语义读法二义。\n反证见第24行：第24行强调九项皆为他已有之物、面板是“从自己拥有的东西里选三样”，若强化次数为累计计数，首日选完敛息术即应记为“1”，但首次强化同时给出“1/3”可被读作分母为3的进度起点（首日为第1次），次日为第2次，即“2/3”反而是正确递进；真正歧义在于“1/3”既可读作“已用1次”，也可读作“1/3进度”，两种读法在连续两次选择下恰好同形，无法从正文分辨设计意图。",
+    "evidence": [],
+    "category": "quality",
+    "assessment": "observation",
+    "origin": "automatic-review",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+      "startLine": 48,
+      "endLine": 52
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+      "startLine": 84,
+      "endLine": 88
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+      "startLine": 86,
+      "endLine": 88
+     }
+    ]
+   },
+   {
+    "code": "revision-reverted",
+    "summary": "定点润色引入了会阻止保存的问题，已退回原先审过的稿件。",
+    "evidence": [],
+    "category": "execution",
+    "assessment": "observation",
+    "origin": "production",
+    "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    }
+   },
+   {
+    "code": "prose-lint/negation-run",
+    "summary": "“没有……，没有……”式排比 2 处。",
+    "evidence": [
+     "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。",
+     "没有任务，没有倒计时，没有\"主神空间\"。"
+    ],
+    "category": "quality",
+    "assessment": "observation",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "没有任务，没有倒计时，没有\"主神空间\"。"
+     }
+    ]
+   },
+   {
+    "code": "prose-lint/negation-run",
+    "summary": "“没有……，没有……”式排比 2 处。",
+    "evidence": [
+     "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。",
+     "没有任务，没有倒计时，没有\"主神空间\"。"
+    ],
+    "category": "quality",
+    "assessment": "observation",
+    "target": {
+     "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+     "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+     "revisionId": "rev-e41cad505e02f3eb"
+    },
+    "sourceRefs": [
+     {
+      "sourceId": "chapter-1",
+      "quote": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。"
+     },
+     {
+      "sourceId": "chapter-1",
+      "quote": "没有任务，没有倒计时，没有\"主神空间\"。"
+     }
+    ]
+   }
+  ],
+  "operationReceipts": [
+   {
+    "operation": "review",
+    "sources": [
+     {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    ]
+   }
+  ],
+  "data": {
+   "kind": "chapter_written",
+   "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+   "bookId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+   "requestedCount": 1,
+   "startChapterNumber": 1,
+   "endChapterNumber": 1,
+   "completedCount": 1,
+   "revisionApplied": false,
+   "qualityStatus": "needs_attention",
+   "stateProjection": "applied",
+   "chapterProduction": {
+    "startChapterNumber": 1,
+    "requestedCount": 1,
+    "completedCount": 1,
+    "chapters": [
+     {
+      "chapterNumber": 1,
+      "stages": {
+       "prepare": "completed",
+       "draft": "completed",
+       "review": "completed",
+       "cleanup": "reverted",
+       "final-check": "completed",
+       "opening-check": "completed",
+       "save": "completed"
+      },
+      "completion": {
+       "qualityStatus": "needs_attention",
+       "stateProjection": "applied"
+      }
+     }
+    ]
+   },
+   "reviewedChapters": [
+    {
+     "chapterNumber": 1,
+     "contentHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70"
+    }
+   ],
+   "delivery": {
+    "status": "checks_passed",
+    "chapters": [
+     {
+      "chapterNumber": 1,
+      "status": "checks_passed",
+      "measurements": {
+       "count": 1998,
+       "countingMode": "zh_chars"
+      },
+      "target": {
+       "target": 2000,
+       "countingMode": "zh_chars",
+       "minChapterLength": 1500,
+       "maxChapterLength": 2500
+      },
+      "issues": []
+     }
+    ]
+   },
+   "observations": [
+    {
+     "code": "chapter-canon",
+     "summary": "D1九项完整、只选三项（修为/敛息术/庚金指）、当场突破炼气二层、敛息避敌、一指杀鼠、【敛息术 1/3】、宋青禾给3块免赔留差事鼠尸归他、D1用尽止血散、公开一层敛息遮掩，全部与硬锁一致；D2选敛息术、灵根、悟性；灵石6→9→14→6与账本一致；轻身术护体诀D2买下学会，D3常驻敛息未提前。唯一偏差在第100行“加上原有的，一共十四块”的表述重复计数口径不清，但数字本身成立，不构成硬性矛盾。",
+     "reviewQuestion": "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference.",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "resolved",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "【炼气一层修为】\n【五行杂灵根】\n【悟性】\n【体魄】\n【青木诀】\n【敛息术】\n【庚金指】\n【下品灵石】\n【止血散】\n【请选择三项。】\n\n九样，全是他身上已经有的东西。只能选三。\n\n没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "\"我杀的。\"张椿承说。他收敛着气息，修为看着还是炼气一层，是这具身体原本该有的样子。\n\n宋青禾蹲下来看了一眼鼠尸眉心的指孔，没多问怎么做到的——炼气一层拼命之下反杀，也不是没有过。她起身，环视一圈被压折的药苗。\n\n\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\""
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "chapter-outcome",
+     "summary": "收获逐项落到人物生活里：修为突破到二层并由他自己用庚金指杀鼠、宋青禾给3块灵石且免赔留差事、鼠尸卖5块、买下轻身术与护体诀并真的学会（第106行“轻身术一次就成了…护体诀…确实是成了”），回程第108行轻身术实际减轻受伤小腿负担，章末余额六块、差事保住。均是事件产生的可见变化，不是旁白总结。",
+     "reviewQuestion": "找出主角实际得到、读者能看见的收获或有利变化，并引用确切原文。只是计划、许诺或办完一件例行事务不算。收获要落到人物身上：由他自己发现，或改变了他生活里某件具体的事。如果只是旁白替读者总结意义、给出抽象评价，按 issue 报，并引用那几句。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "resolved",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。\n\n妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\"\n\n三块灵石落在掌心。张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "chapter-momentum",
+     "summary": "收尾停在结果与人物感受上：第108行轻身术让受伤小腿坠胀感轻了大半，第112行“差事保住了，手里剩六块灵石”，第114行“第一天差点被老鼠吃了，第二天已经能跑赢大多数人”，第116行“这个开局，还行。”是有内容的人物判断，不是空泛展望，也没重复已知情节。",
+     "reviewQuestion": "只读最后三段。判断全章是否自然收住：可以留下具体的未决问题、人物将要做的事或危险，也可以落在已经兑现的结果或真正属于人物、另有内容的感受上。只有空泛套话式总结、强行展望，或把读者已知内容再收拢复述一遍时才按 issue 报，并引用收尾那几句。安静收尾和有分量的感慨不必另造悬念，可以通过。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "resolved",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。\n\n这个开局，还行。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "opening-quality",
+     "summary": "第一句大运撞来、第二段已在妖鼠爪下流血流，两段内进危机；面板九项真列出来，第28行取舍理由（灵石砸不死老鼠、止血散救不了命）、第36行敛息让妖鼠“迟疑”、第42行一指贯入眉心，卖点在动作里兑现。第50行对“1/3”的推测留出长期期待。人物声口统一：第52行“很好，不是一次性买卖”、第104行“跑得快的打不过，总跑得过”，周远舟第102行的摇头、许松年不压价不追问，都符合各自利益，不靠震惊衬托。宋青禾第64行“没多问怎么做到的”处理得利落。",
+     "reviewQuestion": "Judge the complete first chapter on whether a first-time reader would read the next one. Evaluate how it opens, how naturally it moves, whether the central premise appears in action, how the characters behave, whether the events hold together, and whether the chapter leaves a reason to continue. Use the chapter's own evidence. Do not reward or punish it for how much happens in its first paragraphs; a slow build that earns its turn is as valid as an immediate hook, and a forced hook that crowds the opening is a defect.",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "resolved",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "迎面的大运撞上来时，张椿承刚下班。\n\n再睁眼，他趴在一垄药苗中间，小腿火辣辣地疼，一道口子正往外冒血。一头半人高的灰毛妖鼠蹲在三步外，红眼睛盯着他，后肢已经伏低。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "procedure-displaces-scene",
+     "summary": "第96—104行把“卖鼠—看价—买术—被问—回答”逐项铺开：许松年报“五块”、旁白补一句“不压价，不追问。张椿承喜欢这种生意人”、再复述两门术各四块、周远舟摇头质疑、主角答“跑得快的打不过，总跑得过”并以“前世普通上班族的本能——先买保险，再谈收益”解释一遍。这些步骤没有改变选择（买什么在进店前已由主角的惜命性格决定），只是把设定与账目交接完；真正有分量的取舍（放弃更贵的攻击法术、留周转钱）被挤成一句。可留下：许松年的五块成交、主角选轻身术与护体诀而非攻击术这一决定，以及周远舟那句质疑所透露的两人不同算账。可带过：许松年“不压价不追问”的评价、两门术各四块的复述、以及“先买保险，再谈收益”的旁白解释——主角的回答已把意思说清，后面这句是重复证明。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "issue",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "prose-readability-旁白重复解释",
+     "summary": "第88行“都是实在的变化，不声不响”前已有第86行【敛息术 2/3】与“法门又深了一层、灵根效率好了些、悟性让他理清了记忆”，三个具体后果已让读者看懂，末尾这句总结只是替读者归纳。同样，第50行已写明“有计数，计数满了，多半会有东西”，第52行“很好，不是一次性买卖”紧接着又把结论说一遍；第52行保留更有人物声口，第50行的推断与第52行的判断重复。属可删可留的措辞问题，不影响阅读推进。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "observation",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "prose-readability-灵石口径绕",
+     "summary": "第100行“卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块”口径绕：十一块应是“原有九块+卖鼠五块”之前的表述混乱，读者算不出十一与十四的对应关系，需回翻第68行三块与第76行六块才能拼。数字本身与账本相符（6+3=9，9+5=14，14-8=6），只是句子本身没交代清楚。改法是把卖鼠所得与手中余额分开说清一处即可。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "observation",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "chapter-causality",
+     "summary": "核心因果链（九选三→突破与强化→敛息迟疑→庚金指毙鼠→宋青禾免责发赏→卖出鼠尸购术）均有本章正文支持，数量与状态（六→九→十四→六块灵石、止血散用尽后灰化、鼠尸售出、公开修为仍为一层）前后接得上。仅发现一处局部计数措辞歧义（第50行“1/3”被读作进度基数，第86行跳为“2/3”），不影响主要结果。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "resolved",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。",
+       "startLine": 32,
+       "endLine": 42
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+       "startLine": 84,
+       "endLine": 88
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。\n\n回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。",
+       "startLine": 100,
+       "endLine": 112
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "chapter-causality-stealth-counter-ambiguity",
+     "summary": "面板计数在首日显示【敛息术 1/3】，次日升至【2/3】，构成本章内计数口径的一处歧义。\n计数递增与强化次数一致，仅“1/3”的字面含义存在不改变结果的局部歧义。\n推断：无论取哪种读法，两次选择后敛息术强化层级确实各深一层（第32行、第88行均有“深了一层/脱胎换骨”的独立描述），计数递增本身与强化次数一致，仅数字语义存在双解。\n范围：仅核验首日与次日两次显示的数值及其与实际强化次数的对应；不涉及第三次或计数满后的效果（正文未写）。\n结果：计数从1/3递增到2/3，与实际两次强化次数吻合，仅语义读法二义。\n反证见第24行：第24行强调九项皆为他已有之物、面板是“从自己拥有的东西里选三样”，若强化次数为累计计数，首日选完敛息术即应记为“1”，但首次强化同时给出“1/3”可被读作分母为3的进度起点（首日为第1次），次日为第2次，即“2/3”反而是正确递进；真正歧义在于“1/3”既可读作“已用1次”，也可读作“1/3进度”，两种读法在连续两次选择下恰好同形，无法从正文分辨设计意图。",
+     "evidence": [],
+     "category": "quality",
+     "assessment": "observation",
+     "origin": "automatic-review",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+       "startLine": 48,
+       "endLine": 52
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+       "startLine": 84,
+       "endLine": 88
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+       "startLine": 86,
+       "endLine": 88
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "revision-reverted",
+     "summary": "定点润色引入了会阻止保存的问题，已退回原先审过的稿件。",
+     "evidence": [],
+     "category": "execution",
+     "assessment": "observation",
+     "origin": "production",
+     "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "prose-lint/negation-run",
+     "summary": "“没有……，没有……”式排比 2 处。",
+     "evidence": [
+      "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。",
+      "没有任务，没有倒计时，没有\"主神空间\"。"
+     ],
+     "category": "quality",
+     "assessment": "observation",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "没有任务，没有倒计时，没有\"主神空间\"。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    },
+    {
+     "code": "prose-lint/negation-run",
+     "summary": "“没有……，没有……”式排比 2 处。",
+     "evidence": [
+      "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。",
+      "没有任务，没有倒计时，没有\"主神空间\"。"
+     ],
+     "category": "quality",
+     "assessment": "observation",
+     "sourceRefs": [
+      {
+       "sourceId": "chapter-1",
+       "quote": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。"
+      },
+      {
+       "sourceId": "chapter-1",
+       "quote": "没有任务，没有倒计时，没有\"主神空间\"。"
+      }
+     ],
+     "target": {
+      "workId": "gou-zai-xiuxianjie-meitian-jiuxuansan",
+      "artifactId": "0001_下班遇大运-睁眼见妖鼠-6b359c90be",
+      "revisionId": "rev-e41cad505e02f3eb"
+     }
+    }
+   ],
+   "skillIds": [
+    "inkos-long-writing"
+   ],
+   "chapterNumber": 1,
+   "title": "下班遇大运，睁眼见妖鼠",
+   "wordCount": 1998,
+   "openingReview": {
+    "summary": "初读顺畅：车祸穿越只用两句落地，随即以妖鼠、伤势和选择光幕建立生死压力；主角选修为、敛息术、庚金指完成反杀，随后得到差事与灵石奖励，又在第二天把鼠尸变现、购入轻身术和护体诀并练成。危机、机制和阶段成长都在情节中兑现，账目也前后一致。结尾没有抛出新的强敌或任务，但“敛息术 2/3”以及每日三选机制给出了具体、可持续的追读理由；我最想知道计数满后究竟解锁什么，以及主角会怎样配置下一次选择。",
+    "checks": {
+     "immersion": {
+      "assessment": "strong",
+      "evidence": "确认妖鼠死透了，他才喘着气坐起来，从怀里摸出原身仅有的一份止血散，整份敷上去，撕了衣摆缠紧。伤口不深，没伤筋骨，但疼是真疼，不会因为他刚突破了就自己长好。\n\n该疼的疼，该怕的怕。腿还有点抖。",
+      "reason": "止血、撕裂伤、疼痛和腿抖把反杀之后的余波落回身体上，危机没有因突破而立刻失去重量，危险世界因此可信。"
+     },
+     "momentum": {
+      "assessment": "strong",
+      "evidence": "光幕没有消失。\n\n【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+      "reason": "反杀已经完成，但“敛息术 1/3”明确留下一个可累积、尚未兑现的机制悬念；它比单纯预告更强敌更具体，我会想看计数满后发生什么。"
+     },
+     "naturalness": {
+      "assessment": "strong",
+      "evidence": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。",
+      "reason": "选择规则、临敌判断、即时强化与反杀依次发生，因果链清楚；“没有时间限制，但扑击就是时间限制”还把说明自然融入眼前危机。"
+     },
+     "payoff": {
+      "assessment": "strong",
+      "evidence": "\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\"\n\n三块灵石落在掌心。张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。",
+      "reason": "开篇的致死危机得到完整兑现：过错厘清、差事保住、三块灵石到账，鼠尸也归主角处置；奖励并非只挂在光幕上，而是已经落入掌心。"
+     },
+     "premise": {
+      "assessment": "strong",
+      "evidence": "【请选择三项。】\n\n九样，全是他身上已经有的东西。只能选三。\n\n没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。",
+      "reason": "“从已有九项中选三项”的核心机制在一场即时生存危机里直接启动，候选、限制和实际选择都清楚，设定卖点不是靠口头预告。"
+     },
+     "prose": {
+      "assessment": "strong",
+      "evidence": "妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。\n\n妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。",
+      "reason": "短句和动作描写让扑击、迟疑、侧身、出指、尸体冲势连成清晰节奏，战斗结果具体可感；全章语言简洁，没有明显冗余。"
+     },
+     "voice": {
+      "assessment": "adequate",
+      "evidence": "\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。",
+      "reason": "主角的稳健和上班族式风险判断保持一致，“先买保险，再谈收益”也立住了处世逻辑；但旁白偶尔直接解释其心理，个性化声音还没有完全超过功能性的叙述。"
+     }
+    },
+    "reading": {
+     "assessment": "strong",
+     "evidence": "光幕没有消失。\n\n【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+     "reason": "我会主动翻下一章。最具体的追读点是“有计数，计数满了，多半会有东西”：它把每日选择从一次性强化变成可累积的长期悬念，而且反杀、奖励与第二天成长都已扎实兑现，不是靠空头预告吊人。章末虽然收得安稳，但“2/3”仍留下了明确的下一步。"
+    },
+    "verdict": "pass",
+    "contentHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+    "tokenUsage": {
+     "promptTokens": 5752,
+     "completionTokens": 3264,
+     "totalTokens": 9016
+    }
+   },
+   "contextTrace": {
+    "tracePath": "story/runtime/chapter-0001.trace.json",
+    "selectedSources": [
+     "runtime/chapter_memo",
+     "story/current_focus.md",
+     "story/author_intent.md",
+     "story/book_rules.md",
+     "story/style_guide.md",
+     "story/outline/story_frame.md#document",
+     "story/outline/volume_map.md#第1章-下班遇大运-睁眼见妖鼠",
+     "story/roles/主要角色/周远舟.md",
+     "story/roles/主要角色/宋青禾.md",
+     "story/roles/主要角色/张椿承.md",
+     "story/roles/主要角色/许松年.md",
+     "runtime/referenced_hook#daily-nine-choose-three",
+     "story/pending_hooks.md#daily-nine-choose-three",
+     "story/pending_hooks.md#safe-life-compounding",
+     "story/pending_hooks.md#public-cultivation-adjustment",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#硬约束-本版一律未改动",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#创作决策原则-本版最高优先级",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本版执行权限",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#二-第一章强开局与故事设计",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-第一章必须自然成立的事实与体验",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-首章整体-d1-d2",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-验收顺序",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-张椿承",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-苟道行为边界",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-叙事视角",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-系统性质与每日流程",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-什么叫已经拥有",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-奖励类型与累加口径",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-重复选择与项目身份",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-首次九项奖励-第一日固定",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-境界结构",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-地图只扩展到必要范围",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-长生宗",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-基本资源与交易口径",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-因果引用时间闸门-通用-拦新增素材用",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#章卡格式与使用说明",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#第1章-下班遇大运-睁眼见妖鼠-d1-d2",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本段能力时点对照-防因果倒置",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-章长及授权",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-写手只接当前故事-不接整套检查清单",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-时间及成长",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-后台最小状态",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-审稿与保存",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-禁止破坏核心卖点",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#7-章卡使用总说明",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#8-三条贯穿全书的锁",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#10-作者常设授权-普通剧情决策自主处理",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-每日选择与累计次数",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-关键候选资格与时间",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-主要灵石收支底稿",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#十二-执行与交付范围"
+    ],
+    "protectedSources": [
+     "runtime/chapter_memo",
+     "story/current_focus.md",
+     "story/author_intent.md",
+     "story/book_rules.md",
+     "story/style_guide.md",
+     "story/outline/story_frame.md#document",
+     "story/outline/volume_map.md#第1章-下班遇大运-睁眼见妖鼠",
+     "story/roles/主要角色/周远舟.md",
+     "story/roles/主要角色/宋青禾.md",
+     "story/roles/主要角色/张椿承.md",
+     "story/roles/主要角色/许松年.md",
+     "runtime/referenced_hook#daily-nine-choose-three"
+    ],
+    "compressibleSources": [
+     "story/pending_hooks.md#daily-nine-choose-three",
+     "story/pending_hooks.md#safe-life-compounding",
+     "story/pending_hooks.md#public-cultivation-adjustment",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#硬约束-本版一律未改动",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#创作决策原则-本版最高优先级",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本版执行权限",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#二-第一章强开局与故事设计",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-第一章必须自然成立的事实与体验",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-首章整体-d1-d2",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-验收顺序",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-张椿承",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-苟道行为边界",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-叙事视角",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-系统性质与每日流程",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-什么叫已经拥有",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-奖励类型与累加口径",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-重复选择与项目身份",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-首次九项奖励-第一日固定",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-境界结构",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-地图只扩展到必要范围",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-长生宗",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-基本资源与交易口径",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-因果引用时间闸门-通用-拦新增素材用",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#章卡格式与使用说明",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#第1章-下班遇大运-睁眼见妖鼠-d1-d2",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本段能力时点对照-防因果倒置",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-章长及授权",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-写手只接当前故事-不接整套检查清单",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-时间及成长",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-后台最小状态",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-审稿与保存",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-禁止破坏核心卖点",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#7-章卡使用总说明",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#8-三条贯穿全书的锁",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#10-作者常设授权-普通剧情决策自主处理",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-每日选择与累计次数",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-关键候选资格与时间",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-主要灵石收支底稿",
+     "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#十二-执行与交付范围"
+    ],
+    "tokenBudget": {
+     "protectedTokens": 15878,
+     "compressibleTokens": 24619,
+     "totalSelectedTokens": 40497
+    },
+    "retrieval": {
+     "engine": "sqlite-fts5-bm25",
+     "query": "张椿承在妖鼠扑杀前完成首次九选三并反杀妖鼠，随后保住差事、取得第一笔可支配灵石，并换来轻身术与护体诀两项可持续强化的保命本事。\n## 场次\n\n- 下班被大运撞飞，张椿承睁眼已在长生宗药园，妖鼠正扑来，小腿已经受伤。\n- 生死一线，九项浮现：炼气一层修为、五行杂灵根、悟性、体魄、青木诀、敛息术、庚金指、下品灵石、止血散。\n- 面板只许选三项。他放弃灵石和止血散，选修为、敛息术、庚金指。\n- 修为当场突破炼气二层，强化后的敛息避开扑击，庚金指一指杀鼠，面板显示【敛息术 1/3】。\n- 他用尽止血散止血。宋青禾替他处理伤势、发放奖励、免责并保留差事，鼠尸归他。\n- 张椿承以炼气一层身份完成交接，真实修为不露，奖励成为第一笔新增收入。\n- 住处安定后，他才接受穿越事实，确认伤势不会凭空痊愈，并把安全放在长期选择首位。\n- D2黎明，他选敛息术、灵根、悟性，累计到【敛息术 2/3】，没有触发特效。\n- 周远舟带他进青竹坊市。许松年按正常行情收下鼠尸，张椿承手里有了十四块灵石。\n- 面对更贵的进攻术，他改买轻身术和护体诀，各花四块并当场学会。\n- 回程时轻身术明显减轻小腿负担，护体诀也已掌握，两门新本事要到D3才可入选。\n\n## 备注\n\n- 作者期限：本章覆盖D1—D2，按完整章节创作，目标约2000字，默认硬区间1500—2500字。\n- D1真实炼气二层、公开炼气一层，D2不变，D3常驻敛息不得提前。\n- D1选修为、敛息术、庚金指，D2选敛息术、灵根、悟性，首次九项必须完整展示。\n- 灵石从六块增至九块，卖鼠后为十四块，买两门法术后余六块，鼠尸和止血散均不再持有。\n- 宋青禾、周远舟、许松年均不知道系统和真实修为，不重演战斗，不长篇解释系统。\ndaily-nine-choose-three",
+     "selectionMode": "semantic",
+     "candidates": [
+      {
+       "id": "hook:daily-nine-choose-three",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#daily-nine-choose-three",
+       "score": 63.22422791316719
+      },
+      {
+       "id": "hook:independent-companions",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#independent-companions",
+       "score": 39.440454113513184
+      },
+      {
+       "id": "hook:return-to-old-herb-garden",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#return-to-old-herb-garden",
+       "score": 21.755046760792304
+      },
+      {
+       "id": "hook:public-cultivation-adjustment",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#public-cultivation-adjustment",
+       "score": 20.777323864627764
+      },
+      {
+       "id": "hook:talisman-and-paper-figure-nodes",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#talisman-and-paper-figure-nodes",
+       "score": 17.956268948146302
+      },
+      {
+       "id": "hook:safe-life-compounding",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#safe-life-compounding",
+       "score": 16.996358860349268
+      },
+      {
+       "id": "hook:cave-broken-vein-and-old-field",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#cave-broken-vein-and-old-field",
+       "score": 16.177009211193198
+      },
+      {
+       "id": "hook:independent-cave-heaven",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#independent-cave-heaven",
+       "score": 11.79999057448406
+      },
+      {
+       "id": "hook:eight-breakthrough-situations",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#eight-breakthrough-situations",
+       "score": 11.323810334765682
+      },
+      {
+       "id": "hook:southern-region-entry",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#southern-region-entry",
+       "score": 11.094405749739268
+      },
+      {
+       "id": "hook:world-vein-imbalance",
+       "kind": "hook",
+       "source": "story/pending_hooks.md#world-vein-imbalance",
+       "score": 9.195555850569388
+      }
+     ],
+     "semanticSelectedIds": [
+      "hook:daily-nine-choose-three",
+      "hook:public-cultivation-adjustment",
+      "hook:safe-life-compounding"
+     ]
+    }
+   },
+   "chapters": [
+    {
+     "chapterNumber": 1,
+     "title": "下班遇大运，睁眼见妖鼠",
+     "wordCount": 1998,
+     "revisionApplied": false,
+     "qualityStatus": "needs_attention",
+     "observations": [
+      {
+       "code": "chapter-canon",
+       "summary": "D1九项完整、只选三项（修为/敛息术/庚金指）、当场突破炼气二层、敛息避敌、一指杀鼠、【敛息术 1/3】、宋青禾给3块免赔留差事鼠尸归他、D1用尽止血散、公开一层敛息遮掩，全部与硬锁一致；D2选敛息术、灵根、悟性；灵石6→9→14→6与账本一致；轻身术护体诀D2买下学会，D3常驻敛息未提前。唯一偏差在第100行“加上原有的，一共十四块”的表述重复计数口径不清，但数字本身成立，不构成硬性矛盾。",
+       "reviewQuestion": "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference.",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "resolved",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "【炼气一层修为】\n【五行杂灵根】\n【悟性】\n【体魄】\n【青木诀】\n【敛息术】\n【庚金指】\n【下品灵石】\n【止血散】\n【请选择三项。】\n\n九样，全是他身上已经有的东西。只能选三。\n\n没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "\"我杀的。\"张椿承说。他收敛着气息，修为看着还是炼气一层，是这具身体原本该有的样子。\n\n宋青禾蹲下来看了一眼鼠尸眉心的指孔，没多问怎么做到的——炼气一层拼命之下反杀，也不是没有过。她起身，环视一圈被压折的药苗。\n\n\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\""
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。"
+        }
+       ]
+      },
+      {
+       "code": "chapter-outcome",
+       "summary": "收获逐项落到人物生活里：修为突破到二层并由他自己用庚金指杀鼠、宋青禾给3块灵石且免赔留差事、鼠尸卖5块、买下轻身术与护体诀并真的学会（第106行“轻身术一次就成了…护体诀…确实是成了”），回程第108行轻身术实际减轻受伤小腿负担，章末余额六块、差事保住。均是事件产生的可见变化，不是旁白总结。",
+       "reviewQuestion": "找出主角实际得到、读者能看见的收获或有利变化，并引用确切原文。只是计划、许诺或办完一件例行事务不算。收获要落到人物身上：由他自己发现，或改变了他生活里某件具体的事。如果只是旁白替读者总结意义、给出抽象评价，按 issue 报，并引用那几句。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "resolved",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。\n\n妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\"\n\n三块灵石落在掌心。张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。"
+        }
+       ]
+      },
+      {
+       "code": "chapter-momentum",
+       "summary": "收尾停在结果与人物感受上：第108行轻身术让受伤小腿坠胀感轻了大半，第112行“差事保住了，手里剩六块灵石”，第114行“第一天差点被老鼠吃了，第二天已经能跑赢大多数人”，第116行“这个开局，还行。”是有内容的人物判断，不是空泛展望，也没重复已知情节。",
+       "reviewQuestion": "只读最后三段。判断全章是否自然收住：可以留下具体的未决问题、人物将要做的事或危险，也可以落在已经兑现的结果或真正属于人物、另有内容的感受上。只有空泛套话式总结、强行展望，或把读者已知内容再收拢复述一遍时才按 issue 报，并引用收尾那几句。安静收尾和有分量的感慨不必另造悬念，可以通过。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "resolved",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。\n\n第一天差点被老鼠吃了，第二天已经能跑赢大多数人。\n\n这个开局，还行。"
+        }
+       ]
+      },
+      {
+       "code": "opening-quality",
+       "summary": "第一句大运撞来、第二段已在妖鼠爪下流血流，两段内进危机；面板九项真列出来，第28行取舍理由（灵石砸不死老鼠、止血散救不了命）、第36行敛息让妖鼠“迟疑”、第42行一指贯入眉心，卖点在动作里兑现。第50行对“1/3”的推测留出长期期待。人物声口统一：第52行“很好，不是一次性买卖”、第104行“跑得快的打不过，总跑得过”，周远舟第102行的摇头、许松年不压价不追问，都符合各自利益，不靠震惊衬托。宋青禾第64行“没多问怎么做到的”处理得利落。",
+       "reviewQuestion": "Judge the complete first chapter on whether a first-time reader would read the next one. Evaluate how it opens, how naturally it moves, whether the central premise appears in action, how the characters behave, whether the events hold together, and whether the chapter leaves a reason to continue. Use the chapter's own evidence. Do not reward or punish it for how much happens in its first paragraphs; a slow build that earns its turn is as valid as an immediate hook, and a forced hook that crowds the opening is a defect.",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "resolved",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "迎面的大运撞上来时，张椿承刚下班。\n\n再睁眼，他趴在一垄药苗中间，小腿火辣辣地疼，一道口子正往外冒血。一头半人高的灰毛妖鼠蹲在三步外，红眼睛盯着他，后肢已经伏低。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。"
+        }
+       ]
+      },
+      {
+       "code": "procedure-displaces-scene",
+       "summary": "第96—104行把“卖鼠—看价—买术—被问—回答”逐项铺开：许松年报“五块”、旁白补一句“不压价，不追问。张椿承喜欢这种生意人”、再复述两门术各四块、周远舟摇头质疑、主角答“跑得快的打不过，总跑得过”并以“前世普通上班族的本能——先买保险，再谈收益”解释一遍。这些步骤没有改变选择（买什么在进店前已由主角的惜命性格决定），只是把设定与账目交接完；真正有分量的取舍（放弃更贵的攻击法术、留周转钱）被挤成一句。可留下：许松年的五块成交、主角选轻身术与护体诀而非攻击术这一决定，以及周远舟那句质疑所透露的两人不同算账。可带过：许松年“不压价不追问”的评价、两门术各四块的复述、以及“先买保险，再谈收益”的旁白解释——主角的回答已把意思说清，后面这句是重复证明。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "issue",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "青竹坊市不大，人来人往。百草铺的店主许松年炼气六层，收货爽快，掂了掂鼠尸：\"皮毛完好，五块。\"\n\n不压价，不追问。张椿承喜欢这种生意人。\n\n卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。"
+        }
+       ]
+      },
+      {
+       "code": "prose-readability-旁白重复解释",
+       "summary": "第88行“都是实在的变化，不声不响”前已有第86行【敛息术 2/3】与“法门又深了一层、灵根效率好了些、悟性让他理清了记忆”，三个具体后果已让读者看懂，末尾这句总结只是替读者归纳。同样，第50行已写明“有计数，计数满了，多半会有东西”，第52行“很好，不是一次性买卖”紧接着又把结论说一遍；第52行保留更有人物声口，第50行的推断与第52行的判断重复。属可删可留的措辞问题，不影响阅读推进。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "observation",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。"
+        }
+       ]
+      },
+      {
+       "code": "prose-readability-灵石口径绕",
+       "summary": "第100行“卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块”口径绕：十一块应是“原有九块+卖鼠五块”之前的表述混乱，读者算不出十一与十四的对应关系，需回翻第68行三块与第76行六块才能拼。数字本身与账本相符（6+3=9，9+5=14，14-8=6），只是句子本身没交代清楚。改法是把卖鼠所得与手中余额分开说清一处即可。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "observation",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。"
+        }
+       ]
+      },
+      {
+       "code": "chapter-causality",
+       "summary": "核心因果链（九选三→突破与强化→敛息迟疑→庚金指毙鼠→宋青禾免责发赏→卖出鼠尸购术）均有本章正文支持，数量与状态（六→九→十四→六块灵石、止血散用尽后灰化、鼠尸售出、公开修为仍为一层）前后接得上。仅发现一处局部计数措辞歧义（第50行“1/3”被读作进度基数，第86行跳为“2/3”），不影响主要结果。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "resolved",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。",
+         "startLine": 32,
+         "endLine": 42
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+         "startLine": 84,
+         "endLine": 88
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "卖完鼠尸，他怀里有了十一块，加上原有的，一共十四块。铺子里也卖法术抄本，攻击类的贵得离谱，一门像样的火系法术要十几块。他看了看，转手买了两门基础法术：轻身术，四块；护体诀，四块。\n\n周远舟在旁边看得直摇头：\"花八块买两门基础术？攒一攒买门攻击法不好吗。\"\n\n\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。\n\n回到住处，他把两门法术抄本各看几遍，照着法诀运转。轻身术一次就成了，灵力走足三阴，身子一轻。护体诀慢些，到傍晚也能在体表撑开一层薄薄的光罩，散得快，但确实是成了。\n\n晚饭前，他去院外试轻身术。一段平常要走小半刻钟的路，一炷香没到就走完了，受伤的小腿落地时的坠胀感轻了大半。\n\n风从耳边过，药田在暮色里铺开。\n\n张椿承停下来，长出了一口气。差事保住了，手里剩六块灵石，身上有敛息术，现在又多了两门可以一天天往上练的本事。",
+         "startLine": 100,
+         "endLine": 112
+        }
+       ]
+      },
+      {
+       "code": "chapter-causality-stealth-counter-ambiguity",
+       "summary": "面板计数在首日显示【敛息术 1/3】，次日升至【2/3】，构成本章内计数口径的一处歧义。\n计数递增与强化次数一致，仅“1/3”的字面含义存在不改变结果的局部歧义。\n推断：无论取哪种读法，两次选择后敛息术强化层级确实各深一层（第32行、第88行均有“深了一层/脱胎换骨”的独立描述），计数递增本身与强化次数一致，仅数字语义存在双解。\n范围：仅核验首日与次日两次显示的数值及其与实际强化次数的对应；不涉及第三次或计数满后的效果（正文未写）。\n结果：计数从1/3递增到2/3，与实际两次强化次数吻合，仅语义读法二义。\n反证见第24行：第24行强调九项皆为他已有之物、面板是“从自己拥有的东西里选三样”，若强化次数为累计计数，首日选完敛息术即应记为“1”，但首次强化同时给出“1/3”可被读作分母为3的进度起点（首日为第1次），次日为第2次，即“2/3”反而是正确递进；真正歧义在于“1/3”既可读作“已用1次”，也可读作“1/3进度”，两种读法在连续两次选择下恰好同形，无法从正文分辨设计意图。",
+       "evidence": [],
+       "category": "quality",
+       "assessment": "observation",
+       "origin": "automatic-review",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+         "startLine": 48,
+         "endLine": 52
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "九项里，止血散的位置已经灰了——用光了。他点了敛息术，又点了灵根和悟性。\n\n【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+         "startLine": 84,
+         "endLine": 88
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "【敛息术 2/3】\n\n敛息术的法门又深了一层。灵根吸收灵气的效率肉眼可见地好了些，悟性则让他一上午把原身记忆里模糊的东西都理清了。都是实在的变化，不声不响。",
+         "startLine": 86,
+         "endLine": 88
+        }
+       ]
+      },
+      {
+       "code": "revision-reverted",
+       "category": "execution",
+       "assessment": "observation",
+       "origin": "production",
+       "targetHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+       "evidence": [],
+       "summary": "定点润色引入了会阻止保存的问题，已退回原先审过的稿件。"
+      },
+      {
+       "code": "prose-lint/negation-run",
+       "summary": "“没有……，没有……”式排比 2 处。",
+       "evidence": [
+        "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。",
+        "没有任务，没有倒计时，没有\"主神空间\"。"
+       ],
+       "category": "quality",
+       "assessment": "observation",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "没有任务，没有倒计时，没有\"主神空间\"。"
+        }
+       ]
+      },
+      {
+       "code": "prose-lint/negation-run",
+       "summary": "“没有……，没有……”式排比 2 处。",
+       "evidence": [
+        "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。",
+        "没有任务，没有倒计时，没有\"主神空间\"。"
+       ],
+       "category": "quality",
+       "assessment": "observation",
+       "sourceRefs": [
+        {
+         "sourceId": "chapter-1",
+         "quote": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。"
+        },
+        {
+         "sourceId": "chapter-1",
+         "quote": "没有任务，没有倒计时，没有\"主神空间\"。"
+        }
+       ]
+      }
+     ],
+     "openingReview": {
+      "summary": "初读顺畅：车祸穿越只用两句落地，随即以妖鼠、伤势和选择光幕建立生死压力；主角选修为、敛息术、庚金指完成反杀，随后得到差事与灵石奖励，又在第二天把鼠尸变现、购入轻身术和护体诀并练成。危机、机制和阶段成长都在情节中兑现，账目也前后一致。结尾没有抛出新的强敌或任务，但“敛息术 2/3”以及每日三选机制给出了具体、可持续的追读理由；我最想知道计数满后究竟解锁什么，以及主角会怎样配置下一次选择。",
+      "checks": {
+       "immersion": {
+        "assessment": "strong",
+        "evidence": "确认妖鼠死透了，他才喘着气坐起来，从怀里摸出原身仅有的一份止血散，整份敷上去，撕了衣摆缠紧。伤口不深，没伤筋骨，但疼是真疼，不会因为他刚突破了就自己长好。\n\n该疼的疼，该怕的怕。腿还有点抖。",
+        "reason": "止血、撕裂伤、疼痛和腿抖把反杀之后的余波落回身体上，危机没有因突破而立刻失去重量，危险世界因此可信。"
+       },
+       "momentum": {
+        "assessment": "strong",
+        "evidence": "光幕没有消失。\n\n【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+        "reason": "反杀已经完成，但“敛息术 1/3”明确留下一个可累积、尚未兑现的机制悬念；它比单纯预告更强敌更具体，我会想看计数满后发生什么。"
+       },
+       "naturalness": {
+        "assessment": "strong",
+        "evidence": "没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。\n\n念头落下的瞬间，一股温热的灵力凭空灌进丹田。本就圆满的瓶颈应声而破，气机一路涨到更高处才稳住——炼气二层。同时，敛息术的法门在脑海里自行深化，庚金指的发力、准度、速度也都脱胎换骨。\n\n妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。",
+        "reason": "选择规则、临敌判断、即时强化与反杀依次发生，因果链清楚；“没有时间限制，但扑击就是时间限制”还把说明自然融入眼前危机。"
+       },
+       "payoff": {
+        "assessment": "strong",
+        "evidence": "\"鼠是从西边围栏缺口钻进来的，巡查漏的，不算你的过失，苗不用赔。\"她说得很干脆，\"除鼠奖三块下品灵石，规矩内。差事照做，伤养好了再上工。鼠尸归你，自己处置。\"\n\n三块灵石落在掌心。张椿承握着灵石，忽然意识到自己刚才真差点死了，现在是真活了。",
+        "reason": "开篇的致死危机得到完整兑现：过错厘清、差事保住、三块灵石到账，鼠尸也归主角处置；奖励并非只挂在光幕上，而是已经落入掌心。"
+       },
+       "premise": {
+        "assessment": "strong",
+        "evidence": "【请选择三项。】\n\n九样，全是他身上已经有的东西。只能选三。\n\n没有说明书，没有时间限制，但妖鼠的扑击就是时间限制。\n\n灵石现在砸不死老鼠，止血散救不了命。张椿承在心里连点三下。\n\n修为。敛息术。庚金指。",
+        "reason": "“从已有九项中选三项”的核心机制在一场即时生存危机里直接启动，候选、限制和实际选择都清楚，设定卖点不是靠口头预告。"
+       },
+       "prose": {
+        "assessment": "strong",
+        "evidence": "妖鼠扑到了。\n\n他下意识收敛气息。在妖鼠的感知里，这个猎物的气息忽然淡了半拍，像要消失。妖鼠的扑势跟着一丝迟疑。\n\n就这一丝。\n\n张椿承侧身错开，右手指尖金芒一闪而没。\n\n庚金指从妖鼠眉心贯入，一击毙命。\n\n妖鼠的冲势还在，尸体擦着他的肩膀砸进田垄，压折了一片药苗。张椿承被带得滚了半圈，小腿的伤口又撕开一些，疼得他龇牙咧嘴。",
+        "reason": "短句和动作描写让扑击、迟疑、侧身、出指、尸体冲势连成清晰节奏，战斗结果具体可感；全章语言简洁，没有明显冗余。"
+       },
+       "voice": {
+        "assessment": "adequate",
+        "evidence": "\"跑得快的打不过，总跑得过。\"张椿承说。前世普通上班族的本能——先买保险，再谈收益。",
+        "reason": "主角的稳健和上班族式风险判断保持一致，“先买保险，再谈收益”也立住了处世逻辑；但旁白偶尔直接解释其心理，个性化声音还没有完全超过功能性的叙述。"
+       }
+      },
+      "reading": {
+       "assessment": "strong",
+       "evidence": "光幕没有消失。\n\n【敛息术 1/3】\n\n一行小字，安安静静挂在眼前。他盯着那个\"1/3\"看了两秒——有计数，计数满了，多半会有东西。\n\n很好，不是一次性买卖。",
+       "reason": "我会主动翻下一章。最具体的追读点是“有计数，计数满了，多半会有东西”：它把每日选择从一次性强化变成可累积的长期悬念，而且反杀、奖励与第二天成长都已扎实兑现，不是靠空头预告吊人。章末虽然收得安稳，但“2/3”仍留下了明确的下一步。"
+      },
+      "verdict": "pass",
+      "contentHash": "sha256:8f65d59de738f30a93de59ca8428c66035cc955bf4b309c5d169198fb5422f70",
+      "tokenUsage": {
+       "promptTokens": 5752,
+       "completionTokens": 3264,
+       "totalTokens": 9016
+      }
+     },
+     "contextTrace": {
+      "tracePath": "story/runtime/chapter-0001.trace.json",
+      "selectedSources": [
+       "runtime/chapter_memo",
+       "story/current_focus.md",
+       "story/author_intent.md",
+       "story/book_rules.md",
+       "story/style_guide.md",
+       "story/outline/story_frame.md#document",
+       "story/outline/volume_map.md#第1章-下班遇大运-睁眼见妖鼠",
+       "story/roles/主要角色/周远舟.md",
+       "story/roles/主要角色/宋青禾.md",
+       "story/roles/主要角色/张椿承.md",
+       "story/roles/主要角色/许松年.md",
+       "runtime/referenced_hook#daily-nine-choose-three",
+       "story/pending_hooks.md#daily-nine-choose-three",
+       "story/pending_hooks.md#safe-life-compounding",
+       "story/pending_hooks.md#public-cultivation-adjustment",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#硬约束-本版一律未改动",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#创作决策原则-本版最高优先级",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本版执行权限",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#二-第一章强开局与故事设计",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-第一章必须自然成立的事实与体验",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-首章整体-d1-d2",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-验收顺序",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-张椿承",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-苟道行为边界",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-叙事视角",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-系统性质与每日流程",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-什么叫已经拥有",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-奖励类型与累加口径",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-重复选择与项目身份",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-首次九项奖励-第一日固定",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-境界结构",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-地图只扩展到必要范围",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-长生宗",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-基本资源与交易口径",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-因果引用时间闸门-通用-拦新增素材用",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#章卡格式与使用说明",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#第1章-下班遇大运-睁眼见妖鼠-d1-d2",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本段能力时点对照-防因果倒置",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-章长及授权",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-写手只接当前故事-不接整套检查清单",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-时间及成长",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-后台最小状态",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-审稿与保存",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-禁止破坏核心卖点",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#7-章卡使用总说明",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#8-三条贯穿全书的锁",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#10-作者常设授权-普通剧情决策自主处理",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-每日选择与累计次数",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-关键候选资格与时间",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-主要灵石收支底稿",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#十二-执行与交付范围"
+      ],
+      "protectedSources": [
+       "runtime/chapter_memo",
+       "story/current_focus.md",
+       "story/author_intent.md",
+       "story/book_rules.md",
+       "story/style_guide.md",
+       "story/outline/story_frame.md#document",
+       "story/outline/volume_map.md#第1章-下班遇大运-睁眼见妖鼠",
+       "story/roles/主要角色/周远舟.md",
+       "story/roles/主要角色/宋青禾.md",
+       "story/roles/主要角色/张椿承.md",
+       "story/roles/主要角色/许松年.md",
+       "runtime/referenced_hook#daily-nine-choose-three"
+      ],
+      "compressibleSources": [
+       "story/pending_hooks.md#daily-nine-choose-three",
+       "story/pending_hooks.md#safe-life-compounding",
+       "story/pending_hooks.md#public-cultivation-adjustment",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#硬约束-本版一律未改动",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#创作决策原则-本版最高优先级",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本版执行权限",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#二-第一章强开局与故事设计",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-第一章必须自然成立的事实与体验",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-首章整体-d1-d2",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-验收顺序",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-张椿承",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-苟道行为边界",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-叙事视角",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-系统性质与每日流程",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-什么叫已经拥有",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-奖励类型与累加口径",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-重复选择与项目身份",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-首次九项奖励-第一日固定",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-境界结构",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-地图只扩展到必要范围",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-长生宗",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-基本资源与交易口径",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-因果引用时间闸门-通用-拦新增素材用",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#章卡格式与使用说明",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#第1章-下班遇大运-睁眼见妖鼠-d1-d2",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#本段能力时点对照-防因果倒置",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-章长及授权",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-写手只接当前故事-不接整套检查清单",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-时间及成长",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#4-后台最小状态",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#5-审稿与保存",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#6-禁止破坏核心卖点",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#7-章卡使用总说明",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#8-三条贯穿全书的锁",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#10-作者常设授权-普通剧情决策自主处理",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#1-每日选择与累计次数",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#2-关键候选资格与时间",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#3-主要灵石收支底稿",
+       "reference/2026-12-05T14-24-00-711Z-苟在修仙界-每天九选三-创书文档-v2-1-md#十二-执行与交付范围"
+      ],
+      "tokenBudget": {
+       "protectedTokens": 15878,
+       "compressibleTokens": 24619,
+       "totalSelectedTokens": 40497
+      },
+      "retrieval": {
+       "engine": "sqlite-fts5-bm25",
+       "query": "张椿承在妖鼠扑杀前完成首次九选三并反杀妖鼠，随后保住差事、取得第一笔可支配灵石，并换来轻身术与护体诀两项可持续强化的保命本事。\n## 场次\n\n- 下班被大运撞飞，张椿承睁眼已在长生宗药园，妖鼠正扑来，小腿已经受伤。\n- 生死一线，九项浮现：炼气一层修为、五行杂灵根、悟性、体魄、青木诀、敛息术、庚金指、下品灵石、止血散。\n- 面板只许选三项。他放弃灵石和止血散，选修为、敛息术、庚金指。\n- 修为当场突破炼气二层，强化后的敛息避开扑击，庚金指一指杀鼠，面板显示【敛息术 1/3】。\n- 他用尽止血散止血。宋青禾替他处理伤势、发放奖励、免责并保留差事，鼠尸归他。\n- 张椿承以炼气一层身份完成交接，真实修为不露，奖励成为第一笔新增收入。\n- 住处安定后，他才接受穿越事实，确认伤势不会凭空痊愈，并把安全放在长期选择首位。\n- D2黎明，他选敛息术、灵根、悟性，累计到【敛息术 2/3】，没有触发特效。\n- 周远舟带他进青竹坊市。许松年按正常行情收下鼠尸，张椿承手里有了十四块灵石。\n- 面对更贵的进攻术，他改买轻身术和护体诀，各花四块并当场学会。\n- 回程时轻身术明显减轻小腿负担，护体诀也已掌握，两门新本事要到D3才可入选。\n\n## 备注\n\n- 作者期限：本章覆盖D1—D2，按完整章节创作，目标约2000字，默认硬区间1500—2500字。\n- D1真实炼气二层、公开炼气一层，D2不变，D3常驻敛息不得提前。\n- D1选修为、敛息术、庚金指，D2选敛息术、灵根、悟性，首次九项必须完整展示。\n- 灵石从六块增至九块，卖鼠后为十四块，买两门法术后余六块，鼠尸和止血散均不再持有。\n- 宋青禾、周远舟、许松年均不知道系统和真实修为，不重演战斗，不长篇解释系统。\ndaily-nine-choose-three",
+       "selectionMode": "semantic",
+       "candidates": [
+        {
+         "id": "hook:daily-nine-choose-three",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#daily-nine-choose-three",
+         "score": 63.22422791316719
+        },
+        {
+         "id": "hook:independent-companions",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#independent-companions",
+         "score": 39.440454113513184
+        },
+        {
+         "id": "hook:return-to-old-herb-garden",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#return-to-old-herb-garden",
+         "score": 21.755046760792304
+        },
+        {
+         "id": "hook:public-cultivation-adjustment",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#public-cultivation-adjustment",
+         "score": 20.777323864627764
+        },
+        {
+         "id": "hook:talisman-and-paper-figure-nodes",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#talisman-and-paper-figure-nodes",
+         "score": 17.956268948146302
+        },
+        {
+         "id": "hook:safe-life-compounding",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#safe-life-compounding",
+         "score": 16.996358860349268
+        },
+        {
+         "id": "hook:cave-broken-vein-and-old-field",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#cave-broken-vein-and-old-field",
+         "score": 16.177009211193198
+        },
+        {
+         "id": "hook:independent-cave-heaven",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#independent-cave-heaven",
+         "score": 11.79999057448406
+        },
+        {
+         "id": "hook:eight-breakthrough-situations",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#eight-breakthrough-situations",
+         "score": 11.323810334765682
+        },
+        {
+         "id": "hook:southern-region-entry",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#southern-region-entry",
+         "score": 11.094405749739268
+        },
+        {
+         "id": "hook:world-vein-imbalance",
+         "kind": "hook",
+         "source": "story/pending_hooks.md#world-vein-imbalance",
+         "score": 9.195555850569388
+        }
+       ],
+       "semanticSelectedIds": [
+        "hook:daily-nine-choose-three",
+        "hook:public-cultivation-adjustment",
+        "hook:safe-life-compounding"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ },
+ "status": "success",
+ "summary": "Write chapters",
+ "artifactCount": 24,
+ "observationCount": 12
+}

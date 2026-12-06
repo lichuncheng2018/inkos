@@ -4,7 +4,6 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
-import type { OpeningDesign } from "./opening-design.js";
 import { chapterTitleGuidance } from "../prompts/chapter-title.js";
 import { buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
 import { createSettlementToolSchema, normalizeSettlementSubmission, validateSettlementHookIds } from "./settler-tool.js";
@@ -13,7 +12,6 @@ import { readChapterHeading } from "../utils/chapter-splitter.js";
 import { stripLeadingThinkBlock } from "../llm/think-tag-stripper.js";
 import { runWorkerAgent } from "../agent/worker-agent.js";
 import type { LLMMessage } from "../llm/provider.js";
-import { openingBody, openingCharacterCount } from "../utils/chapter-opening.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { ChapterMeta } from "../models/chapter.js";
@@ -30,7 +28,7 @@ import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { isAuthorDeadlineNote, renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { previousChapterTail, renderWriterContext, selectWriterContext } from "../utils/writer-context.js";
 import { readPreviousEndingExcerpt } from "../utils/planning-materials.js";
-import { currentExecutionAuthorRequest } from "../harness/execution-evidence.js";
+import { currentExecutionAuthorRequest, withWorkerAgent } from "../harness/execution-evidence.js";
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { commitAtomicFileSet, type AtomicFileWrite } from "../utils/atomic-file-set.js";
@@ -57,14 +55,6 @@ export interface WriteChapterInput {
   readonly candidateDraft?: {readonly title?:string;readonly content:string};
   readonly approvedOpening?: string;
   readonly onCandidate?: (draft:{title:string;content:string})=>Promise<void>;
-}
-
-export interface WriteOpeningInput {
-  readonly book: BookConfig;
-  readonly design: OpeningDesign;
-  readonly rules: BookRules | null;
-  readonly styleGuide: string;
-  readonly overlongDraft?: string;
 }
 
 export interface SettleChapterStateInput {
@@ -131,41 +121,6 @@ export class WriterAgent extends BaseAgent {
   private readDraftGuidance(bookDir: string) {
     return Promise.all([this.readFileOrDefault(join(bookDir, "story/style_guide.md")), readBookRules(bookDir)]);
   }
-
-  private async prepareOpeningMessages(input: WriteOpeningInput, maxTokens: number): Promise<ReadonlyArray<LLMMessage>> {
-    const { book, design, rules, styleGuide, overlongDraft } = input;
-    const system = buildWriterSystemPrompt(book, rules, "", styleGuide, book.language, undefined, "opening");
-    const labels = book.language === "en"
-      ? { scene: "Opening scene", voice: "Author's voice direction", constraints: "Opening constraints", draft: "Draft to shorten within the character ceiling" }
-      : { scene: "开篇场面", voice: "作者指定的口吻", constraints: "适用于开篇的硬约束", draft: "需缩短到上限内的开篇原稿" };
-    const user = [
-      `## ${labels.scene}\n${design.scene}`,
-      `## ${labels.voice}\n${design.voice}`,
-      design.constraints.length ? `## ${labels.constraints}\n${design.constraints.map(item => `- ${item}`).join("\n")}` : "",
-      overlongDraft ? `## ${labels.draft}\n${overlongDraft}` : "",
-    ].filter(Boolean).join("\n\n");
-    return prepareWorkerMessages(this.ctx, [
-      { role: "system", content: system },
-      { role: "user", content: user },
-    ], maxTokens, this.name, true, undefined, false);
-  }
-
-  /** Draft prose only. The caller can retain an overlong attempt without cutting its ending. */
-  async writeOpening(input: WriteOpeningInput): Promise<{ content: string; wordCount: number; tokenUsage: TokenUsage }> {
-    const maxTokens = Math.min(12000, this.ctx.client.defaults.maxTokens);
-    const messages = await this.prepareOpeningMessages(input, maxTokens);
-    const response = await runWorkerAgent(this.ctx.client, this.ctx.model, messages, {
-      maxTokens,
-      signal: this.ctx.signal,
-      onStreamProgress: this.ctx.onStreamProgress,
-    });
-    const conflict = parseChapterPlanConflict(response.content);
-    if (conflict) throw Object.assign(new Error(conflict), { code: "CHAPTER_PLAN_CONFLICT" });
-    const content = openingBody(parseChapterDraftText(response.content, 1).content, input.book.language);
-    if (!content) throw Object.assign(new Error("Writer returned no opening prose."), { code: "OPENING_PROSE_EMPTY" });
-    return { content, wordCount: openingCharacterCount(content, input.book.language), tokenUsage: response.usage };
-  }
-
   async draftChapter(input: WriteChapterInput): Promise<ChapterDraft> {
     const { book, bookDir, chapterNumber } = input;
 
@@ -395,10 +350,10 @@ export class WriterAgent extends BaseAgent {
       ? "Reply with the chapter title only, without a chapter number or quotes."
       : "只回复章名本身，不带章节序号和引号。";
     const proseHeading = language === "en" ? "## Chapter prose" : "## 本章正文";
-    const response = await runWorkerAgent(this.ctx.client, this.ctx.model, [
+    const response = await withWorkerAgent(this.name, () => runWorkerAgent(this.ctx.client, this.ctx.model, [
       { role: "system", content: `${chapterTitleGuidance(language)}\n\n${format}` },
       { role: "user", content: [this.buildChapterContextBlock(externalContext, language), `${proseHeading}\n${content}`].filter(Boolean).join("\n\n") },
-    ], { temperature: 0.3, maxTokens: 64, signal: this.ctx.signal });
+    ], { temperature: 0.3, maxTokens: 64, signal: this.ctx.signal }));
     const line = response.content.trim().split("\n")[0] ?? "";
     const title = cleanDraftTitle(readChapterHeading(line)?.title || line);
     return { title: title || (language === "en" ? "Untitled" : "无题"), usage: response.usage };

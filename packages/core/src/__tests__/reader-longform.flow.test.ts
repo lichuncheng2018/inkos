@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { prepareWorkerMessages, type AgentContext } from "../agents/base.js";
 import { CHAPTER_CAUSALITY, CHAPTER_STRUCTURE_ISSUE, SCENE_STRUCTURE_ISSUE, ContinuityAuditor } from "../agents/continuity.js";
 import { ChapterPlanReviewerAgent } from "../agents/chapter-plan-reviewer.js";
@@ -77,6 +77,12 @@ async function createRunnerWork(options: { readonly persistedPlan?: boolean; rea
 afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+// Chapter one is blind-reviewed as a complete chapter by default; individual tests override this.
+beforeEach(() => {
+  vi.spyOn(openingReviewModule, "reviewChapterOpening")
+    .mockImplementation(async (_ctx, content) => openingReview(content, "pass"));
 });
 
 it.each(["completed", "failed", "empty", "aborted", "draft-drift", "reader-drift", "repeated-drift"] as const)("persists only chapter-plan-compliant prose (%s)", async (deslopStatus) => {
@@ -237,6 +243,7 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "reader-drift
     [1, "cleanup", "running"], [1, "cleanup", deslopStatus === "completed" ? "completed" : hasSceneFinding ? "unavailable" : "unchanged"],
     [1, "reader", "running"], [1, "reader", "completed"],
     [1, "final-check", "running"], [1, "final-check", deslopStatus === "reader-drift" ? "reverted" : "completed"],
+    [1, "opening-check", "running"], [1, "opening-check", "completed"],
     [1, "save", "running"], [1, "save", "completed"],
   ]);
   expect(onChapterComplete).toHaveBeenCalledWith(result, 1, 1);
@@ -514,7 +521,7 @@ it.each([true, false])("replans a structural chapter once and gates persistence 
   expect(await readFile(join(bookDir, "story/runtime/chapter-0001.plan.json"), "utf8")).toContain("conceals the duplicate");
 });
 
-it("rechecks the final opening after one bounded local revision and retains the continuation", async () => {
+it("rechecks the complete first chapter after one bounded revision and retains the continuation", async () => {
   const { root, id, state } = await createRunnerWork({ persistedPlan: true });
   const opening = "林舟先听见门外的剑鸣。".padEnd(515, "声");
   const continuation = "\n\n门里的人把热水搁到凳上。";
@@ -523,7 +530,7 @@ it("rechecks the final opening after one bounded local revision and retains the 
   const writer = vi.spyOn(WriterAgent.prototype, "writeChapter")
     .mockResolvedValue({ ...chapterOutput(1), content: initial });
   const reviser = vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockImplementation(async (_dir, source, _chapter, _findings, _mode, _genre, options) => {
-    expect(options?.targetLines).toEqual([{ startLine: 1, endLine: 1 }]);
+    expect(options?.targetLines).toBeUndefined();
     expect(options?.instruction).toContain("卖点通过动作出现");
     return { revisedContent: source.replace(opening, final.slice(0, -continuation.length)), wordCount: 2 };
   });
@@ -661,7 +668,8 @@ function openingReview(content: string, verdict: "pass" | "revise"): OpeningRevi
   const finding = { assessment: verdict === "pass" ? "strong" as const : "material_issue" as const,
     evidence: content.slice(0, Math.min(content.length, 10)), reason: "卖点通过动作出现。" };
   return {
-    contentHash: chapterOpeningHash(content, "zh"), verdict, summary: "开篇应更快兑现卖点。",
+    contentHash: chapterOpeningHash(content, "zh"), verdict, summary: "整章应更完整地兑现卖点。",
+    reading: finding,
     checks: { naturalness: finding, immersion: finding, voice: finding, premise: finding, payoff: finding, momentum: finding, prose: finding },
   };
 }

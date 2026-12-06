@@ -22,7 +22,6 @@ import { ArchitectAgent, type ArchitectOutput } from "../agents/architect.js";
 import { PlannerAgent, type PlanChapterOutput } from "../agents/planner.js";
 import { ComposerAgent, type ComposeChapterOutput } from "../agents/composer.js";
 import { WriterAgent, type WriteChapterInput, type WriteChapterOutput } from "../agents/writer.js";
-import { designChapterOpening } from "../agents/opening-design.js";
 import { readBookRules } from "../agents/rules-reader.js";
 import { loadPlanningSeedMaterials } from "../utils/planning-materials.js";
 import { productionAuthority } from "../utils/production-authority.js";
@@ -76,7 +75,7 @@ import { WorkManifestSchema, type WorkManifest } from "../harness/contracts.js";
 import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths } from "../harness/source-sync.js";
 import { isCausalityDetail, reviewChapterDraft, selectCausalReviewTargets, selectChapterCleanupTargets, selectStructuralReviewIssues } from "./chapter-review.js";
 import { reviewChapterOpening, type OpeningReview } from "./opening-review.js";
-import { chapterOpeningExcerpt, chapterOpeningHash, openingBody, OPENING_MAX_CHARACTERS } from "../utils/chapter-opening.js";
+import { chapterOpeningHash, openingBody } from "../utils/chapter-opening.js";
 import { openingReviewForContent } from "../utils/opening-review-history.js";
 import { readerUnavailableObservation, simulateAndReviseChapter } from "./reader-revision.js";
 import type { ChapterProductionStage, ChapterProductionStageStatus } from "./chapter-production-progress.js";
@@ -126,12 +125,8 @@ function openingReviewFeedback(review: OpeningReview, language: LengthLanguage):
     .map(([name, finding]) => `- ${name}: ${finding.reason}\n  > ${finding.evidence}`);
   const response = review.reading ? `${review.reading.reason}\n> ${review.reading.evidence}` : review.summary;
   return language === "en"
-    ? `Revise only the opening using these blind-reader findings. Keep the chapter's authorized facts and premise. Do not add explanation about later chapters or try to fill the 500-character limit.\n${[response, ...findings].join("\n")}`
-    : `只根据以下盲读意见重写开篇，保留本章授权的事实和卖点。不要解释后续章节，也不要为了写满500字扩写。\n${[response, ...findings].join("\n")}`;
-}
-
-function hasExplicitGoldenOpeningRequest(text: string): boolean {
-  return /(?:黄金\s*(?:500|五百)\s*(?:字|字符)?|开篇\s*前\s*(?:500|五百)\s*(?:字|字符)|前\s*(?:500|五百)\s*(?:字|字符)|golden\s*[- ]?500|first\s*500\s*characters?)/iu.test(text);
+    ? `Revise this first chapter using these blind-reader findings. Keep the chapter's authorized facts and premise. Address what the reader actually reported instead of padding or compressing the opening to hit a length.\n${[response, ...findings].join("\n")}`
+    : `只根据以下盲读意见修订这一章，保留本章授权的事实和卖点。针对读者实际反馈的问题改，不要靠扩写或压缩开篇去凑长度。\n${[response, ...findings].join("\n")}`;
 }
 
 function configuredAttemptLimit(value: number | undefined, fallback: number, maximum: number): number {
@@ -178,10 +173,11 @@ export interface PipelineConfig {
   readonly logger?: Logger;
   readonly onStreamProgress?: OnStreamProgress;
   readonly onContextCompression?: ContextCompressionCallback;
-  /** Run the independent first 500 character review for chapter one. */
+  /** Run the blind complete-chapter review for chapter one. Defaults to enabled. */
   readonly openingReviewEnabled?: boolean;
   readonly chapterQualityLimits?: {
     readonly maxReplans?: number;
+    /** How many times a first chapter may be repaired after a blind review asks for it. */
     readonly maxOpeningRevisions?: number;
   };
 }
@@ -217,14 +213,6 @@ export interface ChapterPipelineResult {
   readonly contextTrace?: ChapterContextTraceSummary;
 }
 
-export interface OpeningDraftResult {
-  readonly content: string;
-  readonly wordCount: number;
-  readonly status: "pass" | "revise" | "unavailable" | "too_long";
-  readonly review?: OpeningReview;
-  readonly reviewUnavailable?: string;
-  readonly attempts: number;
-}
 
 async function readPreviousChapterSummary(bookDir: string, chapterNumber: number, language: "zh" | "en"): Promise<string> {
   if (chapterNumber < 1) return "";
@@ -1183,7 +1171,12 @@ export class PipelineRunner {
           // Revised chapter prose leaves the model the way the first draft does.
           proseChannel: "text",
         },
-      ).catch(error=>{
+      ).then(output=>{
+        if (output.degraded) {
+          throw Object.assign(new Error(output.degraded), { code: "WORKER_RESULT_INVALID" });
+        }
+        return output;
+      }).catch(error=>{
         const candidate=revisionCandidate.current();
         if(candidate)Object.assign(error,{candidatePreserved:true,candidateLength:candidate.count,recovery:{action:'longform__revise_chapter',workId:bookId,
           parameters:{bookId,chapterNumber:targetChapter,mode,...(externalContext?{instruction:externalContext}:{}),...(editScope?.targetText?{targetText:editScope.targetText}:{})},
@@ -1539,70 +1532,6 @@ export class PipelineRunner {
     }
   }
 
-  /** Design, write and blindly review a standalone opening without writing book files. */
-  async draftChapterOpening(bookId: string, instruction?: string): Promise<OpeningDraftResult> {
-    this.throwIfOperationAborted();
-    const releaseLock = await this.state.acquireBookLock(bookId);
-    try {
-      const book = await this.state.loadBookConfig(bookId);
-      const bookDir = this.state.bookDir(bookId);
-      const externalContext = instruction?.trim() || this.config.externalContext;
-      const optionalStoryFile = (path: string) => readFile(join(bookDir, "story", path), "utf8")
-        .catch(error => { if (error.code === "ENOENT") return ""; throw error; });
-      const [materials, bookRules, styleGuide, storyFrame, volumeMap, roles, parentCanon, fanficCanon, references] = await Promise.all([
-        loadPlanningSeedMaterials({ bookDir, chapterNumber: 1 }),
-        readBookRules(bookDir),
-        optionalStoryFile("style_guide.md"),
-        readStoryFrame(bookDir).then(productionAuthority),
-        readVolumeMap(bookDir).then(productionAuthority),
-        readRoleCards(bookDir),
-        optionalStoryFile("parent_canon.md"),
-        optionalStoryFile("fanfic_canon.md"),
-        selectBookReferenceContext(this.config.projectRoot, bookId, {
-          chapterNumber: 1, language: book.language, outlineNode: "", mustKeep: [],
-          goal: this.localize(book.language, { zh: "设计第一章开篇", en: "Design the opening of chapter one" }),
-        }, request => new ComposerAgent(this.agentCtxFor("composer", bookId)).selectReferenceSections(request)),
-      ]);
-      const design = await designChapterOpening(this.agentCtxFor("planner", bookId), book, {
-        authorIntent: materials.authorIntent,
-        currentFocus: materials.currentFocus,
-        brief: materials.authorIntent.includes(materials.brief.trim()) ? "" : materials.brief,
-        bookRules: bookRules.body,
-        bookProhibitions: bookRules.rules.prohibitions.join("\n"),
-        storyFrame,
-        volumeMap,
-        roles: roles.map(card => card.content).join("\n\n"),
-        parentCanon,
-        fanficCanon,
-        references: references.entries.map(entry => `${entry.reason}\n${entry.excerpt}`).join("\n\n"),
-        styleGuide,
-      }, externalContext);
-      const input = { book, design, rules: bookRules.rules, styleGuide };
-      const writer = new WriterAgent(this.agentCtxFor("writer", bookId));
-      let draft = await writer.writeOpening(input);
-      let attempts = 1;
-      const maxRevisions = configuredAttemptLimit(this.config.chapterQualityLimits?.maxOpeningRevisions, 1, 3);
-      while (draft.wordCount > OPENING_MAX_CHARACTERS && attempts <= maxRevisions) {
-        this.throwIfOperationAborted();
-        draft = await writer.writeOpening({ ...input, overlongDraft: draft.content });
-        attempts += 1;
-      }
-      const { content, wordCount } = draft;
-      if (wordCount > OPENING_MAX_CHARACTERS) return { content, wordCount, status: "too_long", attempts };
-      this.throwIfOperationAborted();
-      try {
-        const review = await reviewChapterOpening(this.agentCtxFor("chapter-opening-reviewer", bookId), content, book.language);
-        return { content, wordCount, status: review.verdict, review, attempts };
-      } catch (error) {
-        this.throwIfOperationAborted();
-        if (error instanceof Error && error.name === "AbortError") throw error;
-        return { content, wordCount, status: "unavailable", attempts,
-          reviewUnavailable: error instanceof Error ? error.message : String(error) };
-      }
-    } finally {
-      await releaseLock();
-    }
-  }
 
   async writeChapters(
     bookId: string,
@@ -1801,16 +1730,10 @@ export class PipelineRunner {
       chapterIntentData: writeInput.chapterIntentData,
       contextPackage: writeInput.contextPackage,
     });
-    const authorOpeningSources = writeInput.contextPackage.selectedContext
-      .filter((entry) => /author[_-]intent|book[_-]rules|current[_-]focus|author[_-]request/iu.test(entry.source))
-      .map((entry) => entry.excerpt);
-    const explicitOpeningReview = chapterNumber === 1 && hasExplicitGoldenOpeningRequest([
-      originalRequest, externalContext, ...authorOpeningSources,
-    ].join("\n"));
     const reviewedOpening = chapterNumber === 1 && approvedOpening?.trim()
       ? openingBody(approvedOpening, pipelineLang) : "";
-    const openingReviewEnabled = chapterNumber === 1 && (Boolean(reviewedOpening)
-      || (this.config.openingReviewEnabled ?? explicitOpeningReview));
+    // Chapter one is reviewed as a complete chapter by default; an author can still turn it off.
+    const openingReviewEnabled = chapterNumber === 1 && (this.config.openingReviewEnabled ?? true);
     const storyDir = join(bookDir, "story");
     const [authorityStoryFrame, authorityBookRules, styleGuide, authorAuthorities] = await Promise.all([
       readStoryFrame(bookDir).then(productionAuthority), readFile(join(storyDir, "book_rules.md"), "utf8").then(productionAuthority),
@@ -1846,13 +1769,14 @@ export class PipelineRunner {
         await draftCandidate.record(content, title);
         report("opening-check", "unavailable");
         throw Object.assign(new Error(this.localize(pipelineLang, {
-          zh: `第${chapterNumber}章的黄金500字复核暂不可用，已保留草稿。${error instanceof Error ? error.message : String(error)}`,
-          en: `The chapter ${chapterNumber} opening review is unavailable; the draft was retained. ${error instanceof Error ? error.message : String(error)}`,
+          zh: `第${chapterNumber}章的首章盲读复核暂不可用，已保留草稿。${error instanceof Error ? error.message : String(error)}`,
+          en: `The chapter ${chapterNumber} blind first-chapter review is unavailable; the draft was retained. ${error instanceof Error ? error.message : String(error)}`,
         })), { code: "CHAPTER_OPENING_REVIEW_UNAVAILABLE", chapterNumber, candidatePreserved: true, pauseProduction: true, cause: error });
       }
     };
+    // Only a material reading problem blocks production; an adequate chapter proceeds.
     const openingNeedsRepair = (review: OpeningReview) => !reviewedOpening && review.verdict === "revise"
-      && (explicitOpeningReview || review.reading?.assessment !== "adequate");
+      && review.reading?.assessment === "material_issue";
     const persist = (result: Omit<Parameters<PipelineRunner["settleAndSaveChapter"]>[0],
       "book" | "bookDir" | "chapterNumber" | "runtimeSnapshot" | "authorityStoryFrame" | "authorityBookRules" |
       "lengthSpec" | "writeInput" | "report" | "regeneration">) =>
@@ -1918,7 +1842,7 @@ export class PipelineRunner {
       try {
         const planner = new PlannerAgent(this.agentCtxFor("planner", bookId));
         let repairPlanningUsage: TokenUsageSummary | undefined;
-        let revisionApplied = false;
+        let revisedContent: string | undefined;
         const result = await produceAutonomousChapter({
           chapter: chapterNumber, length: lengthSpec, signal: this.currentAbortSignal(),
           resumedReview: resumed?.review, previousChapter, approvedOpening: reviewedOpening,
@@ -1931,13 +1855,13 @@ export class PipelineRunner {
             report(prior ? "final-check" : "review", "running");
             return (await reviewDraft(content, { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, prior, publication, reducedControlInput)).review;
           },
-          revise: async (draft, issues, targetText) => {
+          revise: async (draft, issues, targetText, targetLines) => {
             report("review", "completed");
             report("cleanup", "running");
             const problems = issues.map(item => item.summary).join("\n");
             let instruction = pipelineLang === "en"
               ? "Read the full scene before repairing the cited passage. Keep the actions, reactions and lived details that make the outcome matter. Preserve facts and surrounding prose."
-              : "先读完整场，再修引用指出的问题。保留让结果有分量的动作、人物反应和生活细节，以及必要事实与范围外正文。";
+              : "先读完整场，再修引用指出的问题。保留让结果有分量的动作、人物反应和生活细节，以及必要事实与范围外正文。不要把人物的真实反应改写成理性总结，也不要为压缩篇幅删掉有温度的交流。";
             if (issues.some(isCausalityDetail)) instruction += "\n" + causalityRepairInstruction;
             const lengthFinding = issues.find(item => item.code === CHAPTER_LENGTH_FIT);
             if (lengthFinding) instruction += "\n" + (pipelineLang === "en"
@@ -1950,19 +1874,44 @@ export class PipelineRunner {
               });
               instruction += "\n\n" + memo.body;
             }
-            const local = selectChapterCleanupTargets(draft.content, chapterNumber, { observations: issues, summary: "" });
-            // The publication loop bounds the edit to a passage outside any protected opening.
-            const editScope = local.findings.length === issues.length && local.findings.every(item => item.evidence.every(quote => targetText.includes(quote)))
-              ? { targetLines: local.targetLines, cleanupQuotes: local.cleanupQuotes }
-              : { targetText };
-            const revised = await new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
-              bookDir, draft.content, chapterNumber, issues, "spot-fix", book.genre, {
-                language: pipelineLang, chapterTitle: draft.title, instruction, ...editScope, contextPackage: protectedContext,
-                proseChannel: "text",
-              },
-            );
+            // Repair only the passages the review actually cited. The wider bounding
+            // box used to sweep untouched exchanges into the rewrite.
+            const editScope = targetLines?.length ? { targetLines } : { targetText };
+            let revised: { revisedContent: string; tokenUsage?: TokenUsageSummary; degraded?: string };
+            try {
+              revised = await new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
+                bookDir, draft.content, chapterNumber, issues, "spot-fix", book.genre, {
+                  language: pipelineLang, chapterTitle: draft.title, instruction, ...editScope, contextPackage: protectedContext,
+                  // The chapter's own bounds still govern a focused repair.
+                  lengthSpec, proseChannel: "text",
+                },
+              );
+            } catch (error) {
+              // A focused revision that cannot run must not throw away a draft that already passed review.
+              this.throwIfOperationAborted();
+              if (error instanceof Error && error.name === "AbortError") throw error;
+              const reason = error instanceof Error ? error.message : String(error);
+              const summary = this.localize(pipelineLang, {
+                zh: `定点修订不可用，保留已通过复核的草稿：${reason}`,
+                en: `Focused revision unavailable; the reviewed draft was kept: ${reason}`,
+              });
+              recordExecutionEvidence("worker-result-invalid", { worker: "reviser", stage: "publication-revise", chapterNumber, reason });
+              this.logWarn(stageLanguage, { zh: summary, en: summary });
+              report("cleanup", "unavailable");
+              return { revisedContent: draft.content, unavailable: summary, unavailableCause: error };
+            }
+            if (revised.degraded) {
+              const summary = this.localize(pipelineLang, {
+                zh: `定点修订只完成了一部分，其余保留原文：${revised.degraded}`,
+                en: `Focused revision applied only in part; the rest kept its original text: ${revised.degraded}`,
+              });
+              recordExecutionEvidence("worker-result-invalid", { worker: "reviser", stage: "publication-revise", chapterNumber, reason: revised.degraded });
+              this.logWarn(stageLanguage, { zh: summary, en: summary });
+              report("cleanup", "unavailable");
+              return { revisedContent: revised.revisedContent, tokenUsage: revised.tokenUsage, unavailable: summary };
+            }
             report("cleanup", "completed");
-            revisionApplied = revised.revisedContent !== draft.content;
+            if (revised.revisedContent !== draft.content) revisedContent = revised.revisedContent;
             return revised;
           },
           record: (draft, rank, audit) => draftCandidate.record(draft.content, draft.title, rank, audit),
@@ -1970,6 +1919,7 @@ export class PipelineRunner {
         });
         report("review", "completed");
         report("final-check", "completed");
+        if (revisedContent !== undefined && revisedContent !== result.draft.content) report("cleanup", "reverted");
         const openingReview = await reviewOpening(result.draft.content, result.draft.title);
         if (openingReview && openingNeedsRepair(openingReview)) {
           report("opening-check", "reverted");
@@ -1995,7 +1945,7 @@ export class PipelineRunner {
         const saved = await persist({ output: settled, finalContent: result.draft.content, auditResult: auditedWithLint,
           writerCount: result.writerCount, totalUsage: PipelineRunner.addUsage(PipelineRunner.addUsage(usageWithPlan, settled.tokenUsage), openingReview?.tokenUsage),
           draftCandidate, productionPlan: plan, reducedControlInput, openingReview,
-          revisionApplied: revisionApplied || result.writerCount !== countChapterLength(result.draft.content, lengthSpec.countingMode) });
+          revisionApplied: revisedContent === result.draft.content || result.writerCount !== countChapterLength(result.draft.content, lengthSpec.countingMode) });
         return saved;
       } catch (error) {
         const candidate = draftCandidate.current();
@@ -2106,8 +2056,8 @@ export class PipelineRunner {
         this.logStage(stageLanguage, { zh: "定点修顺正文", en: "fixing cited prose issues" });
         try {
           const cleanupInstruction = this.localize(pipelineLang, {
-            zh: "先读完整场，只修引用指出的问题。让动作、发现和结果接得上，留住人物在意的事、说话口气和有效的生活细节。重复解释或与眼下无关的例行过程可以合并或略去。若修到章尾，留住这一刻的变化或它带出的具体期待。保留已定事件与必要事实，按全章上下限核对。",
-            en: "Read the whole scene and fix the cited problems. Connect action, discovery and result, keeping the character's concerns, voice and effective lived details. Merge or cut explanations the scene already makes clear and routine that belongs offstage. If the edit reaches the ending, keep the change or the specific question it opens. Preserve established events and necessary facts, within the chapter length range.",
+            zh: "先读完整场，只修引用指出的问题。让动作、发现和结果接得上，留住人物在意的事、说话口气和有效的生活细节。重复解释或与眼下无关的例行过程可以合并或略去。若修到章尾，留住这一刻的变化或它带出的具体期待。不要把人物的真实反应改写成理性总结，也不要为压缩篇幅删掉有温度的交流。保留已定事件与必要事实，按全章上下限核对。",
+            en: "Read the whole scene and fix the cited problems. Connect action, discovery and result, keeping the character's concerns, voice and effective lived details. Merge or cut explanations the scene already makes clear and routine that belongs offstage. If the edit reaches the ending, keep the change or the specific question it opens. Do not turn a real reaction into a rational summary, and do not delete warm exchanges to save space. Preserve established events and necessary facts, within the chapter length range.",
           });
           const sceneInstruction = restructureScenes ? this.localize(pipelineLang, {
             zh: "只在审稿指出结构问题的场景里重排，围绕影响结果的选择来写。其余引用只按各自的局部问题改。保留作者规定的事件顺序及场景外正文。",
@@ -2270,19 +2220,12 @@ export class PipelineRunner {
           openingRepairCount += 1;
           report("opening-check", "reverted");
           report("draft-revision", "running");
-          // Revise the excerpt and any paragraph the 500th character falls inside.
-          // The continuation is available for context but is outside the edit range.
-          const body = openingBody(finalContent, pipelineLang);
-          const excerpt = chapterOpeningExcerpt(finalContent, pipelineLang);
-          const boundary = body.slice(excerpt.length).search(/\n[ \t]*\n/u);
-          const opening = body.slice(0, boundary < 0 ? body.length : excerpt.length + boundary);
           await draftCandidate.record(finalContent, output.title);
           const repaired = await new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
             bookDir, finalContent, chapterNumber, [finding], "spot-fix", book.genre, {
               language: pipelineLang, chapterTitle: output.title,
               instruction: openingReviewFeedback(openingReview, pipelineLang),
               contextPackage: reducedControlInput.contextPackage,
-              targetLines: [{ startLine: 1, endLine: opening.split("\n").length }],
               lengthSpec, proseChannel: "text",
             },
           );

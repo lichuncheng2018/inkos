@@ -47,6 +47,12 @@ export {
 } from "./builtin-profiles.js";
 export { CreativeEpisodeStore } from "./episode-store.js";
 export {
+  EVIDENCE_RETENTION_ENV,
+  evidenceRetentionPolicy,
+  evidenceRetentionCutoff,
+  type EvidenceRetentionPolicy,
+} from "./evidence-retention.js";
+export {
   createCapabilityPiTools,
   capabilityActionId,
   capabilityToolName,
@@ -72,7 +78,7 @@ export {
   createBookFoundationTool,
   createFoundationRevisionTool,
   createWriteChaptersTool,
-  createDraftChapterOpeningTool,
+
   createReviewChapterOpeningTool,
   resolveWriteNextToolParameters,
   createReviewChapterTool,

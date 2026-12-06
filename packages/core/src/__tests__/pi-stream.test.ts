@@ -965,7 +965,7 @@ describe("guardedPiNonStreaming", () => {
       summary: "这一段被判成疑似机器写作。", evidence: [original],
     }], "spot-fix", undefined, { language: "zh", contextPackage: { chapter: 1, selectedContext: [] }, targetText: original });
     const system = requests[0]!.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
-    expect(system).toContain("先选择局部请求涉及的原文行范围");
+    expect(system).toContain("先读完整章，再选这次修订真正需要的原文行范围");
     expect(system).toContain("检测为机器或疑似");
     expect(system).toContain("不要写成流水账、规则清单或事后推演");
     expect(system).not.toContain("逐句换一种说法重新写");

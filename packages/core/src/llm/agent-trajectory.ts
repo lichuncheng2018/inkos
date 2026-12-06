@@ -77,6 +77,33 @@ export function beginAgentModelCall(): AgentModelCallTrace | undefined {
   };
 }
 
+/**
+ * The request settings worth keeping beside a call record, so a later reader can
+ * tell which configuration produced the output instead of inferring it from the
+ * model id alone.
+ *
+ * Headers are excluded on purpose: they carry the API key. Only the endpoint host
+ * is kept, never the full URL, because a base URL can itself embed a token.
+ */
+export function modelCallConfig(input: {
+  readonly service?: string;
+  readonly api?: string;
+  readonly baseUrl?: string;
+  readonly temperature?: number;
+  readonly thinking?: string | number;
+}): Record<string, unknown> {
+  const config: Record<string, unknown> = {};
+  if (input.service) config.service = input.service;
+  if (input.api) config.api = input.api;
+  if (input.temperature !== undefined) config.temperature = input.temperature;
+  if (input.thinking !== undefined) config.thinking = input.thinking;
+  if (input.baseUrl) {
+    try { config.endpoint = new URL(input.baseUrl).host; }
+    catch { /* an unparsable base URL is not worth recording */ }
+  }
+  return config;
+}
+
 export function isKkaiapiEndpoint(baseUrl: string | undefined): boolean {
   if (!baseUrl) return false;
   try {

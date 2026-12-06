@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BaseAgent } from "../agents/base.js";
 import { PlannerAgent } from "../agents/planner.js";
 import { createLLMClient } from "../llm/provider.js";
-import { assessMemoDensity, memoDensityFeedback } from "../utils/memo-density.js";
+import { assessMemoDensity, memoDensityFeedback, memoNotesFeedback } from "../utils/memo-density.js";
 
 const client = createLLMClient({
   service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
@@ -111,6 +111,51 @@ describe("memo density", () => {
     const report = assessMemoDensity([body, ...notes, "- 6"].join("\n"), language);
     expect(report.dense).toBe(true);
     expect(memoDensityFeedback(report, language)).toContain(limit);
+  });
+
+  it("reports a memo whose figures are left inside the beats", () => {
+    // The production memo that prompted this: prose-shaped scenes, no notes at all.
+    const noNotes = "## 场次\n\n**一、睁眼就是一头妖鼠**\n\n他小腿上已经破了一道口子。手上14块（原本6块，除鼠赏3块，卖鼠5块）。";
+    const report = assessMemoDensity(noNotes, "zh");
+    expect(report.notesMissing).toBe(true);
+    // A beat-shaped memo with no bullets is invisible to the density check.
+    expect(report.beats).toBe(0);
+    expect(report.dense).toBe(false);
+    expect(memoNotesFeedback("zh")).toContain("## 备注");
+
+    expect(assessMemoDensity("## 场次\n- 他推开了门。\n## 备注", "zh").notesMissing).toBe(true);
+    expect(assessMemoDensity(sparseZh, "zh").notesMissing).toBe(false);
+    expect(assessMemoDensity("## Scenes\n- Mara opens the door.\n", "en").notesMissing).toBe(true);
+    expect(memoNotesFeedback("en")).toContain("## Notes");
+  });
+
+  it("sends a memo with no notes back once and accepts the resubmission", async () => {
+    const noNotes = "## 场次\n\n**一、睁眼就是一头妖鼠**\n\n他小腿上已经破了一道口子。";
+    const submissions: Array<string> = [];
+    vi.spyOn(BaseAgent.prototype as never, "submitStructured" as never).mockImplementation((async (
+      _messages: unknown,
+      tool: { validate: (value: { goal: string; body: string; threadRefs: string[] }) => unknown },
+    ) => {
+      for (const body of [noNotes, sparseZh]) {
+        try {
+          const result = tool.validate({ goal: "活下来", body, threadRefs: [] });
+          submissions.push("accepted");
+          return { result, usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
+        } catch (error) {
+          submissions.push((error as Error & { code?: string }).code ?? "error");
+        }
+      }
+      throw new Error("no submission accepted");
+    }) as never);
+
+    const memo = await new PlannerAgent({ client, model: "fixture", projectRoot: "." }).planChapterMemo({
+      chapterNumber: 1,
+      contextPackage: { chapter: 1, selectedContext: [] },
+      language: "zh",
+      lengthSpec: { target: 2000, countingMode: "zh_chars" },
+    });
+    expect(submissions).toEqual(["MEMO_NOTES_MISSING", "accepted"]);
+    expect(memo.body).toBe(sparseZh);
   });
 
   it("sends a dense memo back to the planner once and accepts the resubmission", async () => {

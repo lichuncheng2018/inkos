@@ -197,6 +197,43 @@ it.each([true, false])('ends exhausted empty responses at the transport boundary
     expect(requests).toBe(2);
   } finally {server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 },15000);
+
+it.each([true, false])('keeps the required-tool retry after an empty response consumed the transport budget (stream=%s)', async (stream) => {
+  const received: Array<{messages: Array<{role:string;content?:unknown}>}> = [];
+  let requests = 0;
+  const server = createServer(async (request, response) => {
+    const chunks = []; for await (const chunk of request) chunks.push(chunk);
+    received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    requests++;
+    // 1: empty. 2: prose that explains the failure instead of calling the tool.
+    // 3: the tool call, after the host supplies its tool-contract feedback.
+    const call = requests === 3
+      ? {id:'result-1',type:'function',function:{name:'submit_value',arguments:'{"value":7}'}} : undefined;
+    const content = requests === 2 ? 'The tool rejected my submission.' : '';
+    if (stream) {
+      response.writeHead(200, {'Content-Type':'text/event-stream'});
+      response.write(`data: ${JSON.stringify({id:'r',object:'chat.completion.chunk',choices:[{index:0,delta:call?{role:'assistant',tool_calls:[{...call,index:0}]}:{role:'assistant',content},finish_reason:null}]})}\n\n`);
+      response.end(`data: ${JSON.stringify({id:'r',object:'chat.completion.chunk',choices:[{index:0,delta:{},finish_reason:call?'tool_calls':'stop'}]})}\n\ndata: [DONE]\n\n`);
+    } else {
+      response.writeHead(200, {'Content-Type':'application/json'});
+      response.end(JSON.stringify({choices:[{message:{role:'assistant',...(call?{tool_calls:[call]}:{content})},finish_reason:call?'tool_calls':'stop'}]}));
+    }
+  });
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  try {
+    const client = createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',
+      baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,apiFormat:'chat',stream,temperature:0,thinkingBudget:0});
+    await expect(runWorkerAgentTool(client,'fixture',[{role:'user',content:'Submit the value.'}],{
+      name:'submit_value',label:'Submit',description:'Submit the result',parameters:Type.Object({value:Type.Number()}),
+    },{maxTokens:128})).resolves.toEqual({value:7});
+    // The empty response may consume the transport budget, but the missing
+    // required tool still receives its own bounded tool-contract retry.
+    expect(requests).toBe(3);
+    expect(received[2]!.messages.at(-1)).toMatchObject({role:'user'});
+    expect(JSON.stringify(received[2]!.messages.at(-1))).toContain('submit_value');
+  } finally {server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+},15000);
+
 it.each(["chat", "responses", "anthropic"] as const)("carries the required result tool through the real Pi %s streaming HTTP boundary", async (apiFormat) => {
   const submitted = { value: 2, flags: [true, false, 1, 0, "1", "0"] };
   const requests: Array<{tool_choice: unknown; max_tokens?: number; max_completion_tokens?: number; max_output_tokens?: number; input?: unknown; thinking?: unknown; messages: unknown}> = [];

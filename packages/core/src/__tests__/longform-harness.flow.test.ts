@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import {readFileSync} from 'node:fs';
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {ComposerAgent} from '../agents/composer.js';
@@ -32,6 +32,8 @@ import {withExecutionEvidence} from '../harness/execution-evidence.js';
 import {fixtureCausality,fixtureToolCalls} from './tool-call-fixtures.js';
 import {createHash} from 'node:crypto';
 import {savePersistedPlan} from '../pipeline/persisted-governed-plan.js';
+import * as openingReviewModule from '../pipeline/opening-review.js';
+import {chapterOpeningHash} from '../utils/chapter-opening.js';
 
 describe("long-form harness mini-flow", () => {
   const roots: string[] = [];
@@ -39,6 +41,16 @@ describe("long-form harness mini-flow", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  // Chapter one is blind-reviewed as a complete chapter by default; individual tests override this.
+  beforeEach(() => {
+    vi.spyOn(openingReviewModule, 'reviewChapterOpening').mockImplementation(async (_ctx, content) => {
+      const finding = { assessment: 'strong' as const, evidence: content.slice(0, 10), reason: 'The chapter holds together.' };
+      return { contentHash: chapterOpeningHash(content, 'en'), verdict: 'pass' as const, summary: 'Reads as one complete chapter.',
+        reading: finding,
+        checks: { naturalness: finding, immersion: finding, voice: finding, premise: finding, payoff: finding, momentum: finding, prose: finding } };
+    });
   });
 
   it('publishes each completed chapter before a later chapter in the same batch fails',async()=>{

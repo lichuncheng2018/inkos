@@ -414,7 +414,7 @@ export function ChapterProductionSummary({ exec }: { exec: ToolExecution }) {
       </div>
       {details.openingReview && <div className="mt-2 rounded-lg border border-border/40 bg-background/55 px-2.5 py-2">
         <div className="text-[12px] font-medium text-foreground">
-          {tr("黄金500字复核", "Opening review")}: {details.openingReview.verdict === "pass" ? tr("通过", "Passed") : tr("仍需处理", "Needs attention")}
+          {tr("首章盲读复核", "First-chapter review")}: {details.openingReview.verdict === "pass" ? tr("通过", "Passed") : tr("仍需处理", "Needs attention")}
         </div>
         {details.openingReview.summary && <p className="mt-1 text-[12px] text-muted-foreground">{details.openingReview.summary}</p>}
         {details.openingReview.checks.length > 0 && <ul className="mt-1 space-y-1 text-[12px] text-muted-foreground">
