@@ -85,6 +85,7 @@ export async function validateChapterTruthPersistence(params: {
       oldState: params.previousTruth.oldState,
       oldHooks: params.previousTruth.oldHooks,
       originalValidation: validation,
+      initialOutput: persistenceOutput,
       authorityContext: params.authorityContext,
       previousProjection:params.previousTruth.snapshot,
       language: params.language,

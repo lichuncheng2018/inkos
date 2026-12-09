@@ -336,11 +336,6 @@ interface ChapterProductionSummaryDetails {
   readonly deliveryStatus?: "checks_passed" | "needs_revision";
   readonly stateProjection?: "pending" | "applied";
   readonly revisionApplied?: boolean;
-  readonly openingReview?: {
-    readonly verdict: "pass" | "revise";
-    readonly summary: string;
-    readonly checks: ReadonlyArray<{ readonly name: string; readonly assessment: string; readonly evidence: string; readonly reason: string }>;
-  };
 }
 
 function getChapterProductionSummaryDetails(exec: ToolExecution): ChapterProductionSummaryDetails | null {
@@ -358,41 +353,22 @@ function getChapterProductionSummaryDetails(exec: ToolExecution): ChapterProduct
     ? details.stateProjection
     : Array.isArray(details.chapters) && details.chapters.some((chapter) => chapter?.pendingStateProjection?.status === "degraded") ? "pending" : undefined;
   const revisionApplied = typeof details.revisionApplied === "boolean" ? details.revisionApplied : undefined;
-  const rawOpening = details.openingReview && typeof details.openingReview === "object" && !Array.isArray(details.openingReview)
-    ? details.openingReview as Record<string, unknown>
-    : undefined;
-  const rawChecks = rawOpening?.checks && typeof rawOpening.checks === "object" && !Array.isArray(rawOpening.checks)
-    ? rawOpening.checks as Record<string, unknown>
-    : undefined;
-  const checks = rawChecks ? Object.entries(rawChecks).flatMap(([name, value]) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-    const check = value as Record<string, unknown>;
-    return typeof check.assessment === "string" && typeof check.evidence === "string" && typeof check.reason === "string"
-      ? [{name, assessment: check.assessment, evidence: check.evidence, reason: check.reason}] : [];
-  }) : [];
-  const verdict: "pass" | "revise" | undefined = rawOpening?.verdict === "pass" || rawOpening?.verdict === "revise"
-    ? rawOpening.verdict : undefined;
-  const openingReview: ChapterProductionSummaryDetails["openingReview"] = verdict
-    ? {verdict, summary: typeof rawOpening?.summary === "string" ? rawOpening.summary : "", checks}
-    : undefined;
   const bookId = stringField(details, "workId") ?? stringField(details, "bookId") ?? exec.args?.bookId;
   const chapters = Array.isArray(details.chapters) && details.chapters.length ? details.chapters : [details];
   const revisionChapters = chapters.flatMap((chapter: unknown) => {
     if (!chapter || typeof chapter !== "object" || Array.isArray(chapter)) return [];
     const record = chapter as Record<string, unknown>;
     const chapterNumber = numberField(record, "chapterNumber");
-    const openingNeedsAttention = record.openingReview && typeof record.openingReview === "object" &&
-      (record.openingReview as Record<string, unknown>).verdict === "revise";
     return chapterNumber !== undefined && Number.isSafeInteger(chapterNumber) && chapterNumber > 0 &&
-      (record.qualityStatus === "needs_attention" || openingNeedsAttention)
+      record.qualityStatus === "needs_attention"
       ? [chapterNumber] : [];
   });
-  return {bookId: typeof bookId === "string" ? bookId : undefined, revisionChapters, qualityStatus, deliveryStatus, stateProjection, revisionApplied, openingReview};
+  return {bookId: typeof bookId === "string" ? bookId : undefined, revisionChapters, qualityStatus, deliveryStatus, stateProjection, revisionApplied};
 }
 
 export function ChapterProductionSummary({ exec }: { exec: ToolExecution }) {
   const details = getChapterProductionSummaryDetails(exec);
-  if (!details || (details.qualityStatus === undefined && details.deliveryStatus === undefined && details.stateProjection === undefined && details.revisionApplied === undefined && details.openingReview === undefined && details.revisionChapters.length === 0)) return null;
+  if (!details || (details.qualityStatus === undefined && details.deliveryStatus === undefined && details.stateProjection === undefined && details.revisionApplied === undefined && details.revisionChapters.length === 0)) return null;
   const attention = details.qualityStatus === "needs_attention" || details.deliveryStatus === "needs_revision" || details.stateProjection === "pending";
   const { bookId, revisionChapters } = details;
   return (
@@ -412,17 +388,6 @@ export function ChapterProductionSummary({ exec }: { exec: ToolExecution }) {
           {details.revisionApplied ? tr("最终正文经过自动修订", "Automatic revision is reflected in final prose") : tr("最终正文无需自动修订", "Final prose needed no automatic revision")}
         </span>}
       </div>
-      {details.openingReview && <div className="mt-2 rounded-lg border border-border/40 bg-background/55 px-2.5 py-2">
-        <div className="text-[12px] font-medium text-foreground">
-          {tr("首章盲读复核", "First-chapter review")}: {details.openingReview.verdict === "pass" ? tr("通过", "Passed") : tr("仍需处理", "Needs attention")}
-        </div>
-        {details.openingReview.summary && <p className="mt-1 text-[12px] text-muted-foreground">{details.openingReview.summary}</p>}
-        {details.openingReview.checks.length > 0 && <ul className="mt-1 space-y-1 text-[12px] text-muted-foreground">
-          {details.openingReview.checks.map((check) => <li key={check.name}>
-            <span className="font-medium text-foreground">{check.name}</span>: {check.reason} <span>“{check.evidence}”</span>
-          </li>)}
-        </ul>}
-      </div>}
       {bookId && revisionChapters.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {revisionChapters.map((chapterNumber) => (

@@ -110,12 +110,14 @@ export function BookDetail({
   theme,
   t,
   sse,
+  onDeleteBook,
 }: {
   bookId: string;
   nav: Nav;
   theme: Theme;
   t: TFunction;
   sse: { messages: ReadonlyArray<SSEMessage> };
+  onDeleteBook: (id: string, title: string) => Promise<boolean>;
 }) {
   const c = useColors(theme);
   const { data, loading, error, refetch } = useApi<BookData>(`/books/${bookId}`);
@@ -178,14 +180,7 @@ export function BookDetail({
     setConfirmDeleteOpen(false);
     setDeleting(true);
     try {
-      const res = await fetch(`/api/v1/books/${bookId}`, { method: "DELETE" });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error((json as { error?: string }).error ?? `${res.status}`);
-      }
-      nav.toDashboard();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Delete failed");
+      if (await onDeleteBook(bookId, data?.book.title ?? "")) nav.toDashboard();
     } finally {
       setDeleting(false);
     }
@@ -865,12 +860,7 @@ export function BookDetail({
                             : proseFindings.length > 0 ? `${proseFindings.length} ${t("book.observations")}` : t("book.currentRevision")}
                         </span>
                       </ActionTip>
-                      {ch.openingReview && (
-                        <span title={ch.openingReview.summary} className={cn("px-2.5 text-[11px]", ch.openingReview.verdict === "pass" ? "text-emerald-700 dark:text-emerald-400" : ch.openingReview.verdict === "revise" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
-                          {t(ch.openingReview.verdict === "pass" ? "book.openingReviewPassed" : ch.openingReview.verdict === "revise" ? "book.openingReviewNeedsAttention" : "book.openingReviewRecorded")}
-                        </span>
-                      )}
-                      {(proseNeedsAttention || ch.openingReview?.verdict === "revise") && (
+                      {proseNeedsAttention && (
                         <QuickChapterRevision
                           key={`${bookId}:${ch.number}`}
                           bookId={bookId}

@@ -38,6 +38,53 @@ export async function readChapterProductionScope(client: LLMClient, authorReques
   return {workId:work.id,...decision};
 }
 
+export interface ConfirmedChapterRange {
+  readonly actionId: string;
+  readonly first: number;
+  readonly last: number;
+}
+
+const WRITE_CHAPTERS_ACTION = "write_chapters";
+
+/** Strip the capability prefix: longform__write_chapters and adaptation__write_chapters are the same writer. */
+function actionIdOfTool(toolName: string): string {
+  const separator = toolName.indexOf("__");
+  return separator >= 0 ? toolName.slice(separator + 2) : toolName;
+}
+
+/** A host-confirmed write_chapters action fixes the chapter range the author approved. */
+export function confirmedChapterRange(
+  action: { readonly replayOnly?: boolean; readonly actionId: string; readonly parameters: Record<string, unknown> } | undefined,
+): ConfirmedChapterRange | undefined {
+  if (!action || action.replayOnly || action.actionId !== WRITE_CHAPTERS_ACTION) return undefined;
+  const first = action.parameters.startChapterNumber;
+  const count = action.parameters.chapterCount ?? 1;
+  if (typeof first !== "number" || typeof count !== "number" || !Number.isSafeInteger(first) || !Number.isSafeInteger(count)
+    || first < 1 || count < 1) return undefined;
+  return { actionId: WRITE_CHAPTERS_ACTION, first, last: first + count - 1 };
+}
+
+/**
+ * A turn resumed after a confirmed write may finish chapters inside the confirmed range,
+ * but never extend it: re-reading "写下一章" after the chapter was saved is not a new request.
+ * Every chapter writer is covered whatever its capability prefix, and a call without an
+ * explicit start chapter is rejected because the writer would default to the next chapter.
+ */
+export function assertWithinConfirmedChapterRange(range: ConfirmedChapterRange | undefined, toolName: string, args: unknown) {
+  if (!range || actionIdOfTool(toolName) !== range.actionId) return;
+  const { startChapterNumber, chapterCount = 1 } = (args ?? {}) as { startChapterNumber?: unknown; chapterCount?: unknown };
+  const explicit = typeof startChapterNumber === "number" && typeof chapterCount === "number";
+  const last = explicit ? startChapterNumber + chapterCount - 1 : undefined;
+  if (explicit && last !== undefined && startChapterNumber >= range.first && last <= range.last) return;
+  const details = {
+    code: "CONFIRMED_CHAPTER_RANGE_EXCEEDED",
+    confirmedRange: [range.first, range.last],
+    requestedRange: explicit ? [startChapterNumber, last] : null,
+    instruction: "The confirmed write action already covers this request. Do not write chapters outside the confirmed range; report the completed chapters instead.",
+  };
+  throw Object.assign(new Error(JSON.stringify(details)), details);
+}
+
 export function assertChapterProductionScope(scope: Scope, work: WorkManifest) {
   const numbers=registeredChapterNumbers(work);
   const missing: Array<[number,number]> = [];

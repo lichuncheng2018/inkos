@@ -15,7 +15,7 @@ import type {
 } from "@mariozechner/pi-ai";
 import { resolveRuntimePiProvider, resolveServicePreset } from "./service-presets.js";
 import { getEndpoint } from "./providers/index.js";
-import { applyModelTokenLimits, lookupModel, DEFAULT_OUTPUT_FLOOR, UNKNOWN_MODEL_FALLBACK_CONTEXT_WINDOW } from "./providers/lookup.js";
+import { applyModelTokenLimits, lookupModel } from "./providers/lookup.js";
 import { applyModelRequestCapabilities, resolveChatCompat } from "./model-request-capabilities.js";
 import { fetchWithProxy } from "../utils/proxy-fetch.js";
 import { isApiKeyOptionalForEndpoint } from "../utils/llm-endpoint-auth.js";
@@ -40,7 +40,6 @@ export interface StreamProgress {
 export type OnStreamProgress = (progress: StreamProgress) => void;
 
 const INKOS_USER_AGENT = "InkOS/2.0.0";
-const UNKNOWN_MODEL_FALLBACK_MAX_TOKENS = DEFAULT_OUTPUT_FLOOR;
 const TRANSIENT_LLM_RETRIES = 2;
 const DEFAULT_FIRST_STREAM_EVENT_TIMEOUT_MS = 120_000;
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 90_000;
@@ -386,8 +385,14 @@ export interface LLMClient {
 
 function modelProperties(service: string, model: string) {
   const card = lookupModel(service, model);
-  return {id: card?.deploymentName ?? model, name: model, contextWindow: card?.contextWindowTokens ?? 128_000,
-    maxTokens: card?.maxOutput ?? UNKNOWN_MODEL_FALLBACK_MAX_TOKENS};
+  return {
+    id: card?.deploymentName ?? model,
+    name: model,
+    ...applyModelTokenLimits(
+      card?.maxOutput ?? 0,
+      card?.contextWindowTokens ?? 0,
+    ),
+  };
 }
 
 /** Change the selected model while retaining this client's transport and credentials. */
@@ -401,15 +406,9 @@ export function withLLMModel(client: LLMClient, model: string): LLMClient {
 
 export function createLLMClient(config: LLMConfig): LLMClient {
   const properties = modelProperties(config.service ?? "custom", config.model);
-  const _earlyCard = lookupModel(config.service ?? "custom", config.model);
-  const earlyLimits = applyModelTokenLimits(
-    config.model,
-    _earlyCard?.maxOutput ?? UNKNOWN_MODEL_FALLBACK_MAX_TOKENS,
-    _earlyCard?.contextWindowTokens ?? UNKNOWN_MODEL_FALLBACK_CONTEXT_WINDOW,
-  );
   const defaults = {
     temperature: config.temperature,
-    maxTokens: earlyLimits.maxTokens,
+    maxTokens: properties.maxTokens,
     thinkingBudget: config.thinkingBudget ?? 0,
     extra: config.extra ?? {},
   };
@@ -452,11 +451,6 @@ export function createLLMClient(config: LLMConfig): LLMClient {
     reasoning: (config.thinkingBudget ?? 0) > 0,
     input: ["text"] as ("text" | "image")[],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    ...applyModelTokenLimits(
-      config.model,
-      properties.maxTokens,
-      properties.contextWindow,
-    ),
     ...(extraHeaders ? { headers: extraHeaders } : {}),
     ...(compat ? { compat } : {}),
   };

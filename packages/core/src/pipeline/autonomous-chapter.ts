@@ -1,10 +1,10 @@
-import { CHAPTER_CANON, CHAPTER_CAUSALITY, CHAPTER_LENGTH_FIT, CHAPTER_OUTCOME, CHAPTER_PLAN_DEVIATION, CHAPTER_TIMELINE, OPENING_QUALITY, type AuditResult, type PublicationReview } from "../agents/continuity.js";
+import { CHAPTER_CANON, CHAPTER_LENGTH_FIT, CHAPTER_OUTCOME, CHAPTER_PLAN_DEVIATION, CHAPTER_TIMELINE, OPENING_QUALITY, type AuditResult, type PublicationReview } from "../agents/continuity.js";
 import type { ChapterDraft, TokenUsage } from "../agents/writer.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { Observation } from "../models/observation.js";
 import { countChapterLength, chapterLengthDelivery } from "../utils/length-metrics.js";
 import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
-import { isCausalityDetail, routeChapterReviewFinding } from "./chapter-review.js";
+import { routeChapterReviewFinding } from "./chapter-review.js";
 import type { TextEditRange } from "../utils/text-range-edits.js";
 
 export function autonomousChapterRange(length: LengthSpec) {
@@ -53,26 +53,27 @@ export async function produceAutonomousChapter(input: {
 
   let prior: readonly Observation[] | undefined;
   let beforeLocalCleanup: { draft: ChapterDraft; audit: AuditResult } | undefined;
-  for (let attempt = 0; attempt <= 1; attempt++) {
+  let previousRank: number | undefined;
+  let previousBlockingCount: number | undefined;
+  for (let attempt = 0; attempt <= 2; attempt++) {
     input.signal?.throwIfAborted();
     const hash = chapterReviewContentHash(draft.content, input.chapter);
     const currentCount = count(draft.content);
     const publication = { previousChapter: input.previousChapter,
       ...(currentCount > maximum ? { excess: { actual: currentCount, maximum } } : {}) };
     // Reuse a published-quality review only under the same review method and inputs.
+    // 7: reviews now carry the measured prose issues, so an older review is not reused.
     const publicationReviewKey = JSON.stringify([
-      5,
+      7,
       publication.previousChapter ? chapterReviewContentHash(publication.previousChapter, input.chapter - 1) : null,
       publication.excess ?? null,
     ]);
-    const required = [CHAPTER_CANON, CHAPTER_CAUSALITY, CHAPTER_OUTCOME, ...(input.chapter === 1 ? [OPENING_QUALITY] : []),
+    const required = [CHAPTER_CANON, CHAPTER_OUTCOME, ...(input.chapter === 1 ? [OPENING_QUALITY] : []),
       ...(publication.previousChapter ? [CHAPTER_TIMELINE] : []), ...(publication.excess ? [CHAPTER_LENGTH_FIT] : [])];
     const missingChecks = (review: AuditResult) => required.filter(code => !review.observations.some(item =>
       item.code === code && (item.assessment === "resolved" || item.assessment === "issue") && item.targetHash === hash));
     const complete = (review: AuditResult) => !review.unavailable && review.reviewedContentHash === hash
       && missingChecks(review).length === 0
-      && (!review.observations.some(item => item.code === CHAPTER_CAUSALITY && item.assessment === "issue")
-        || review.observations.some(item => isCausalityDetail(item) && item.assessment === "issue"))
       && !review.observations.some(item => item.assessment === "unavailable");
     let audit = attempt === 0 && input.resumedReview && complete(input.resumedReview)
       && input.resumedReview.publicationReviewKey === publicationReviewKey
@@ -93,15 +94,13 @@ export async function produceAutonomousChapter(input: {
         code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE", pauseProduction: true,
       });
     }
-    // The causality disposition summarizes the check. Its detail findings
-    // provide the specific instructions and the only passages to revise.
-    const issues = audit.observations.filter(item => item.assessment === "issue" && item.code !== CHAPTER_CAUSALITY);
+    const issues = audit.observations.filter(item => item.assessment === "issue");
     const hardFailure = chapterLengthDelivery(currentCount, input.length)?.status === "needs_revision";
-    const blocking = hardFailure || issues.some(item =>
-      item.code === CHAPTER_PLAN_DEVIATION
-      || (required.includes(item.code) && item.code !== CHAPTER_LENGTH_FIT) || isCausalityDetail(item));
+    const blockingIssues = issues.filter(item => item.code === CHAPTER_PLAN_DEVIATION
+      || (required.includes(item.code) && item.code !== CHAPTER_LENGTH_FIT));
+    const blockingCount = blockingIssues.length + (hardFailure ? 1 : 0);
+    const blocking = blockingCount > 0;
     const rank = issues.reduce((total, item) => total + (item.code === CHAPTER_PLAN_DEVIATION
-      || isCausalityDetail(item)
       || (required.includes(item.code) && item.code !== CHAPTER_LENGTH_FIT) ? 100 : 1), hardFailure ? 10 : 0);
     await input.record(draft, rank, { ...audit, publicationReviewKey });
     if (!issues.length && !hardFailure) {
@@ -136,19 +135,32 @@ export async function produceAutonomousChapter(input: {
     const pinned = Boolean(input.approvedOpening) && draft.content.startsWith(input.approvedOpening!);
     const targetLines = pinned ? revisionRanges(draft.content, issues, input.chapter, input.length, input.approvedOpening) : undefined;
     const targetText = pinned && !targetLines ? revisionPassage(draft.content, issues, input.chapter, input.length, input.approvedOpening) : undefined;
-    if (attempt === 1 || (pinned && !targetText && !targetLines)) {
-      const detail = issues.map(item => item.summary).join("\n") || `Explicit length bounds were missed (${currentCount}).`;
-      throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
+    const detail = issues.map(item => item.summary).join("\n") || `Explicit length bounds were missed (${currentCount}).`;
+    if (attempt === 0) {
+      if (pinned && !targetText && !targetLines) {
+        throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
+      }
+    } else {
+      // One revision has already run. Every publication check now passes and only
+      // non-blocking polish remains, so the chapter is publishable.
+      if (!blocking) return { draft, audit, writerCount, usage };
+      const improved = previousRank !== undefined
+        && (rank < previousRank || blockingCount < (previousBlockingCount ?? Infinity));
+      if (attempt === 2 || !improved || (pinned && !targetText && !targetLines)) {
+        throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
+      }
     }
     if (!blocking && issues.every(item => routeChapterReviewFinding(item) === "local")) {
       beforeLocalCleanup = { draft, audit };
     }
     prior = issues;
+    previousRank = rank;
+    previousBlockingCount = blockingCount;
     const revised = await input.revise(draft, issues, targetText, targetLines);
     usage = input.addUsage(usage, revised.tokenUsage);
     if (revised.unavailable) {
       // A revision that could not run is not a reason to lose a draft that passed every publication check.
-      // A canon, causality, outcome, opening, timeline or length failure still stops production.
+      // A canon, outcome, opening, timeline or length failure still stops production.
       if (blocking) {
         throw Object.assign(new Error(revised.unavailable), {
           code: "CHAPTER_REVISION_UNAVAILABLE", pauseProduction: true, cause: revised.unavailableCause,

@@ -60,7 +60,7 @@ describe("resolveServiceModel regression — preset baseUrl override", () => {
     const result = await resolveServiceModel("minimax", "MiniMax-M2.7", root);
 
     expect(result.model.reasoning).toBe(true);
-    expect(result.model.contextWindow).toBe(204800);
+    expect(result.model.contextWindow).toBe(1_000_000);
     expect(result.model.maxTokens).toBe(131072);
   });
 

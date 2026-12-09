@@ -1,4 +1,4 @@
-import {fixtureCausality,fixtureToolCalls} from './tool-call-fixtures.js';
+import {fixtureToolCalls} from './tool-call-fixtures.js';
 import {createHash} from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context, Model } from "@mariozechner/pi-ai";
@@ -27,7 +27,7 @@ import {loadWorkManifest, listWorkManifests, createWorkManifest, saveWorkManifes
 import {createBookFoundationTool} from '../harness/tools/longform-production.js';
 import {createShortProductionStageTools} from '../harness/tools/short-production.js';
 import {WriterAgent} from '../agents/writer.js';
-import {CHAPTER_CAUSALITY,ContinuityAuditor} from '../agents/continuity.js';
+import {ContinuityAuditor} from '../agents/continuity.js';
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import {readShortProductionState} from '../pipeline/short-production-state.js';
 import {TurnArtifactDeliveries} from '../agent/turn-completion.js';
@@ -251,8 +251,10 @@ describe("guardedPiNonStreaming", () => {
       expect(prompt).toContain("贴许印，口吻平实。");
       expect(prompt).toContain("许印亲手点灯。");
       expect(prompt).not.toContain("后续经营结算清单。");
-      expect(prompt).not.toContain("一段陈述正文只在段末放一个句号");
       expect(prompt).toContain("### inkos-author-style");
+      expect(prompt).toContain("我没有什么小说写作经验");
+      expect(prompt).toContain("八块就八块，不过能保命，这花得值。");
+      expect(prompt).not.toContain("一段陈述正文只在段末放一个句号");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -359,7 +361,8 @@ describe("guardedPiNonStreaming", () => {
     try {
       await runShortFictionProduction({ projectRoot: root, storyId: "late", title, direction: "小吴上班快迟到了。", language: "zh", chapterCount: 1, charsPerChapter: 28, minChapterLength: 1, cover: false,
         runtimes: { planner: runtime, writer: runtime, reader: runtime, draftReview: runtime, package: runtime } });
-      expect(prompts.get("submit_short_chapter")).toContain("允许省略主语");
+      expect(prompts.get("submit_short_chapter")).toContain("我没有什么小说写作经验");
+      expect(prompts.get("submit_short_chapter")).toContain("张椿承又看了一眼面板，突破了？这才过去多久？？");
       expect(prompts.get("submit_short_fiction_review")).toContain("真正需要处理的是");
       expect(prompts.get("submit_short_outline")).not.toContain("inkos-author-style");
     } finally {
@@ -535,8 +538,6 @@ describe("guardedPiNonStreaming", () => {
         const line=Number(numberedLine.split('\t')[0]);
         suppliedContextLine=numberedLine.slice(numberedLine.indexOf('\t')+1);
         args={summary:'Ownership needs reconciliation.',observations:[{code:'OWNERSHIP_CONFLICT',assessment:'issue',summary:'The chapter removes the key without showing a transfer.',sourceRefs:[{sourceId:'chapter-3',startLine:1,endLine:1},{sourceId:'governed-context',startLine:line,endLine:line}]}]};
-      }else if(name==='submit_chapter_causality'){
-        args=fixtureCausality();
       }else{
         throw new Error('Unexpected additional review call');
       }
@@ -544,10 +545,9 @@ describe("guardedPiNonStreaming", () => {
     });
     const client=createLLMClient({provider:'openai',service:'custom',configSource:'studio',baseUrl:model.baseUrl,model:model.id,apiKey:'fixture',apiFormat:'chat',stream:false,temperature:0,thinkingBudget:0});
     const review=await new ContinuityAuditor({client,model:model.id,projectRoot:'/tmp'}).auditChapter('/tmp',chapter,3,undefined,{language:'en',contextPackage:{chapter:3,selectedContext:[{source:'story/current_state.md',reason:'Current ownership',excerpt:canon,protection:'protected'}]}});
-    expect(names).toEqual(['submit_chapter_review','submit_chapter_review','submit_chapter_causality']);
+    expect(names).toEqual(['submit_chapter_review','submit_chapter_review']);
     expect(review.observations).toContainEqual({code:'OWNERSHIP_CONFLICT',assessment:'issue',summary:'The chapter removes the key without showing a transfer.',evidence:[],targetHash:'sha256:'+createHash('sha256').update(chapter).digest('hex'),sourceRefs:[{sourceId:'chapter-3',quote:chapter},{sourceId:'governed-context',quote:suppliedContextLine}]});
-    expect(review.observations).toContainEqual(expect.objectContaining({code:CHAPTER_CAUSALITY,assessment:'resolved'}));
-    expect(review.tokenUsage).toEqual({promptTokens:30,completionTokens:15,totalTokens:45});
+    expect(review.tokenUsage).toEqual({promptTokens:20,completionTokens:10,totalTokens:30});
   });
   it('rebinds a newly created Work before the next model call and exposes its review/export tools',async()=>{
     const root=await mkdtemp(join(tmpdir(),'inkos-work-transition-'));
@@ -627,6 +627,33 @@ describe("guardedPiNonStreaming", () => {
       expect(calls[0]?.messages.at(-1)?.content).toMatch(/^<host_execution_progress>/);
       expect((await readTranscriptEvents(root,'resume-fixture')).filter(e=>e.type==='request_started').map(e=>e.input)).toEqual([request]);
     } finally {evictAgentCache('resume-fixture');await rm(root,{recursive:true,force:true});}
+  });
+  it('rejects a resumed write that would add a chapter after the confirmed write-next',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'inkos-confirmed-range-'));
+    await saveWorkManifest(root,createWorkManifest({id:'book',title:'Book',language:'zh',profileId:'longform-novel',metadata:{genre:'修仙'}}));
+    const writeChapters=vi.fn(async()=>[]);
+    const mainBodies:Array<{messages:Array<{role:string;content?:unknown}>;tools:Array<{function:{name:string}}>}>=[];
+    fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
+      const body=JSON.parse(String(init.body));
+      const names:string[]=(body.tools??[]).map((tool:{function:{name:string}})=>tool.function.name);
+      if(names.includes('identify_requested_chapter_prose'))return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'scope',type:'function',function:{name:'identify_requested_chapter_prose',arguments:JSON.stringify({authorQuote:'',ranges:[]})}}]}}]}));
+      if(!names.includes('longform__write_chapters'))throw new Error(`Unexpected model request with tools: ${names.join(',')}`);
+      mainBodies.push(body);
+      if(mainBodies.length>4)throw new Error('Fixture model loop did not settle');
+      // The model re-reads "写下一章" after chapter 3 was saved and asks for chapter 4.
+      if(mainBodies.length===1)return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'again',type:'function',function:{name:'longform__write_chapters',arguments:JSON.stringify({instruction:'写下一章',bookId:'book',startChapterNumber:4,chapterCount:1})}}]}}]}));
+      return finishResponse('delivered','第3章已写完。');
+    });
+    try {
+      await runAgentSession({projectRoot:root,sessionId:'range-fixture',bookId:'book',workId:'book',profileId:'longform-novel',sessionKind:'work',language:'zh',model,apiKey:'fixture',stream:false,
+        pipeline:{writeChapters} as never,actionSource:'free-text',
+        resumeAction:{toolCallId:'write-1',capabilityId:'longform',actionId:'write_chapters',
+          parameters:{instruction:'写下一章',bookId:'book',startChapterNumber:3,chapterCount:1},
+          result:{status:'success',summary:'第3章已写完',content:'第3章已写完',artifacts:[],observations:[]}}},'写下一章');
+      expect(mainBodies.length).toBeGreaterThanOrEqual(2);
+      expect(writeChapters).not.toHaveBeenCalled();
+      expect(JSON.stringify(mainBodies[1]!.messages.filter(message=>message.role==='tool'))).toContain('CONFIRMED_CHAPTER_RANGE_EXCEEDED');
+    } finally {evictAgentCache('range-fixture');await rm(root,{recursive:true,force:true});}
   });
   it('decodes only schema-valid JSON fields and leaves malformed or wrong-shaped content rejected',()=>{
     const schema=Type.Object({items:Type.Array(Type.Object({name:Type.String()})),text:Type.String()});
@@ -1044,11 +1071,11 @@ describe("guardedPiNonStreaming", () => {
     });
     try{
       const result=await runAgentSession({projectRoot:root,sessionId,bookId:null,workId:null,profileId:"workspace-default",sessionKind:"chat",
-        language:"en",model:{...model,maxTokens:12000,contextWindow:18432},apiKey:"fixture",stream:false,pipeline:{} as never},"Explain a chapter outline in one word.");
+        language:"en",model:{...model,maxTokens:945_000,contextWindow:1_000_000},apiKey:"fixture",stream:false,pipeline:{} as never},"Explain a chapter outline in one word.");
       expect(requests).toHaveLength(2);
-      expect(requests[0]!.max_tokens).toBe(8192);
-      expect(requests[1]!.max_tokens).toBeGreaterThan(8192);
-      expect(requests[1]!.max_tokens).toBeLessThanOrEqual(12000);
+      expect(requests[0]!.max_tokens).toBe(941_808);
+      expect(requests[1]!.max_tokens).toBeGreaterThan(941_808);
+      expect(requests[1]!.max_tokens).toBeLessThanOrEqual(945_000);
       expect(requests[1]!.messages).toEqual(requests[0]!.messages);
       const saved=await readTranscriptEvents(root,sessionId);
       if(recover){
@@ -1058,6 +1085,21 @@ describe("guardedPiNonStreaming", () => {
         expect(result.errorCode).toBe("MODEL_OUTPUT_LIMIT");
         expect(saved.filter(e=>e.type==="request_failed")).toMatchObject([{errorCode:"MODEL_OUTPUT_LIMIT"}]);
       }
+    }finally{evictAgentCache(sessionId);await rm(root,{recursive:true,force:true});}
+  });
+
+  it("sends a real request at the common output floor for a raw legacy model", async () => {
+    const root=await mkdtemp(join(tmpdir(),"inkos-coordinator-floor-")),sessionId="coordinator-floor";
+    const requests:Array<{max_tokens:number}>=[];
+    fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
+      const body=JSON.parse(String(init.body));requests.push(body);
+      return finishResponse('answered','Ready.');
+    });
+    try{
+      await runAgentSession({projectRoot:root,sessionId,bookId:null,workId:null,profileId:"workspace-default",sessionKind:"chat",
+        language:"en",model:{...model,maxTokens:12000,contextWindow:18432},apiKey:"fixture",stream:false,pipeline:{} as never},"Explain a chapter outline in one word.");
+      expect(requests.length).toBeGreaterThan(0);
+      expect(requests[0]!.max_tokens).toBe(64_000);
     }finally{evictAgentCache(sessionId);await rm(root,{recursive:true,force:true});}
   });
 

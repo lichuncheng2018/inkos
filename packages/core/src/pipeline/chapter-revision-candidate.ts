@@ -63,7 +63,8 @@ export async function chapterRevisionCandidate(input:{projectRoot:string;bookId:
         review.publicationReviewKey !== previousReview?.publicationReviewKey || review.observations.some(item =>
           !previousReview?.observations.some(previous => previous.code === item.code)));
       if (saved && !refreshesReview && (saved.reviewRank !== undefined
-        ? reviewRank === undefined || reviewRank >= saved.reviewRank
+        ? reviewRank === undefined || reviewRank > saved.reviewRank
+          || (reviewRank === saved.reviewRank && distance > saved.distance)
         : reviewRank === undefined && distance > saved.distance)) return;
       const next=SavedCandidate.parse({version:2,identity,...(title?{title}:{}),content,count,distance,reviewRank,
         ...(review ? { review: { summary: review.summary, reviewedContentHash: review.reviewedContentHash,

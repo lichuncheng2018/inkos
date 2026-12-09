@@ -44,17 +44,15 @@ describe("ChapterProductionSummary", () => {
     expect(html).not.toContain("第 4 章快捷修订");
   });
 
-  it("shows the final opening review and evidence alongside chapter status", () => {
+  it("ignores a legacy opening review in chapter results", () => {
     const html = renderToStaticMarkup(React.createElement(ChapterProductionSummary, {exec:exec({
       kind:"chapter_written", qualityStatus:"checks_passed", revisionApplied:true, delivery:{status:"checks_passed"},
       openingReview:{verdict:"pass",summary:"人物先做了选择，结果清楚。",checks:{
         premise:{assessment:"strong",evidence:"她按住剑柄。",reason:"卖点通过动作出现。"},
       }},
     })}));
-    expect(html).toContain("首章盲读复核");
-    expect(html).toContain("通过");
-    expect(html).toContain("卖点通过动作出现");
-    expect(html).toContain("她按住剑柄");
+    expect(html).not.toContain("首章盲读复核");
+    expect(html).not.toContain("卖点通过动作出现");
     expect(html).toContain("最终正文经过自动修订");
   });
 
@@ -76,6 +74,7 @@ describe("ChapterProductionSummary", () => {
     expect(batch).toContain("正文检查通过");
     expect(batch).toContain("状态投影待同步");
     expect(batch).not.toContain("可续写");
+    expect(batch).not.toContain("读者模拟与修订");
   });
 
   it("shows readiness separately from prose notes after state is applied", () => {

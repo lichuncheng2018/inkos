@@ -70,7 +70,6 @@ export async function resolveServiceModel(
     input: piModel?.input ?? ["text"] as ("text" | "image")[],
     cost: piModel?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     ...applyModelTokenLimits(
-      modelId,
       endpointModel?.maxOutput ?? piModel?.maxTokens ?? 16384,
       endpointModel?.contextWindowTokens ?? piModel?.contextWindow ?? UNKNOWN_MODEL_FALLBACK_CONTEXT_WINDOW,
     ),

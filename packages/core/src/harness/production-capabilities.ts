@@ -52,7 +52,6 @@ import {
   createBookFoundationTool,
 
   createFoundationRevisionTool,
-  createReviewChapterOpeningTool,
   createReviewChapterTool,
   createReviseChapterTool,
   createGenerateStyleGuideTool,
@@ -155,6 +154,7 @@ export interface ConfirmedCapabilityBinding {
 const CONFIRMED_CAPABILITY_BINDINGS: Readonly<Partial<Record<RequestedIntent, ConfirmedCapabilityBinding>>> = {
   create_book: { capabilityId: "longform", actionId: "create_book", profileId: "longform-novel", risk: "recoverable-write" },
   write_next: { capabilityId: "longform", actionId: "write_chapters", profileId: "longform-novel", risk: "recoverable-write" },
+  reader_revision: { capabilityId: "longform", actionId: "revise_chapter", profileId: "longform-novel", risk: "recoverable-write" },
   short_run: { capabilityId: "short-fiction", actionId: "short_fiction_run", profileId: "short-fiction", risk: "recoverable-write" },
   play_start: { capabilityId: "interactive-world", actionId: "play_start", profileId: "interactive-world", risk: "recoverable-write" },
   play_step: { capabilityId: "interactive-world", actionId: "play_step", profileId: "interactive-world", risk: "recoverable-write" },
@@ -251,7 +251,6 @@ export function createProductionCapabilityRegistry(
           language: lang, activeSkills: environment.activeSkills, workerSkills: environment.workerSkills,
         })),
 
-        readAction(createReviewChapterOpeningTool(environment.pipeline, environment.work.id, { language: lang })),
         committedAction(createReviewChapterTool(environment.pipeline, environment.work.id, {
           language: lang, activeSkills: environment.activeSkills, workerSkills: environment.workerSkills,
         })),

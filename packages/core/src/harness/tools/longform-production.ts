@@ -15,7 +15,6 @@ import {StateManager} from "../../state/manager.js";
 import type {WorkManifest} from "../contracts.js";
 import {BOOK_PLATFORM, type BookConfig} from "../../models/book.js";
 import type { Observation } from "../../models/observation.js";
-import { reviewChapterOpening } from "../../pipeline/opening-review.js";
 
 interface LongformToolOptions {
   readonly activeWork?: {readonly work:WorkManifest;readonly projectRoot:string};
@@ -31,6 +30,11 @@ interface BookFoundationToolOptions extends LongformToolOptions {
   /** Initial control documents; without them author intent starts as the brief. */
   readonly authorIntent?: string;
   readonly currentFocus?: string;
+}
+
+interface ReviseChapterToolOptions extends LongformToolOptions {
+  /** Confirmed standalone reader pass: simulate a reader, then repair only cited issues. */
+  readonly readerFeedback?: boolean;
 }
 
 const BookCreateParams = Type.Object({
@@ -86,11 +90,6 @@ export async function resolveWriteNextToolParameters(input: {
 const ReviewChapterParams = Type.Object({
   bookId: Type.Optional(Type.String()),
   chapterNumber: Type.Optional(Type.Integer({ minimum: 1 })),
-});
-
-const ReviewOpeningParams = Type.Object({
-  bookId: Type.Optional(Type.String()),
-  content: Type.String({ minLength: 1, description: "Exact first-chapter prose. The complete chapter is sent to the reviewer." }),
 });
 
 const ReviseChapterParams = Type.Object({
@@ -361,7 +360,6 @@ export function createWriteChaptersTool(
                 chapterNumber: first.chapterNumber,
                 title: first.title,
                 wordCount: first.wordCount,
-                ...(first.openingReview ? { openingReview: first.openingReview } : {}),
                 ...(first.contextTrace ? { contextTrace: first.contextTrace } : {}),
               }
             : {}),
@@ -372,31 +370,10 @@ export function createWriteChaptersTool(
             revisionApplied: result.revisionApplied === true,
             qualityStatus: chapterQualityStatus(result.review.observations, result.review.unavailable || !result.review.reviewedContentHash),
             observations: result.review.observations,
-            ...(result.openingReview ? { openingReview: result.openingReview } : {}),
             ...(result.pendingStateProjection ? {pendingStateProjection:result.pendingStateProjection} : {}),
             ...(result.contextTrace ? { contextTrace: result.contextTrace } : {}),
           })),
         });
-    },
-  };
-}
-
-export function createReviewChapterOpeningTool(
-  pipeline: PipelineRunner,
-  activeBookId: string,
-  options: LongformToolOptions = {},
-): AgentTool<typeof ReviewOpeningParams> {
-  return {
-    name: "review_chapter_opening",
-    label: "Blind review of the first chapter",
-    description: "Assess a complete first chapter independently from the outline, author notes, later prose and continuity review. Pass exact prose, not descriptions or prior review findings.",
-    parameters: ReviewOpeningParams,
-    async execute(_toolCallId, params, signal) {
-      const bookId = resolveBookId("review_chapter_opening", params.bookId, activeBookId);
-      const review = await runPipeline(pipeline, signal, options, () => reviewChapterOpening(
-        pipeline.createAgentContext("chapter-opening-reviewer", bookId), params.content, options.language ?? "zh",
-      ));
-      return textResult(review.summary, { kind: "chapter_opening_review", workId: bookId, openingReview: review });
     },
   };
 }
@@ -433,7 +410,7 @@ export function createReviewChapterTool(
 export function createReviseChapterTool(
   pipeline: PipelineRunner,
   activeBookId: string,
-  options: LongformToolOptions = {},
+  options: ReviseChapterToolOptions = {},
 ): AgentTool<typeof ReviseChapterParams> {
   return {
     name: "revise_chapter",
@@ -476,10 +453,24 @@ export function createReviseChapterTool(
           pipeline,
           signal,
           options,
-          () => pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction,{targetText:params.targetText},params.selection),
+          // Reader feedback is a confirmed host opt-in, never a free-text flag:
+          // existing callers keep the six-argument ordinary revision shape.
+          () => options.readerFeedback
+            ? pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction, { targetText: params.targetText }, params.selection, { enabled: true })
+            : pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction, { targetText: params.targetText }, params.selection),
         );
+        const readerSummary = result.readerSummary?.trim();
         return textResult(
-          result.changed ? `Revised chapter ${result.chapterNumber}.` : `Chapter ${result.chapterNumber} was unchanged.`,
+          [
+            result.changed
+              ? options.readerFeedback && options.language === "zh"
+                ? `已按读者反馈修订第${result.chapterNumber}章。`
+                : `Revised chapter ${result.chapterNumber}.`
+              : options.readerFeedback && options.language === "zh"
+                ? `第${result.chapterNumber}章已完成读者模拟，正文未改动。`
+                : `Chapter ${result.chapterNumber} was unchanged.`,
+            ...(readerSummary ? [readerSummary] : []),
+          ].join(" "),
           {
             kind: "chapter_revision",
             workId: bookId,
@@ -490,6 +481,7 @@ export function createReviseChapterTool(
             changed: result.changed,
             changedRegion:result.changedRegion,
             ...(result.editPermission ? {editPermission:result.editPermission} : {}),
+            ...(readerSummary ? { readerSummary } : {}),
             observations: result.observations,
             qualityStatus: chapterQualityStatus(result.observations, !result.reviewedContentHash),
             reviewedChapters:result.reviewedContentHash?[{chapterNumber:result.chapterNumber,contentHash:result.reviewedContentHash}]:[],

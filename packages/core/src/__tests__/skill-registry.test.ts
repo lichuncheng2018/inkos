@@ -14,7 +14,10 @@ import {
   resolveProfileSkillActivations,
 } from "../skills/activations.js";
 import { WorkProfileSchema } from "../harness/contracts.js";
-import { createWorkManifest } from "../harness/work-store.js";
+import { createWorkManifest, saveWorkManifest } from "../harness/work-store.js";
+import { chapterRevisionCandidate } from "../pipeline/chapter-revision-candidate.js";
+import { readAuthorVoiceSamples } from "../utils/writer-context.js";
+import { buildLengthSpec } from "../utils/length-metrics.js";
 
 const externalSkill = {
   id: "writer-distillation",
@@ -172,13 +175,14 @@ describe("AgentSkills registry", () => {
         const prompt = worker === "writer" ? xianxia : await workerPrompt({ genre: "传统玄幻修仙/系统爽文" }, "zh", "longform-novel", worker);
         expect(prompt.text).toContain("适用于所有中文小说正文");
         if (worker === "planner") {
-          expect(prompt.text).toContain("一章可以围绕一件要紧事，也可以连续推进多个相互关联的有效事件");
+          expect(prompt.text).toContain("普通事情简要交代，关键变化和它带来的收益要充分兑现");
+          expect(prompt.text).not.toContain("### 我的个人文风要求");
         } else {
-          expect(prompt.text).toContain("允许省略主语");
+          expect(prompt.text).toContain("我没有什么小说写作经验");
           if (worker === "continuity-auditor") {
             expect(prompt.text).toContain("真正需要处理的是");
           } else {
-            expect(prompt.text).toContain("念头从人物的经历和当下处境里来");
+            expect(prompt.text).toContain("不要把我的表达习惯当成必须逐条执行的写作规则");
           }
         }
       }
@@ -192,12 +196,12 @@ describe("AgentSkills registry", () => {
       const urban = await workerPrompt(urbanGenre);
       expect(urban.applied).toEqual(["inkos-long-writing", "inkos-author-style"]);
       expect(urban.text).toContain("# 作者个人文风");
-      expect(urban.text).toContain("爽点首先靠事件和实际结果成立");
-      expect(urban.text).toContain("### 作者亲写《先买卡》节选");
-      expect(urban.text).toContain("### 作者确认的自动修炼段落");
+      expect(urban.text).toContain("普通事情直接交代，重要收益充分兑现。");
+      expect(urban.text).toContain("张椿承又看了一眼面板，突破了？这才过去多久？？");
+      expect(urban.text).toContain("这一觉睡到了天亮，青木诀一直在运转，以后不用刻意修炼了。");
       for (const worker of ["writer", "reviser", "continuity-auditor"]) {
         const prompt = worker === "writer" ? urban : await workerPrompt(urbanGenre, "zh", "longform-novel", worker);
-        expect(prompt.text).toContain("总结、感悟、对比、比喻和其他文学表达都可使用");
+        expect(prompt.text).toContain("不要刻意设计句式");
         expect(prompt.text).not.toContain("普通正文每段最多80字");
       }
       const short = await workerPrompt({}, "zh-CN", "short-fiction", "short-fiction-writer");
@@ -220,6 +224,137 @@ describe("AgentSkills registry", () => {
       ]) {
         expect(other.applied).not.toContain("inkos-author-style");
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps author voice samples to the prose workers of the enabled work and refreshes them on every read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "inkos-author-voice-"));
+    try {
+      const client = createLLMClient({ service: "custom", configSource: "studio", provider: "openai", model: "test-model", baseUrl: "https://example.invalid/v1", apiKey: "fixture", apiFormat: "chat", stream: true, temperature: 0, thinkingBudget: 0 });
+      const writeSamples = (workId: string, body: unknown) => writeFile(
+        join(root, "works", workId, "source", "story", "author_voice_samples.json"),
+        JSON.stringify(body),
+      );
+      const sample = (overrides: Record<string, unknown> = {}) => ({
+        id: "narr-01", enabled: true, provenance: "author-written", use: "narration",
+        source: "第1章原稿", text: "他没接话，先把账本翻回上一页。", ...overrides,
+      });
+      await saveWorkManifest(root, createWorkManifest({ id: "voice-work", title: "Voice Work", profileId: "longform-novel", language: "zh" }));
+      await saveWorkManifest(root, createWorkManifest({ id: "other-work", title: "Other Work", profileId: "longform-novel", language: "zh" }));
+      await saveWorkManifest(root, createWorkManifest({ id: "english-work", title: "English Work", profileId: "longform-novel", language: "en" }));
+      await mkdir(join(root, "works", "voice-work", "source", "story"), { recursive: true });
+      await mkdir(join(root, "works", "other-work", "source", "story"), { recursive: true });
+      await mkdir(join(root, "works", "english-work", "source", "story"), { recursive: true });
+      await writeSamples("voice-work", { enabled: true, samples: [sample()] });
+      await writeSamples("other-work", { enabled: false, samples: [sample({ id: "other-01" })] });
+      await writeSamples("english-work", { enabled: true, samples: [sample({ id: "en-01" })] });
+
+      const run = async (worker: string, workId = "voice-work", options: { readonly professionalGuidance?: boolean; readonly skillAudience?: string; readonly authorVoice?: boolean } = {}) => {
+        const work = createWorkManifest({ id: workId, title: workId, profileId: "longform-novel", language: workId === "english-work" ? "en" : "zh" });
+        const applied: Array<Record<string, unknown>> = [];
+        const messages = await withExecutionEvidence(
+          (type, payload) => { if (type === "author-voice-samples-applied") applied.push(payload); },
+          () => prepareWorkerMessages({ client, projectRoot: root, bookId: workId }, [
+            ...(worker === "planner" ? [{ role: "system" as const, content: getPlannerMemoSystemPrompt("zh") }] : []),
+            { role: "user", content: "处理本章。" },
+          ], 128, worker, options.professionalGuidance ?? true, options.skillAudience, true, options.authorVoice),
+          createBuiltInWorkProfileRegistry().require("longform-novel"),
+          work,
+        );
+        return { applied, text: messages.map((message) => message.content).join("\n") };
+      };
+
+      const narration = "他没接话，先把账本翻回上一页。";
+      for (const worker of ["writer", "reviser", "continuity-auditor"]) {
+        const prompt = await run(worker);
+        expect(prompt.text).toContain("## 作者真实文风样本");
+        expect(prompt.text).toContain(narration);
+        // Only the id, category, provenance level and quoted text reach the model.
+        expect(prompt.text).not.toContain("第1章原稿");
+        expect(prompt.text).toContain("例句供理解语气");
+        expect(prompt.text).toContain("人名、设定、数字、能力、时序和情节都从本章正典取");
+        expect(prompt.applied).toHaveLength(1);
+        expect(prompt.applied[0]).toMatchObject({ worker, workId: "voice-work" });
+        expect(prompt.applied[0]!.samples).toEqual([
+          { id: "narr-01", provenance: "author-written", applicability: "narration", hash: expect.any(String) },
+        ]);
+      }
+
+      // Reader blind reads, planner, settler, source selection and fact-check turns stay isolated.
+      for (const isolated of [
+        await run("reader-simulator"),
+        await run("planner"),
+        await run("writer", "voice-work", { skillAudience: "settler" }),
+        await run("source-locator"),
+        await run("continuity-auditor", "voice-work", { professionalGuidance: false }),
+      ]) {
+        expect(isolated.text).not.toContain("## 作者真实文风样本");
+        expect(isolated.applied).toEqual([]);
+      }
+      // Only this Work's file is read: another Work's enabled file never leaks in.
+      expect((await run("writer", "voice-work")).text).toContain(narration);
+      await writeSamples("other-work", { enabled: true, samples: [sample({ id: "other-01", text: "另一本书的句子。" })] });
+      expect((await run("writer", "other-work")).text).toContain("另一本书的句子。");
+      expect((await run("writer", "voice-work")).text).not.toContain("另一本书的句子。");
+      // A disabled file, and an English work, change nothing.
+      await writeSamples("other-work", { enabled: false, samples: [sample({ id: "other-01", text: "另一本书的句子。" })] });
+      expect((await run("writer", "other-work")).text).not.toContain("## 作者真实文风样本");
+      expect((await run("writer", "english-work")).text).not.toContain("## 作者真实文风样本");
+      // A file that no longer parses must fail loudly, not degrade to "no samples".
+      await writeFile(join(root, "works", "other-work", "source", "story", "author_voice_samples.json"), "{ broken");
+      await expect(run("writer", "other-work")).rejects.toThrow(/not valid JSON/);
+      await writeSamples("other-work", { enabled: false, samples: [sample({ id: "other-01" })] });
+
+      // An authorised structured prose rewrite keeps the samples even without Skills.
+      const structured = await run("reviser", "voice-work", { professionalGuidance: false, skillAudience: undefined, authorVoice: true });
+      expect(structured.text).toContain("## 作者真实文风样本");
+
+      // Editing a reference refreshes the digest and the quote at once.
+      const first = await readAuthorVoiceSamples(root, "voice-work");
+      await writeSamples("voice-work", { enabled: true, samples: [sample({ text: "她把灯芯拨亮，照着桌上的欠条。" })] });
+      const second = await readAuthorVoiceSamples(root, "voice-work");
+      expect(second!.digest).not.toBe(first!.digest);
+      expect(second!.guidance).not.toContain(narration);
+      expect((await run("writer")).text).toContain("她把灯芯拨亮，照着桌上的欠条。");
+
+      // Stopping the file stops the guidance and the evidence; nothing stale survives.
+      await writeSamples("voice-work", { enabled: false, samples: [sample({ text: "她把灯芯拨亮，照着桌上的欠条。" })] });
+      expect(await readAuthorVoiceSamples(root, "voice-work")).toBeUndefined();
+      const stopped = await run("writer");
+      expect(stopped.text).not.toContain("## 作者真实文风样本");
+      expect(stopped.applied).toEqual([]);
+
+      // Provenance that cannot prove the author owns the wording is archived, never sent.
+      for (const provenance of ["mixed-unlocated", "ai-analysis", "unknown"]) {
+        await writeSamples("voice-work", { enabled: true, samples: [sample({ provenance, text: "这句来历不明。" })] });
+        expect(await readAuthorVoiceSamples(root, "voice-work")).toBeUndefined();
+        expect((await run("writer")).text).not.toContain("这句来历不明。");
+      }
+
+      // An excerpt must exist verbatim in the full text.
+      await writeSamples("voice-work", { enabled: true, samples: [sample({ excerpt: "不在这段原文里" })] });
+      await expect(readAuthorVoiceSamples(root, "voice-work")).rejects.toThrow(/literal substring/);
+      // Duplicate ids and a broken file fail loudly rather than degrading silently.
+      await writeSamples("voice-work", { enabled: true, samples: [sample(), sample()] });
+      await expect(readAuthorVoiceSamples(root, "voice-work")).rejects.toThrow(/repeat id narr-01/);
+      await writeFile(join(root, "works", "voice-work", "source", "story", "author_voice_samples.json"), "{ not json");
+      await expect(readAuthorVoiceSamples(root, "voice-work")).rejects.toThrow(/not valid JSON/);
+
+      // A changed digest invalidates a saved candidate; a work without samples keeps its old one.
+      const lengthSpec = buildLengthSpec(3000, "zh");
+      const saved = await chapterRevisionCandidate({ projectRoot: root, bookId: "voice-work", chapterNumber: 3, source: "原文", authorRequest: "改顺", lengthSpec });
+      await saved.record("候选正文", "第三章");
+      expect(saved.current()?.content).toBe("候选正文");
+      await writeSamples("voice-work", { enabled: true, samples: [sample({ text: "他把门带上，屋里只剩算盘声。" })] });
+      const digest = (await readAuthorVoiceSamples(root, "voice-work"))!.digest;
+      const changed = await chapterRevisionCandidate({ projectRoot: root, bookId: "voice-work", chapterNumber: 3, source: `原文\n${JSON.stringify({ authorVoiceDigest: digest })}`, authorRequest: "改顺", lengthSpec });
+      expect(changed.current()).toBeUndefined();
+      const unchanged = await chapterRevisionCandidate({ projectRoot: root, bookId: "other-work", chapterNumber: 3, source: "原文", authorRequest: "改顺", lengthSpec });
+      await unchanged.record("旧候选", "第三章");
+      const resumed = await chapterRevisionCandidate({ projectRoot: root, bookId: "other-work", chapterNumber: 3, source: "原文", authorRequest: "改顺", lengthSpec });
+      expect(resumed.current()?.content).toBe("旧候选");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

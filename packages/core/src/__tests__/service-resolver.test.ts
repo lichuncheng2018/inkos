@@ -274,7 +274,7 @@ describe("resolveServiceModel", () => {
     expect(result.model.api).toBe("openai-completions");
     expect(result.model.provider).toBe("openai");
     expect(result.model.reasoning).toBe(false);
-    expect(result.model.contextWindow).toBe(204800);
+    expect(result.model.contextWindow).toBe(1_000_000);
     expect(result.model.maxTokens).toBe(131072);
   });
 });

@@ -29,31 +29,32 @@ describe("agentOutputBudget", () => {
     }))).toBe(393_216);
   });
 
-  it("floors non-DeepSeek models to 32768 when the card is lower", () => {
+  it("floors models to 64000 when the card is lower", () => {
     expect(agentOutputBudget(modelStub({
       id: "qwen-turbo",
       name: "qwen-turbo",
       baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       contextWindow: 128_000,
       maxTokens: 4096,
-    }))).toBe(32_768);
+    }))).toBe(64_000);
   });
 
-  it("floors every DeepSeek id to the official V4 output even when the card is tiny", () => {
+  it("floors every model id uniformly even when the card is tiny", () => {
     expect(agentOutputBudget(modelStub({
       id: "vanchin/deepseek-v3.2",
       name: "vanchin/deepseek-v3.2",
       baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       contextWindow: 128_000,
       maxTokens: 4096,
-    }))).toBe(393_216);
+    }))).toBe(64_000);
   });
 
   it("keeps enough input room when a card advertises more output than the window", () => {
+    // The shared policy floors the window at 1M, so the room no longer clips the output budget.
     expect(agentOutputBudget(modelStub({
       contextWindow: 32_000,
       maxTokens: 393_216,
-    }))).toBe(32_000 - Math.max(2048, Math.floor(32_000 * 0.05)) - 8_192);
+    }))).toBe(393_216);
   });
 
   it("does not collapse an unknown Claude gateway model into a 2k chat budget", () => {

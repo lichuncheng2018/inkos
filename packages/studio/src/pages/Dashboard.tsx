@@ -1,4 +1,4 @@
-import { fetchJson, useApi, postApi } from "../hooks/use-api";
+import { useApi, postApi } from "../hooks/use-api";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useServiceStore } from "../store/service";
 import { useNewSSEMessages, type SSEMessage } from "../hooks/use-sse";
@@ -44,12 +44,13 @@ interface Nav {
   toServices: () => void;
 }
 
-function BookMenu({ bookId, bookTitle, nav, t, onDelete, onOpenChange }: {
+function BookMenu({ bookId, bookTitle, nav, t, onDeleteBook, onDeleted, onOpenChange }: {
   readonly bookId: string;
   readonly bookTitle: string;
   readonly nav: Nav;
   readonly t: TFunction;
-  readonly onDelete: () => void;
+  readonly onDeleteBook: (id: string, title: string) => Promise<boolean>;
+  readonly onDeleted: () => void;
   readonly onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpenRaw] = useState(false);
@@ -58,6 +59,7 @@ function BookMenu({ bookId, bookTitle, nav, t, onDelete, onOpenChange }: {
     onOpenChange?.(next);
   };
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -72,15 +74,21 @@ function BookMenu({ bookId, bookTitle, nav, t, onDelete, onOpenChange }: {
   const handleDelete = async () => {
     setConfirmDelete(false);
     setOpen(false);
-    await fetchJson(`/books/${bookId}`, { method: "DELETE" });
-    onDelete();
+    setDeletePending(true);
+    try {
+      if (await onDeleteBook(bookId, bookTitle)) onDeleted();
+    } finally {
+      setDeletePending(false);
+    }
   };
 
   return (
     <div ref={menuRef} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="p-3 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+        disabled={deletePending}
+        aria-label={t("book.actions")}
+        className="p-3 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <MoreVertical size={18} />
       </button>
@@ -126,7 +134,7 @@ function BookMenu({ bookId, bookTitle, nav, t, onDelete, onOpenChange }: {
   );
 }
 
-export function Dashboard({ nav, sse, theme, t }: { nav: Nav; sse: { messages: ReadonlyArray<SSEMessage> }; theme: Theme; t: TFunction }) {
+export function Dashboard({ nav, sse, theme, t, onDeleteBook }: { nav: Nav; sse: { messages: ReadonlyArray<SSEMessage> }; theme: Theme; t: TFunction; onDeleteBook: (id: string, title: string) => Promise<boolean> }) {
   const c = useColors(theme);
   const [menuOpenBookId, setMenuOpenBookId] = useState<string | null>(null);
   const { data, loading, error, refetch } = useApi<{ books: ReadonlyArray<BookSummary> }>("/books");
@@ -315,7 +323,8 @@ export function Dashboard({ nav, sse, theme, t }: { nav: Nav; sse: { messages: R
                     bookTitle={book.title}
                     nav={nav}
                     t={t}
-                    onDelete={() => refetch()}
+                    onDeleteBook={onDeleteBook}
+                    onDeleted={() => refetch()}
                     onOpenChange={(isOpen) => setMenuOpenBookId(isOpen ? book.id : null)}
                   />
                 </div>

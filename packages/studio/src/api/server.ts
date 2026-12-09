@@ -1199,6 +1199,7 @@ async function executeConfirmedProductionAction(args: {
   });
   let tool: ReturnType<typeof createBookFoundationTool>
     | ReturnType<typeof createWriteChaptersTool>
+    | ReturnType<typeof createReviseChapterTool>
     | ReturnType<typeof createShortFictionRunTool>
     | ReturnType<typeof createGenerateCoverTool>
     | ReturnType<typeof createScriptCreationTool>
@@ -1269,6 +1270,20 @@ async function executeConfirmedProductionAction(args: {
       instruction: args.instruction,
       chapterCount,
     });
+  } else if (args.requestedIntent === "reader_revision") {
+    if (!args.bookId) {
+      throw new ApiError(400, "BOOK_ID_REQUIRED", pick(lang, "读者模拟与修订需要先打开一本书。", "A reader pass requires an active book."));
+    }
+    tool = createReviseChapterTool(args.pipeline, args.bookId, {
+      language: lang,
+      readerFeedback: true,
+      workerSkills: () => profileSkills("longform-novel", true),
+    });
+    params = {
+      bookId: args.bookId,
+      instruction: args.instruction,
+      mode: "spot-fix",
+    };
   } else if (args.requestedIntent === "generate_cover") {
     const payload = actionPayload?.generateCover;
     const title = requirePayloadText(payload?.title, pick(lang, "确认生成封面缺少标题，请重新生成确认卡。", "The cover generation confirmation is missing a title. Regenerate the confirmation card."));
@@ -2779,7 +2794,6 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       projectRoot: root,
       defaultLLMConfig: currentConfig.llm,
       modelOverrides: currentConfig.modelOverrides,
-      openingReviewEnabled: currentConfig.chapterQuality?.openingReviewEnabled,
       chapterQualityLimits: currentConfig.chapterQuality,
       notifyChannels: currentConfig.notify,
       logger,
@@ -5253,6 +5267,36 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
             ...(playMode ? { playMode } : {}),
           });
           const exec = confirmedOutcome.execution;
+
+          // 固定按钮 / 快捷按钮的任务参数完全确定，已由 executeConfirmedProductionAction
+          // 完整完成，没有"剩余动作"：不再调用模型继续。否则模型会把原指令（如"写下一章"）
+          // 再执行一次，从下一章号起又写一章。确认卡发起的 write_next 指令可能带后续步骤，
+          // 失败时也需要模型解释与恢复，这两种情况保留继续环节。
+          const toolOwnedCompletion = confirmedIntent === "reader_revision"
+            || (confirmedIntent === "write_next" && actionSource === "quick-action" && exec.status === "completed");
+          if (toolOwnedCompletion) {
+            const readerResponse = exec.result
+              || pick(surfaceLanguage, "已完成。", "Done.");
+            await appendSessionMessagesUnlessDeleted(root, bookSession.sessionId, [
+              manualToolAssistantMessage(
+                readerResponse,
+                exec,
+                configuredEntry?.service ?? reqService ?? config.llm.provider,
+                reqModel ?? config.llm.model,
+              ),
+            ], "", manualToolAppendOptions(sessionKind, exec)).catch(() => undefined);
+            await refreshBookSessionFromTranscript().catch(() => undefined);
+            broadcast("agent:complete", { instruction, activeBookId: bookSession.bookId, sessionId: bookSession.sessionId, sessionKind: bookSession.sessionKind });
+            return c.json({
+              response: readerResponse,
+              completionStatus: "completed",
+              details: { toolExecutions: [exec] },
+              session: {
+                ...workSessionResponseMetadata(bookSession),
+                ...(bookSession.bookId ? { activeBookId: bookSession.bookId } : {}),
+              },
+            });
+          }
 
           let createdBookId: string | null = null;
           if (exec.status === "completed") {

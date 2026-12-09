@@ -3,6 +3,7 @@ import type { ActionSource, RequestedIntent } from "@actalk/inkos-core";
 const CONFIRMED_PRODUCTION_INTENTS: ReadonlySet<RequestedIntent> = new Set([
   "create_book",
   "write_next",
+  "reader_revision",
   "short_run",
   "play_start",
   "generate_cover",
@@ -25,7 +26,7 @@ export function isConfirmedProductionAction(
   requestedIntent: RequestedIntent | undefined,
 ): boolean {
   if (!requestedIntent || !CONFIRMED_PRODUCTION_INTENTS.has(requestedIntent)) return false;
-  if (requestedIntent === "write_next") {
+  if (requestedIntent === "write_next" || requestedIntent === "reader_revision") {
     return actionSource === "button" || actionSource === "slash" || actionSource === "quick-action";
   }
   return actionSource === "button" || actionSource === "slash";

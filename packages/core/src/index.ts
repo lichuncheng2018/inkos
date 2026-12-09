@@ -463,7 +463,6 @@ export { arbitrateRuntimeStateDeltaHooks, type HookArbiterDecision } from "./uti
 // Pipeline
 export { PipelineRunner, type PipelineConfig, type ChapterPipelineResult, type WriteChaptersOptions, type ReviseResult, type ImportChaptersInput, type ImportChaptersResult, type TokenUsageSummary } from "./pipeline/runner.js";
 export { chapterRevisionIssues, type ChapterRevisionIssue } from "./pipeline/chapter-revision-selection.js";
-export { reviewChapterOpening, type OpeningReview } from "./pipeline/opening-review.js";
 export { chapterProductionFromDetails, type ChapterProductionProgress, type ChapterProductionStage, type ChapterProductionStageStatus } from "./pipeline/chapter-production-progress.js";
 export { firstPendingChapterProjection } from "./pipeline/chapter-projection-replay.js";
 export { commitAtomicFileSet, recoverAtomicFileSets } from "./utils/atomic-file-set.js";

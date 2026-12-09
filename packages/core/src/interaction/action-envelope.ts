@@ -14,6 +14,7 @@ export const SkillIdSchema = z.string()
 export const RequestedIntentSchema = z.enum([
   "create_book",
   "write_next",
+  "reader_revision",
   "short_run",
   "play_start",
   "play_step",

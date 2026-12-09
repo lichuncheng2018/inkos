@@ -100,4 +100,32 @@ describe("Chinese prose lint", () => {
     expect(proseLintObservations(content, "en", "chapter-3")).toEqual([]);
     expect(proseLintObservations(chapter(lively), "zh")).toEqual([]);
   });
+
+  it("hears 【】 as dialogue and 『』 as a system prompt", () => {
+    const bracketed = lively.map((paragraph) => paragraph.replace(/^“(.*)”$/u, "【$1】"));
+    expect(lintChineseProse(chapter(bracketed))).toEqual([]);
+    const panels = lively.map((paragraph) => paragraph.replace(/^“(.*)”$/u, "『$1』"));
+    expect(rules(chapter(panels))).toContain("sparse-dialogue");
+  });
+
+  it("reports dialogue marked two ways in one chapter", () => {
+    const [finding, ...rest] = lintChineseProse("【走吧】\n\n老周看了他一眼。\n\n“去哪？”");
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ rule: "mixed-dialogue-marks", quotes: ["“去哪？”", "【走吧】"] });
+  });
+
+  it("reports paragraphs broken by a full stop in the middle", () => {
+    const stopped = [
+      "老周推开门。屋里很暗，桌上放着一封信。",
+      "信封上没写名字。他拆开看了一眼，眉头皱了起来。",
+      "院里的狗叫了两声。他把信揣进怀里，转身出门。",
+      "天快黑了。路上没什么人，走得很快。",
+    ];
+    const findings = lintChineseProse(chapter([...lively.slice(0, 20), ...stopped]));
+    expect(findings.map((finding) => finding.rule)).toEqual(["mid-paragraph-stop"]);
+    expect(findings[0]!.summary).toContain("4 段");
+    expect(findings[0]!.quotes).toEqual(stopped);
+    // A full stop that only closes the paragraph, or closes a line of dialogue, is the author's habit.
+    expect(rules(chapter([...lively.slice(0, 20), "他把信揣进怀里，转身出门。", "“我这腰可经不起再来一趟了。”"]))).toEqual([]);
+  });
 });

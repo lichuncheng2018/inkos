@@ -1,12 +1,14 @@
 import type { Observation } from "../models/observation.js";
+import { isNegativeConstraint } from "./narrative-control.js";
 
 /**
  * What can be measured about a finished Chinese chapter without a model: the
  * stock phrases and sentence moulds that read as machine-written, and the
  * shape of the chapter (who speaks, how long the paragraphs run, how much of
  * it happens inside one body). A prompt that lists such patterns tends to get
- * their near neighbours back, so they are counted after the draft exists and
- * reported as observations for the author. Nothing is rewritten.
+ * their near neighbours back, so they are counted after the draft exists.
+ * The ones a focused edit can fix become review issues for the chapter's own
+ * repair loop (proseLintIssues); the rest are reported as observations.
  */
 export interface ProseLintFinding {
   readonly rule: string;
@@ -27,7 +29,12 @@ const LONG_PARAGRAPH = 80;
 const VERY_LONG_PARAGRAPH = 150;
 
 const SENTENCE = /[^。！？!?…\n]+[。！？!?…]*/g;
-const QUOTATION = /[“「『"]/;
+/** Someone speaks. 【】 is the author's default for dialogue; 『』 carries system prompts and panels, so it is not speech. */
+const QUOTATION = /[“「"【]/;
+/** Speech in quotation marks rather than the author's 【】. */
+const QUOTE_MARK = /[“「"]/;
+/** A full stop with more of the paragraph after it: the author joins a paragraph's clauses with commas and stops once, at the end. */
+const MID_FULL_STOP = /。(?=[^】』”」"’）)\s])/u;
 
 const CONTRAST = /(?:不是|并非)[^，。！？!?；\n]{1,24}，?而是|不是[^，。！？!?；\n]{1,10}，是[^，。！？!?；\n]{1,14}/;
 /** The same contrast broken over two sentences: a short denial, then the assertion as a line of its own. */
@@ -69,6 +76,17 @@ const EMPTY_TRANSITION = /正想着[，,]|不知(?:不觉)?过了多久|时间�
 const PLANNING_REGISTER = /(?<![A-Za-z0-9])D\d{1,3}(?![A-Za-z0-9])|期初|期末|未发生|不登记|不推定|本章|章纲/g;
 
 const CLOSING_FORMULA = /才刚刚开始|只是(?:个|一个)?开始|路还(?:很)?长|日子还长|拭目以待|新的篇章|暗流涌动|山雨欲来|风雨欲来/;
+
+/** The narrator steps into a bystander to vouch for why they judge or agree: "这杂役看着……", "他想了想就通了，他本来就想……". */
+const OBSERVER_VERDICT = /^这(?:杂役|小子|少年|年轻人|后生|家伙|弟子|丫头|师弟|师妹|师侄)/u;
+const OBSERVER_REASONING = /想了想就(?:想)?(?:通|明白)了|(?:他|她)本来就(?:想|打算|有意)/u;
+/** A choice explained like a memo: "……是他老被卡住的根由", "……关系到以后……". */
+const CHOICE_RATIONALE = /的根由|的缘故|关系到(?:以后|将来|日后)|记得清清楚楚|之所以/u;
+/** The narrator restates the mechanism instead of letting a result show it. */
+const RULE_NARRATION = /(?:系统|面板|这东西)(?:只管|不管)|按(?:系统|面板|这东西)的规矩|才有资格进/u;
+/** A last paragraph that puts the character to bed or settles the mood. */
+const SETTLED_ENDING = /踏实|安稳|安心|心安|一夜无话|沉沉睡去|睡了过去|吹灯|熄灯/u;
+const SPOKEN_SPAN = /【[^】]*】|“[^”]*”|「[^」]*」/gu;
 
 const AMOUNT = /[零一二两三四五六七八九十百千万\d]+(?:块|枚|点|粒|文|颗|株|斤|担|桶|钱|两银)/g;
 const TALLY = /还剩|剩下|余下|一共|合计|总共|共计|加起来|算下来|拢共|统共|结余|余额/;
@@ -112,7 +130,14 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
   count("ledger-recital", narration
     .filter((paragraph) => TALLY.test(paragraph.text) && (paragraph.text.match(AMOUNT)?.length ?? 0) >= 3)
     .map((paragraph) => paragraph.text),
-  (found) => `整段报账的叙述 ${found} 段。同一笔账说一次就够。`, 2);
+  (found) => `整段报账的叙述 ${found} 段。同一笔账说一次就够。`);
+  const told = sentences.map((sentence) => ({ sentence, told: sentence.replace(SPOKEN_SPAN, "") }));
+  count("observer-verdict", told.filter(({ told }) => OBSERVER_VERDICT.test(told.trim()) || OBSERVER_REASONING.test(told)).map(({ sentence }) => sentence),
+    (found) => `旁白替配角解释判断或动机 ${found} 处。`);
+  count("choice-rationale", told.filter(({ told }) => CHOICE_RATIONALE.test(told)).map(({ sentence }) => sentence),
+    (found) => `像写说明一样交代选择的理由 ${found} 处。`);
+  count("rule-narration", told.filter(({ told }) => RULE_NARRATION.test(told)).map(({ sentence }) => sentence),
+    (found) => `旁白复述金手指或规则 ${found} 处。`);
 
   const runs = repeatedOpenings(paragraphs);
   if (runs.length > 0) {
@@ -122,6 +147,17 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
 
   const closing = paragraphs.slice(-2).filter((paragraph) => CLOSING_FORMULA.test(paragraph.text));
   if (closing.length > 0) add("closing-formula", closing.map((paragraph) => paragraph.text), "章末停在套话式的总结或展望上。");
+  const last = paragraphs.at(-1)!;
+  if (closing.length === 0 && !last.spoken && SETTLED_ENDING.test(last.text)) {
+    add("settled-ending", [last.text], "章末落在睡下、心里踏实这类收束上。");
+  }
+
+  const quoted = paragraphs.filter((paragraph) => QUOTE_MARK.test(paragraph.text));
+  const bracketed = paragraphs.filter((paragraph) => paragraph.text.includes("【"));
+  if (quoted.length > 0 && bracketed.length > 0) {
+    add("mixed-dialogue-marks", [quoted[0]!.text, bracketed[0]!.text],
+      `同一章里既有引号又有【】：用“”或「」的 ${quoted.length} 段，用【】的 ${bracketed.length} 段。作者文风里对白统一用【】，系统提示和面板用『』。`);
+  }
 
   // The chapter's shape. Only judged once there is enough text to have one.
   if (paragraphs.length < 20) return findings;
@@ -149,6 +185,12 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
       `超过 ${LONG_PARAGRAPH} 字的段落 ${long.length} 段（占 ${percent(long.length / paragraphs.length)}），最长 ${longest} 字。`);
   }
 
+  const stopped = paragraphs.filter((paragraph) => MID_FULL_STOP.test(paragraph.text));
+  if (stopped.length >= 3 && stopped.length / paragraphs.length >= 0.1) {
+    add("mid-paragraph-stop", stopped.map((paragraph) => paragraph.text),
+      `段落中间用句号断开的有 ${stopped.length} 段（占 ${percent(stopped.length / paragraphs.length)}）。一段话里用逗号连下去，说完才落一个句号，话头换了就另起一段。`);
+  }
+
   const lengths = sentences.map((sentence) => sentence.length);
   if (lengths.length >= 40) {
     const mean = lengths.reduce((sum, length) => sum + length, 0) / lengths.length;
@@ -162,13 +204,105 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
   return findings;
 }
 
+/** Negated wording in the prose that repeats a negative note almost word for word. */
+const ECHO_NEGATION = /不是|不能|不会|不用|不算|不再|没|未|并非|才/u;
+const MIN_ECHO = 5;
+const HAN = /\p{Script=Han}/u;
+
+/**
+ * A planner note that rules something out ("D4的药苗不是D1扶正的两株凝露草") is a
+ * check for the writer. When the prose repeats it to the reader ("跟前天扶正的两株
+ * 凝露草不是一回事"), the plan has leaked onto the page.
+ */
+export function lintNoteEcho(content: string, notes: string): ProseLintFinding | undefined {
+  const limits = notes.split(/\r?\n/u).map((line) => line.replace(/^\s*[-*]\s*/u, "").trim())
+    .filter((line) => line && isNegativeConstraint(line));
+  if (limits.length === 0) return undefined;
+  const paragraphs = splitParagraphs(content);
+  const body = paragraphs.map((paragraph) => paragraph.text).join("\n");
+  const quotes: string[] = [];
+  for (const sentence of paragraphs.flatMap((paragraph) => paragraph.text.match(SENTENCE) ?? []).map((item) => item.trim())) {
+    if (!ECHO_NEGATION.test(sentence) || quotes.includes(sentence)) continue;
+    const echoed = limits.some((limit) => {
+      const shared = longestSharedHan(sentence, limit);
+      // A phrase the chapter keeps using is a running fact, not the note's wording.
+      return shared.length >= MIN_ECHO && body.split(shared).length - 1 <= 2;
+    });
+    if (echoed) quotes.push(sentence);
+  }
+  if (quotes.length === 0) return undefined;
+  return { rule: "note-echo", summary: `章纲备注里的限制条件写进了正文 ${quotes.length} 处。`, quotes: quotes.slice(0, MAX_QUOTES) };
+}
+
+function longestSharedHan(left: string, right: string): string {
+  let best = "";
+  let previous = new Array<number>(right.length + 1).fill(0);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = new Array<number>(right.length + 1).fill(0);
+    for (let j = 1; j <= right.length; j += 1) {
+      if (left[i - 1] !== right[j - 1] || !HAN.test(left[i - 1]!)) continue;
+      current[j] = previous[j - 1]! + 1;
+      if (current[j]! > best.length) best = left.slice(i - current[j]!, i);
+    }
+    previous = current;
+  }
+  return best;
+}
+
+/** Review issues use this prefix so they route to the local prose repair, like the model's readability findings. */
+export const PROSE_LINT_ISSUE_PREFIX = "prose-readability-lint-";
+
+/**
+ * The findings a focused repair can actually fix, with what the repair should do.
+ * Shape measures (dialogue share, paragraph and sentence lengths) stay observations:
+ * a local edit cannot change them without rewriting the chapter.
+ */
+const REPAIR_GUIDANCE: Readonly<Record<string, string>> = {
+  "planning-register": "把日序编号、期初期末、本章这类规划用语换成人物在场景里会用的说法。",
+  "ledger-recital": "进账、原有和合计逐项重报读起来像记账。只留读者看懂眼前这笔交易要用的那个数，其余不报。",
+  "narrator-verdict": "把替读者下的结论换成人物当下的具体反应或下一步动作。",
+  "closing-formula": "章尾停在前面最让人想看下去的那个具体念头或变化上，去掉套话式的总结或展望。",
+  "settled-ending": "睡下、心里踏实把前面留下的期待收平了。章尾停在前面那个具体的念头、疑问或变化上，后面的收束句并进前文或去掉，不另造悬念。",
+  "observer-verdict": "视角跟着主角，不替配角解释他为什么这么判断、为什么答应。配角的判断由他说出口的话、脸色或动作露出来，或者去掉这层解释让对话直接往下走。",
+  "choice-rationale": "主角做选择时不要像写说明一样交代理由，改成他当下的念头，带上他自己的口气和在意的事，一两句就够。",
+  "rule-narration": "规则由眼前的结果体现，不由旁白复述。改成人物看到的变化，或者他心里冒出的一句话。",
+  "note-echo": "这些是写作时核对用的限制条件，读者不需要知道“不是什么、还不能什么、要等到哪天”。去掉这层否定说明，只写眼前实际发生的事。",
+  "stock-reaction": "把现成的情绪套话换成这个人物此刻真实的想法或动作。",
+};
+
+/** Deterministic findings handed to the chapter's own repair loop as review issues. */
+export function proseLintIssues(content: string, options: {
+  readonly language: string;
+  readonly sourceId: string;
+  readonly targetHash?: string;
+  /** The memo's notes; a negative note echoed in the prose is reported as a leak. */
+  readonly notes?: string;
+}): Observation[] {
+  if (!/^zh/i.test(options.language)) return [];
+  const echo = options.notes ? lintNoteEcho(content, options.notes) : undefined;
+  return [...lintChineseProse(content), ...(echo ? [echo] : [])]
+    .filter((finding) => REPAIR_GUIDANCE[finding.rule] && finding.quotes.length > 0)
+    .map((finding) => ({
+      code: `${PROSE_LINT_ISSUE_PREFIX}${finding.rule}`,
+      summary: `${finding.summary}${REPAIR_GUIDANCE[finding.rule]}`,
+      evidence: finding.quotes.map(excerpt),
+      category: "quality" as const,
+      assessment: "issue" as const,
+      ...(options.targetHash ? { targetHash: options.targetHash } : {}),
+      sourceRefs: finding.quotes.map((quote) => ({ sourceId: options.sourceId, quote })),
+    }));
+}
+
 export function proseLintObservations(
   content: string,
   language: string,
   sourceId?: string,
+  /** Findings already raised as review issues are not reported a second time. */
+  reported: ReadonlyArray<Observation> = [],
 ): Observation[] {
   if (!/^zh/i.test(language)) return [];
-  return lintChineseProse(content).map((finding) => ({
+  const raised = new Set(reported.filter((item) => item.assessment === "issue").map((item) => item.code));
+  return lintChineseProse(content).filter((finding) => !raised.has(`${PROSE_LINT_ISSUE_PREFIX}${finding.rule}`)).map((finding) => ({
     code: `prose-lint/${finding.rule}`,
     summary: finding.summary,
     evidence: finding.quotes.map(excerpt),

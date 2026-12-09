@@ -10,9 +10,7 @@ const stages: ReadonlyArray<[ChapterProductionStage, string, string]> = [
   ["draft-revision", "重写正文", "Redraft"],
   ["review", "审稿", "Review"],
   ["cleanup", "去 AI 味", "Prose cleanup"],
-  ["reader", "读者模拟与修订", "Reader pass"],
   ["final-check", "章纲复核", "Plan recheck"],
-  ["opening-check", "首章盲读复核", "First-chapter review"],
   ["save", "保存正文", "Save prose"],
 ];
 

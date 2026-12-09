@@ -1,6 +1,7 @@
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createAndPersistBookSession,
@@ -192,6 +193,53 @@ describe("Studio API mini-flows", () => {
         expect(result.status, result.error).toBe("ready");
       });
       expect(await core.listBookSessions(root, bookId)).toEqual([]);
+    } finally {
+      episodes.close();
+    }
+  });
+
+  it("deletes a book after its creative episode owner exits", async () => {
+    const bookId = "orphan-book";
+    const manifest = core.createWorkManifest({
+      id: bookId, title: bookId, profileId: "longform-novel", language: "en",
+    });
+    await core.saveWorkManifest(root, manifest);
+    const session = await createAndPersistBookSession(root, bookId);
+    const app = createStudioServer({} as never, root);
+    const episodes = new core.CreativeEpisodeStore(join(root, ".inkos", "harness.sqlite"));
+    try {
+      episodes.create({
+        version: core.HARNESS_VERSION, id: `episode-${bookId}`, workId: bookId,
+        profileId: "longform-novel", status: "running", startedAt: new Date().toISOString(),
+        completedAt: null,
+      });
+      expect((await app.request(`/api/v1/books/${bookId}`, { method: "DELETE" })).status).toBe(409);
+      await expect(access(join(root, "works", bookId, "work.json"))).resolves.toBeUndefined();
+      expect(await core.loadBookSession(root, session.sessionId)).not.toBeNull();
+
+      const db = new DatabaseSync(join(root, ".inkos", "harness.sqlite"));
+      try {
+        db.prepare("UPDATE creative_episodes SET owner_pid = ? WHERE episode_id = ?")
+          .run(2147483647, `episode-${bookId}`);
+      } finally {
+        db.close();
+      }
+      if (process.platform === "win32") {
+        const realKill = process.kill.bind(process);
+        vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: number | NodeJS.Signals) => {
+          if (pid === 2147483647) {
+            const error = new Error("kill EPERM") as NodeJS.ErrnoException;
+            error.code = "EPERM";
+            throw error;
+          }
+          return realKill(pid, signal as NodeJS.Signals);
+        }) as typeof process.kill);
+      }
+
+      expect((await app.request(`/api/v1/books/${bookId}`, { method: "DELETE" })).status).toBe(200);
+      await expect(access(join(root, "works", bookId))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await core.loadBookSession(root, session.sessionId)).toBeNull();
+      expect(episodes.getEpisode(`episode-${bookId}`)).toBeUndefined();
     } finally {
       episodes.close();
     }
@@ -585,6 +633,107 @@ describe("Studio API mini-flows", () => {
     expect((await run).ok).toBe(false);
     const restored = await app.request(`/api/v1/sessions/${sessionId}`);
     expect(await restored.json()).toMatchObject({ task: { execution: { status: "error", details: { chapterProduction } } } });
+  });
+
+  it("writes exactly one chapter for the quick-action write-next without continuing into the model", async () => {
+    const bookId = "quick-next-book";
+    await saveSecrets(root, { services: { openai: { apiKey: "fixture" } } });
+    await writeFile(join(root, "inkos.json"), JSON.stringify({
+      name: "quick-next-flow", version: "0.1.0", language: "zh",
+      llm: { service: "openai", defaultModel: "test-model", services: [{ service: "openai", models: ["test-model"] }] },
+    }));
+    const initial = createInitialWorkManifestWrite({
+      workId: bookId, title: "Quick next", profileId: "longform-novel", language: "zh", writes: [],
+    });
+    await mkdir(join(root, "works", bookId, "source"), { recursive: true });
+    await writeFile(join(root, initial.write.relativePath), initial.write.content);
+    const { sessionId } = await createAndPersistBookSession(root, bookId, undefined, "book");
+    const writeChapters = vi.spyOn(PipelineRunner.prototype, "writeChapters").mockImplementation(async (_bookId, count, options) => {
+      const result = {
+        chapterNumber: options?.startChapterNumber ?? 1,
+        title: "妖鼠扑来",
+        wordCount: 3000,
+        review: { observations: [], reviewedContentHash: "sha256:fixture" },
+        revisionApplied: false,
+      };
+      options?.onChapterComplete?.(result as never, 1, count);
+      return [result] as never;
+    });
+    const app = createStudioServer({} as never, root);
+
+    const response = await app.request("/api/v1/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, activeBookId: bookId, instruction: "写下一章", actionSource: "quick-action", requestedIntent: "write_next", model: "test-model", service: "openai" }),
+    });
+    const body = await response.json() as { completionStatus?: string; details?: { toolExecutions?: Array<{ tool: string }> } };
+
+    expect({ status: response.status, body }, JSON.stringify(body)).toMatchObject({ status: 200, body: { completionStatus: "completed" } });
+    // 快捷动作完成后不再进入模型继续环节：不会出现第二次 write_chapters。
+    expect(writeChapters).toHaveBeenCalledTimes(1);
+    expect(writeChapters.mock.calls[0]![1]).toBe(1);
+    expect(body.details?.toolExecutions).toHaveLength(1);
+  });
+
+  it("runs the confirmed reader revision on the active book's latest saved chapter", async () => {
+    const bookId = "reader-pass-book";
+    await saveSecrets(root, { services: { openai: { apiKey: "fixture" } } });
+    await writeFile(join(root, "inkos.json"), JSON.stringify({
+      name: "reader-pass-flow", version: "0.1.0", language: "zh",
+      llm: { service: "openai", defaultModel: "test-model", services: [{ service: "openai", models: ["test-model"] }] },
+    }));
+    const initial = createInitialWorkManifestWrite({
+      workId: bookId, title: "Reader pass", profileId: "longform-novel", language: "zh", writes: [],
+    });
+    await mkdir(join(root, "works", bookId, "source"), { recursive: true });
+    await writeFile(join(root, initial.write.relativePath), initial.write.content);
+    const { sessionId } = await createAndPersistBookSession(root, bookId, undefined, "book");
+    const reviseDraft = vi.spyOn(PipelineRunner.prototype, "reviseDraft")
+      .mockResolvedValue({
+        chapterNumber: 2,
+        wordCount: 3200,
+        changed: true,
+        observations: [],
+        reviewedContentHash: "sha256:fixture",
+        readerSummary: "读者跟得上林舟的选择。",
+      });
+    const app = createStudioServer({} as never, root);
+
+    const response = await app.request("/api/v1/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId, activeBookId: bookId, instruction: "对最新一章执行读者模拟并按反馈修订",
+        actionSource: "quick-action", requestedIntent: "reader_revision", model: "test-model", service: "openai",
+      }),
+    });
+    const body = await response.json() as { details: { toolExecutions: Array<{ tool: string; details: Record<string, unknown> }> } };
+
+    expect(reviseDraft).toHaveBeenCalledTimes(1);
+    const [calledBookId, calledChapter, calledMode, , , , readerOptIn] = reviseDraft.mock.calls[0]!;
+    expect({
+      bookId: calledBookId,
+      // No chapter is named: the latest saved chapter is resolved under the book lock.
+      chapter: calledChapter,
+      mode: calledMode,
+      readerOptIn,
+    }).toEqual({ bookId, chapter: undefined, mode: "spot-fix", readerOptIn: { enabled: true } });
+    const execution = body.details.toolExecutions[0]!;
+    expect({
+      tool: execution.tool,
+      requestedIntent: execution.details.requestedIntent,
+      chapterNumber: execution.details.chapterNumber,
+      mode: execution.details.mode,
+      changed: execution.details.changed,
+      readerSummary: execution.details.readerSummary,
+    }).toEqual({
+      tool: "longform__revise_chapter",
+      requestedIntent: "reader_revision",
+      chapterNumber: 2,
+      mode: "spot-fix",
+      changed: true,
+      readerSummary: "读者跟得上林舟的选择。",
+    });
   });
 
   it("turns a server-interrupted task snapshot into a terminal session result", async () => {

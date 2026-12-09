@@ -19,6 +19,8 @@ import {
   hydrateActivatedSkillGuidance, loadLinkedSkillResources,
   type ActivatedSkillGuidance,
 } from "../agent/skill-tool.js";
+import { readAuthorVoiceSamples, type AuthorVoiceSamples } from "../utils/writer-context.js";
+import { isSafeBookId } from "../utils/book-id.js";
 
 type WorkerGuidance = boolean | { readonly method: ActivatedSkillGuidance };
 
@@ -46,9 +48,9 @@ export abstract class BaseAgent {
 
   protected async chat(
     messages: ReadonlyArray<LLMMessage>,
-    options?: { readonly temperature?: number; readonly maxTokens?: number; readonly professionalGuidance?: WorkerGuidance },
+    options?: { readonly temperature?: number; readonly maxTokens?: number; readonly professionalGuidance?: WorkerGuidance; readonly authorVoice?: boolean },
   ): Promise<LLMResponse> {
-    return withWorkerAgent(this.name, async () => runWorkerAgent(this.ctx.client, this.ctx.model, await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance), {
+    return withWorkerAgent(this.name, async () => runWorkerAgent(this.ctx.client, this.ctx.model, await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, undefined, true, options?.authorVoice), {
       temperature:options?.temperature,maxTokens:options?.maxTokens,
       onStreamProgress: this.ctx.onStreamProgress,
       signal: this.ctx.signal,
@@ -63,14 +65,15 @@ export abstract class BaseAgent {
       readonly retryWithoutTemperature?: boolean; readonly requireToolAfterTruncation?:boolean; readonly recoverOutputLimit?:boolean;
       readonly skillAudience?: string;
       readonly includeAuthorRequest?: boolean;
+      readonly authorVoice?: boolean;
     },
   ): Promise<{ readonly result: Static<TParameters>; readonly usage: LLMResponse["usage"] }> {
     let usage: LLMResponse["usage"] = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-    const { skillAudience, includeAuthorRequest, ...generationOptions } = options ?? {};
+    const { skillAudience, includeAuthorRequest, authorVoice, ...generationOptions } = options ?? {};
     const result = await withWorkerAgent(this.name, async () => runWorkerAgentTool(
       this.ctx.client,
       this.ctx.model,
-      await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, skillAudience, includeAuthorRequest),
+      await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, skillAudience, includeAuthorRequest, authorVoice),
       resultTool,
       {
         ...generationOptions,
@@ -90,8 +93,9 @@ export abstract class BaseAgent {
     professionalGuidance: WorkerGuidance = true,
     skillAudience?: string,
     includeAuthorRequest = true,
+    authorVoice?: boolean,
   ): Promise<ReadonlyArray<LLMMessage>> {
-    return prepareWorkerMessages(this.ctx, messages, maxTokens, this.name, professionalGuidance, skillAudience, includeAuthorRequest);
+    return prepareWorkerMessages(this.ctx, messages, maxTokens, this.name, professionalGuidance, skillAudience, includeAuthorRequest, authorVoice);
   }
 
   abstract get name(): string;
@@ -100,7 +104,7 @@ export abstract class BaseAgent {
     messages: ReadonlyArray<LLMMessage>,
     sources: ReadonlyMap<string, string>,
     tool: { name: string; label: string; description: string; normalize?: (submission: unknown) => unknown },
-    options: { temperature?: number; retryWithoutTemperature?: boolean; maxTokens: number; requireToolAfterTruncation?:boolean; recoverOutputLimit?:boolean; professionalGuidance?: WorkerGuidance; categoryRequired?: boolean; allowSourceQuotes?: boolean; requiredChecks?: ReadonlyMap<string,string>; validateObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; validateFinalObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; includeAuthorRequest?: boolean },
+    options: { temperature?: number; retryWithoutTemperature?: boolean; maxTokens: number; requireToolAfterTruncation?:boolean; recoverOutputLimit?:boolean; professionalGuidance?: WorkerGuidance; categoryRequired?: boolean; allowSourceQuotes?: boolean; requiredChecks?: ReadonlyMap<string,string>; validateObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; validateFinalObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; includeAuthorRequest?: boolean; authorVoice?: boolean },
   ) {
     const { categoryRequired, allowSourceQuotes, validateObservations, validateFinalObservations, requiredChecks, ...generationOptions } = options;
     const questions = requiredChecks ?? new Map<string,string>();
@@ -216,12 +220,41 @@ export async function resolveWorkerMethod(context: Pick<AgentContext, "activated
 }
 
 
+/**
+ * The prose workers that read author voice samples. Everyone else — the
+ * reader-simulator, the planner, the settler, source selectors and the
+ * fact-checking reviewers — stays isolated from them.
+ */
+const AUTHOR_VOICE_WORKERS = new Set(["writer", "reviser", "continuity-auditor"]);
+/** Under the writer, settlement reads the state method, not the prose voice. */
+const AUTHOR_VOICE_EXCLUDED_AUDIENCES = new Set(["settler", "selector"]);
+
+async function resolveAuthorVoiceSamples(
+  context: Pick<AgentContext, "bookId"> & { readonly projectRoot?: string },
+  workerId: string,
+  skillAudience: string | undefined,
+  profileId: string,
+  language: string | undefined,
+  workId: string | undefined,
+): Promise<AuthorVoiceSamples | undefined> {
+  if (!AUTHOR_VOICE_WORKERS.has(workerId)) return undefined;
+  if (skillAudience && AUTHOR_VOICE_EXCLUDED_AUDIENCES.has(skillAudience)) return undefined;
+  if (profileId !== "longform-novel") return undefined;
+  if (!language?.toLowerCase().startsWith("zh")) return undefined;
+  // The Work bound to this turn is the only one whose samples may be read.
+  const resolved = workId ?? (isSafeBookId(context.bookId) ? context.bookId : undefined);
+  if (!resolved || !context.projectRoot) return undefined;
+  return readAuthorVoiceSamples(context.projectRoot, resolved);
+}
+
 export async function prepareWorkerMessages(
   context: Pick<AgentContext, "client" | "activatedSkills" | "signal" | "bookId"> & { readonly projectRoot?: string },
   messages: ReadonlyArray<LLMMessage>, maxTokens?: number, workerId = "worker",
   professionalGuidance: WorkerGuidance = true,
   skillAudience: string | undefined = WORKER_SKILL_AUDIENCES[workerId],
   includeAuthorRequest = true,
+  /** Undefined means "follow professional guidance": a call that turned guidance off is a fact check, not prose. */
+  authorVoice?: boolean,
 ): Promise<ReadonlyArray<LLMMessage>> {
     const authorRequest = currentExecutionAuthorRequest();
     if (professionalGuidance !== false && includeAuthorRequest && authorRequest?.trim()) messages = [{role:"system",content:[
@@ -251,6 +284,9 @@ export async function prepareWorkerMessages(
     const activations = typeof professionalGuidance === 'object'
       ? [professionalGuidance.method]
       : professionalGuidance ? await hydrateActivatedSkillGuidance(selectedSkills, query, skillAudience) : [];
+    const voice = (authorVoice ?? professionalGuidance !== false)
+      ? await resolveAuthorVoiceSamples(context, workerId, skillAudience, profile.id, work?.language, work?.id)
+      : undefined;
     recordExecutionEvidence("skills-applied", { worker: workerId, skills: activations?.map(({ skill, resources }) => ({
       id: skill.id, source: skill.source, hash: createHash("sha256").update(skill.body).digest("hex"),
       references: resources.map(resource => ({ path: resource.path, charStart: resource.charStart, charEnd: resource.charEnd,
@@ -265,8 +301,9 @@ export async function prepareWorkerMessages(
       })) });
       const guidance = appendActivatedSkillGuidance([],activations)[0]?.content;
       sources.register({ id: "skills", load: async () => guidance ? [{id:"professional-methods",source:"skills",content:guidance,protection:"protected",priority:0}] : [] });
+      sources.register({ id: "author-voice", load: async () => voice ? [{id:"author-voice-samples",source:"author-voice-samples",content:voice.guidance,protection:"protected",priority:messages.length}] : [] });
       sources.register({ id: "work", load: async () => work ? [{id:"current-work",source:"work",content:JSON.stringify({workId:work.id,title:work.title,profileId:work.profileId,language:work.language,lineage:work.lineage}),protection:"protected",priority:-1}] : [] });
-      const sourceIds = ['task', ...(guidance ? ['skills'] : [])];
+      const sourceIds = ['task', ...(guidance ? ['skills'] : []), ...(voice ? ['author-voice'] : [])];
       if (professionalGuidance === true) sourceIds.push(...(profile.contextRecipe?.sourceIds ?? []));
       const compiled = await compileContext({
         recipe: { id: `${profile.contextRecipe?.id ?? profile.id}-${workerId}${professionalGuidance ? '' : '-task'}`, sourceIds: [...new Set(sourceIds)] },
@@ -276,9 +313,29 @@ export async function prepareWorkerMessages(
       });
       recordExecutionEvidence("context-compiled", { worker: workerId, trace: compiled.trace });
       const original = new Map(messages.map((message,index)=>[`message-${index}`,message]));
-      return compiled.fragments.map(fragment=>({...(original.get(fragment.id) ?? {role:"system" as const}),content:fragment.content}));
+      const result = compiled.fragments.map(fragment=>({...(original.get(fragment.id) ?? {role:"system" as const}),content:fragment.content}));
+      recordAuthorVoiceEvidence(workerId, work?.id, voice);
+      return result;
     }
-    return appendActivatedSkillGuidance(messages, activations);
+    const result = voice
+      ? [{ role: "system" as const, content: voice.guidance }, ...appendActivatedSkillGuidance(messages, activations)]
+      : appendActivatedSkillGuidance(messages, activations);
+    recordAuthorVoiceEvidence(workerId, work?.id, voice);
+    return result;
+}
+
+/**
+ * Records only that these references were put into the context sent to the
+ * model. It says nothing about model usage or author approval.
+ */
+function recordAuthorVoiceEvidence(workerId: string, workId: string | undefined, voice: AuthorVoiceSamples | undefined): void {
+  if (!voice) return;
+  recordExecutionEvidence("author-voice-samples-applied", {
+    worker: workerId,
+    ...(workId ? { workId } : {}),
+    digest: voice.digest,
+    samples: voice.references.map(({ id, provenance, use, hash }) => ({ id, provenance, applicability: use, hash })),
+  });
 }
 
 export function appendActivatedSkillGuidance(

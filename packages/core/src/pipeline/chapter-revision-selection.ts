@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ChapterMeta } from "../models/chapter.js";
 import type { Observation } from "../models/observation.js";
-import { chapterOpeningHash } from "../utils/chapter-opening.js";
 import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
 import { chapterDocumentBody } from "../utils/chapter-document.js";
 import type { TextEditRange } from "../utils/text-range-edits.js";
@@ -31,21 +30,6 @@ export function chapterRevisionIssues(content: string, chapterNumber: number, ch
       && item.assessment === "issue"
       && item.category !== "execution"
   );
-
-  if (chapterNumber === 1 && chapter.openingReview
-    && chapter.openingReview.contentHash === chapterOpeningHash(content, language)) {
-    for (const [check, finding] of Object.entries(chapter.openingReview.checks ?? {})) {
-      if (finding.assessment !== "material_issue") continue;
-      observations.push({
-        code: `chapter-opening-review:${check}`,
-        summary: finding.reason,
-        evidence: [finding.evidence],
-        category: "quality",
-        assessment: "issue",
-        targetHash: reviewedContentHash,
-      });
-    }
-  }
 
   return {
     reviewedContentHash,

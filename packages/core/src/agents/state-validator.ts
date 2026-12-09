@@ -116,12 +116,18 @@ ${chapterContent}`;
   private async validateProjection(chapterContent:string,language:'zh'|'en',authority:StateValidationAuthorityContext):Promise<ValidationResult> {
     const {previous,proposed}=authority.projection!;
     const targets=[
-      ...proposed.currentState.facts.map((after,index)=>({
-        id:`fact-${index}`,kind:'state',
-        active:after.validUntilChapter===null||after.validUntilChapter>=proposed.currentState.chapter,
-        before:previous.currentState.facts.find(fact=>fact.subject===after.subject&&fact.predicate===after.predicate&&fact.validFromChapter===after.validFromChapter),
-        after,
-      })),
+      ...proposed.currentState.facts.map((after,index)=>{
+        const exact=previous.currentState.facts.find(fact=>fact.subject===after.subject&&fact.predicate===after.predicate&&fact.validFromChapter===after.validFromChapter);
+        const before=exact??(after.validFromChapter===proposed.currentState.chapter
+          ? previous.currentState.facts.find(fact=>fact.subject===after.subject&&fact.predicate===after.predicate&&(fact.validUntilChapter===null||fact.validUntilChapter>=proposed.currentState.chapter-1))
+          : undefined);
+        return {
+          id:`fact-${index}`,kind:'state',
+          active:after.validUntilChapter===null||after.validUntilChapter>=proposed.currentState.chapter,
+          before,
+          after,
+        };
+      }),
       ...proposed.hooks.hooks.map((after,index)=>({id:`hook-${index}`,kind:'hook',
         before:previous.hooks.hooks.find(hook=>hook.hookId===after.hookId),after,
       })),

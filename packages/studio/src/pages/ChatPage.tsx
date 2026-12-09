@@ -21,7 +21,7 @@ import {
 } from "../components/ai-elements/reasoning";
 import { ChatMessage } from "../components/chat/ChatMessage";
 import { ChapterProductionProgress, findChapterProduction } from "../components/chat/ChapterProductionProgress";
-import { QuickActions } from "../components/chat/QuickActions";
+import { QuickActions, type QuickActionIntent } from "../components/chat/QuickActions";
 import { ToolExecutionSteps, type ProposedActionDetails } from "../components/chat/ToolExecutionSteps";
 import {
   buildNarrativeForecastRecheckInstruction,
@@ -730,7 +730,7 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
     }
   };
 
-  const handleQuickAction = (command: string, requestedIntent?: "write_next") => {
+  const handleQuickAction = (command: string, requestedIntent?: QuickActionIntent) => {
     if (!activeSessionId || !sessionMatchesRoute || creatingWorkSession) return;
     autoScrollPinnedRef.current = true;
     void sendMessage(activeSessionId, command, {

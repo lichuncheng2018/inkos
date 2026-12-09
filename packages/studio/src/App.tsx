@@ -30,8 +30,8 @@ import { useSessionEvents } from "./hooks/use-session-events";
 import { useTheme } from "./hooks/use-theme";
 import { useI18n } from "./hooks/use-i18n";
 import { setAppLanguage, tr } from "./lib/app-language";
-import { postApi, putApi, useApi } from "./hooks/use-api";
-import { Sun, Moon } from "lucide-react";
+import { postApi, putApi, useApi, fetchJson, ApiResponseError } from "./hooks/use-api";
+import { Sun, Moon, X } from "lucide-react";
 import { House } from "lucide-react";
 
 export type { HashRoute as Route } from "./hooks/use-hash-route";
@@ -61,6 +61,29 @@ export function App() {
   const { data: project, error: projectError, refetch: refetchProject } = useApi<{ language: string; languageExplicit: boolean }>("/project");
   const [showLanguageSelector, setShowLanguageSelector] = useState(false);
   const [ready, setReady] = useState(false);
+  const [bookDeleteNotice, setBookDeleteNotice] = useState<
+    | { readonly kind: "success"; readonly title: string }
+    | { readonly kind: "busy" }
+    | { readonly kind: "failure"; readonly message?: string }
+    | null
+  >(null);
+
+  const handleDeleteBook = async (id: string, title: string): Promise<boolean> => {
+    setBookDeleteNotice(null);
+    try {
+      await fetchJson(`/books/${id}`, { method: "DELETE" });
+      setBookDeleteNotice({ kind: "success", title });
+      return true;
+    } catch (e) {
+      if (e instanceof ApiResponseError && e.status === 409) {
+        setBookDeleteNotice({ kind: "busy" });
+      } else {
+        const message = e instanceof Error && e.message ? e.message : undefined;
+        setBookDeleteNotice({ kind: "failure", message });
+      }
+      return false;
+    }
+  };
 
   const isDark = theme === "dark";
 
@@ -230,7 +253,7 @@ export function App() {
         <main className="flex-1 relative overflow-y-auto scroll-smooth">
           {route.page === "dashboard" && (
             <div className="max-w-4xl mx-auto px-6 py-12 md:px-12 lg:py-16 fade-in">
-              <Dashboard nav={nav} sse={sse} theme={theme} t={t} />
+              <Dashboard nav={nav} sse={sse} theme={theme} t={t} onDeleteBook={handleDeleteBook} />
             </div>
           )}
           {route.page === "work" && (
@@ -291,7 +314,7 @@ export function App() {
           )}
           {route.page === "book-settings" && (
             <div className="max-w-4xl mx-auto px-6 py-12 md:px-12 lg:py-16 fade-in">
-              <BookDetail bookId={route.bookId} nav={nav} theme={theme} t={t} sse={sse} />
+              <BookDetail bookId={route.bookId} nav={nav} theme={theme} t={t} sse={sse} onDeleteBook={handleDeleteBook} />
             </div>
           )}
           {route.page === "chapter" && (
@@ -393,6 +416,37 @@ export function App() {
           )}
         </main>
       </div>
+      {bookDeleteNotice && (
+        <div
+          role={bookDeleteNotice.kind === "success" ? "status" : "alert"}
+          className={`fixed bottom-6 left-6 right-6 sm:left-auto sm:max-w-sm z-[100] rounded-xl border bg-card px-4 py-3 text-sm shadow-lg flex items-start gap-3 ${
+            bookDeleteNotice.kind === "success"
+              ? "border-border text-foreground"
+              : "border-destructive/30 text-destructive"
+          }`}
+        >
+          <div className="flex-1 space-y-1">
+            {bookDeleteNotice.kind === "success" ? (
+              <p>{t("book.deleteSuccess").replace("{title}", () => bookDeleteNotice.title)}</p>
+            ) : bookDeleteNotice.kind === "busy" ? (
+              <p>{t("book.deleteBusy")}</p>
+            ) : (
+              <>
+                <p className="font-semibold">{t("book.deleteFailed")}</p>
+                {bookDeleteNotice.message && <p className="break-all">{bookDeleteNotice.message}</p>}
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setBookDeleteNotice(null)}
+            aria-label={t("book.noticeClose")}
+            className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

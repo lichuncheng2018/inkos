@@ -2,6 +2,11 @@ import { z } from "zod";
 import { LengthTelemetrySchema, LengthSpecSchema } from "./length-governance.js";
 import { ObservationSchema } from "./observation.js";
 
+/**
+ * @deprecated First-chapter blind review was removed. Retained read-only so
+ * persisted chapter indexes that still contain the field keep loading; never
+ * written or read by production code.
+ */
 const OpeningReviewSchema = z.object({
   contentHash: z.string().min(1),
   summary: z.string().min(1),
@@ -26,7 +31,9 @@ export const ChapterMetaSchema = z.object({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   observations: z.array(ObservationSchema),
+  /** @deprecated Read-only legacy field; the first-chapter blind review no longer runs. */
   openingReview: OpeningReviewSchema.optional(),
+  /** @deprecated Read-only legacy field; the first-chapter blind review no longer runs. */
   openingReviewHistory: z.array(OpeningReviewSchema).optional(),
   pendingStateProjection: z.object({
     status: z.literal("degraded"), lastAppliedChapter: z.number().int().min(0),

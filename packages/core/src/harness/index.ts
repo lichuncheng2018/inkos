@@ -79,7 +79,6 @@ export {
   createFoundationRevisionTool,
   createWriteChaptersTool,
 
-  createReviewChapterOpeningTool,
   resolveWriteNextToolParameters,
   createReviewChapterTool,
   createReviseChapterTool,

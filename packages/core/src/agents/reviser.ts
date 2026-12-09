@@ -324,7 +324,9 @@ export class ReviserAgent extends BaseAgent {
         }
         return result;
       },
-    }, {maxTokens,professionalGuidance:!('startOffset' in contract.ranges[0]!)}).catch(error=>nearest.recover(error));
+    // An authorised prose rewrite of an exact scope keeps the voice samples even
+    // when the generic Skills stay off; only the range-selection plan is a selector.
+    }, {maxTokens,professionalGuidance:!('startOffset' in contract.ranges[0]!),authorVoice:true}).catch(error=>nearest.recover(error));
 
     const revisedContent = contract.apply(result);
     return {
@@ -707,7 +709,7 @@ function buildRevisionProtocol(
     polish: { en: "Edit wording only; keep facts, events, characters, and causality.", zh: "只改文字表面，保持事实、事件、人物和因果。" },
     rewrite: { en: "Rewrite the affected passages; rewrite the whole chapter only when the instruction spans it. Use the source for story facts. Keep wording that already serves the scene and text that must stay verbatim, such as system prompts. Keep the actions and terms that change a decision; routine procedure or reference facts that need not be revealed here may be passed over without changing what is true.", zh: "重写受影响段落；只有要求跨越整章时才重写整章。以原文为事实来源，同时保留已经自然、有效的表达。系统提示等须原样出现的文字逐字保留。改变人物决定的动作、条件要留；例行流程和不必在此揭示的备查事实可以带过，不等于改动事实。" },
     rework: { en: "Scenes and conflict may be restructured within the supplied authority. Use the source for story facts and carry over effective reactions and wording where they still fit. Keep text that must stay verbatim, such as system prompts.", zh: "可在输入权威范围内重构场景与冲突。以原文为事实来源，原来有效的人物反应和表达能接上就留。系统提示等须原样出现的文字逐字保留。" },
-    "anti-detect": { en: "Preserve story facts and causality while restating every sentence: vary sentence shape, word order, wording and paragraphing, and keep no source sentence except text that must stay verbatim such as system prompts.", zh: "保持剧情事实和因果，逐句换一种说法重新写：句式、语序、用词和分段都要变化，不保留原句；系统提示等必须逐字保留的内容除外。" },
+    "anti-detect": { en: "Preserve story facts and causality while restating every sentence: vary sentence shape, word order, wording and paragraphing, and keep no source sentence except text that must stay verbatim such as system prompts.", zh: "修读起来别扭、刻意或重复的地方，保留已经自然的原句。保持剧情事实、人物身份、说话口气、动作顺序和因果。按本书要求必须出现的系统提示及其数字、规则照留。" },
     "spot-fix": { en: "Read the whole chapter, select the source line ranges the request actually needs, then replace those ranges and leave everything outside them untouched. The range follows the problem, not a line count: default to the smallest range; widen to the surrounding text, the whole exchange, a repeated explanation, a broken causal link or an awkward join when that is where the problem sits; and take in the scene or the chapter when the scene or the chapter is what is wrong. If the request flags passages as machine-like or suspected, first find what makes each one read that way, using the activated Skill's revision method, and repair that cause where it sits rather than rewording around it. The result is what the character is doing, seeing, or saying right now — not a ledger, rule sheet, or later projection — and keeps facts, numbers, names, and events. Do not lower the chapter's overall reading quality to satisfy one finding: leave what already reads naturally, with humor or warmth, alone; keep core facts, system rules, character relationships and locked story results unchanged; and introduce no unauthorized setting drift.", zh: "先读完整章，再选这次修订真正需要的原文行范围，然后替换这些范围，范围外的正文保持不动。范围跟着问题走，不按行数硬限：默认只选最小范围；问题落在前后文、一整段对白、一处重复解释、断掉的因果或别扭的衔接上，就把相关范围一起选进来；整场戏或整章表达确实有问题时，可以选到整场或整章。若请求标出检测为机器或疑似的段落，先按已激活 Skill 的修订方法找出每一处读着像机器写的具体原因，在原处对症重写，不是换个说法绕过去。写出来是人物此刻在做什么、看见什么、跟谁说话，不要写成流水账、规则清单或事后推演；事实、数字、人名和事件保持不变。不要为了满足一条审稿意见降低整章的阅读质量：已经自然、有趣、有温度的内容不动；核心事实、系统规则、人物关系和已锁定的剧情结果不变；不引入未经授权的设定漂移。" },
   };
   const deliveries = {

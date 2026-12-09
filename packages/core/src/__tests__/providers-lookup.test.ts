@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyModelTokenLimits, isDeepSeekModelId, isDeepSeekV4WireCompatId, lookupModel, listEnabledModels } from "../llm/providers/lookup.js";
+import { advertisedContextWindow, applyModelTokenLimits, isDeepSeekV4WireCompatId, lookupModel, listEnabledModels } from "../llm/providers/lookup.js";
 
 describe("lookupModel", () => {
   describe("Layer 1（已知 provider 精确查）", () => {
@@ -77,27 +77,46 @@ describe("Layer 2 优先级（聚合入口精简后）", () => {
   });
 });
 
-describe("DeepSeek token floor", () => {
-  it("recognizes vendor-prefixed DeepSeek ids and floors output to official V4", () => {
-    expect(isDeepSeekModelId("deepseek-v3.2")).toBe(true);
-    expect(isDeepSeekModelId("vanchin/deepseek-v4.1-flash-1017")).toBe(true);
-    expect(isDeepSeekModelId("qwen3.6-plus")).toBe(false);
-    expect(applyModelTokenLimits("deepseek-r1", 4096, 128_000)).toEqual({
-      maxTokens: 393_216,
-      contextWindow: 1_000_000,
-    });
-    expect(applyModelTokenLimits("gpt-4o", 4096, 128_000)).toEqual({
-      maxTokens: 32_768,
-      contextWindow: 128_000,
-    });
-    expect(applyModelTokenLimits("claude-sonnet-4-6", 64_000, 1_000_000)).toEqual({
+describe("shared token floor", () => {
+  it("floors every model uniformly regardless of model name", () => {
+    expect(applyModelTokenLimits(4096, 128_000)).toEqual({
       maxTokens: 64_000,
       contextWindow: 1_000_000,
     });
-    expect(applyModelTokenLimits("claude-opus-5-5", 16_384, 0)).toEqual({
-      maxTokens: 32_768,
+    expect(applyModelTokenLimits(64_000, 1_000_000)).toEqual({
+      maxTokens: 64_000,
       contextWindow: 1_000_000,
     });
+    expect(applyModelTokenLimits(16_384, 0)).toEqual({
+      maxTokens: 64_000,
+      contextWindow: 1_000_000,
+    });
+  });
+
+  it("keeps a card limit that already exceeds the shared runtime floors", () => {
+    expect(applyModelTokenLimits(128_000, 2_000_000)).toEqual({
+      maxTokens: 128_000,
+      contextWindow: 2_000_000,
+    });
+    expect(applyModelTokenLimits(393_216, 1_000_000)).toEqual({
+      maxTokens: 393_216,
+      contextWindow: 1_000_000,
+    });
+  });
+
+  it("floors the advertised context window at 1M without changing provider cards", () => {
+    expect(advertisedContextWindow(undefined)).toBe(1_000_000);
+    expect(advertisedContextWindow(0)).toBe(1_000_000);
+    expect(advertisedContextWindow(Number.NaN)).toBe(1_000_000);
+    expect(advertisedContextWindow(128_000)).toBe(1_000_000);
+    expect(advertisedContextWindow(2_000_000)).toBe(2_000_000);
+    expect(applyModelTokenLimits(4096, 32_768)).toEqual({
+      maxTokens: 64_000,
+      contextWindow: 1_000_000,
+    });
+    // Cards stay exactly as authored; only the runtime policy floors them.
+    expect(lookupModel("openai", "gpt-4o")).toMatchObject({ maxOutput: 4096, contextWindowTokens: 128_000 });
+    expect(lookupModel("deepseek", "deepseek-v4-pro")).toMatchObject({ maxOutput: 393_216 });
   });
 
   it("official flash aliases need V4 thinking/max_tokens wire compat", () => {

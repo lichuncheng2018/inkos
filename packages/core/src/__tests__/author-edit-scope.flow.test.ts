@@ -1,5 +1,5 @@
 import {resolveAuthorTextPermission} from '../harness/author-text-permission.js';
-import {createServer} from 'node:http';import {once} from 'node:events';import {mkdtemp,mkdir,rm,readFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {it,expect} from 'vitest';
+import {createServer} from 'node:http';import {once} from 'node:events';import {mkdtemp,mkdir,rm,readFile,readdir} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {it,expect} from 'vitest';
 import {createWorkManifest,saveWorkManifest} from '../harness/work-store.js';import {syncWorkSourceArtifacts} from '../harness/source-sync.js';import {createLLMClient} from '../llm/provider.js';import {PipelineRunner} from '../pipeline/runner.js';import {createArtifactMethodTools} from '../harness/tools/artifact-methods.js';import {executeExplicitCapabilityTool} from '../harness/explicit-action.js';
 import {scriptDialogueScopeRequest,scriptSubjectRequest,locateScriptExchange,scriptDialogueIndex,scriptDialogueEditContract} from '../agents/script-edit-scope.js';
 import {authorTextScopeContract} from '../agents/author-edit-scope.js';
@@ -427,6 +427,18 @@ it('projects repeated edits onto current text and preserves earlier changes outs
   await expect(resolve(second.replace('Protected.','Changed.'))).rejects.toMatchObject({code:'ARTIFACT_EDIT_BASELINE_CONFLICT'});
   const ambiguous=initial.apply({selection_0_text:'First.\n\nProtected.\n\nExtra.\n',selection_1_text:'Last.\n'});
   await expect(resolve(ambiguous)).rejects.toMatchObject({code:'ARTIFACT_EDIT_BASELINE_AMBIGUOUS'});
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+it('stores permissions for chapter artifacts whose IDs come from Chinese file names',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'inkos-cjk-permission-'));
+ const original='第一段。\n\n第二段。\n';
+ const resolve=(artifactId:string)=>resolveAuthorTextPermission({projectRoot:root,workId:'daily-nine-choose-three',artifactId,revisionId:'original',originalContent:original,currentContent:original,authorRequest:'对第一章执行去AI味',select:async()=>({wholeDocument:true,selections:[],reason:'整章。'})});
+ try{
+  const artifactId='0001_妖鼠扑来-我先升了一层-7e00873155';
+  await resolve(artifactId);
+  expect((await readdir(join(root,'.inkos','author-text-permissions','daily-nine-choose-three',artifactId))).some(name=>name.endsWith('.json'))).toBe(true);
+  await expect(resolve('../escape')).rejects.toThrow();
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

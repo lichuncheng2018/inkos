@@ -25,7 +25,7 @@ import {
   runtimeProjectionWrites, type RuntimeStateArtifacts,
 } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
-import { isAuthorDeadlineNote, renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
+import { isAuthorDeadlineNote, partitionMemoNotes, renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { previousChapterTail, renderWriterContext, selectWriterContext } from "../utils/writer-context.js";
 import { readPreviousEndingExcerpt } from "../utils/planning-materials.js";
 import { currentExecutionAuthorRequest, withWorkerAgent } from "../harness/execution-evidence.js";
@@ -70,6 +70,7 @@ export interface SettleChapterStateInput {
   readonly chapterIntent: string;
   readonly contextPackage: ContextPackage;
   readonly validationFeedback?: string;
+  readonly previousSettlement?: { readonly runtimeStateDelta: RuntimeStateDelta; readonly runtimeStateSnapshot?: RuntimeStateSnapshot };
 }
 
 export interface TokenUsage {
@@ -383,6 +384,7 @@ export class WriterAgent extends BaseAgent {
       chapterIntent: input.chapterIntent,
       contextPackage: input.contextPackage,
       validationFeedback: input.validationFeedback,
+      previousSettlement: input.previousSettlement,
       baselineSnapshot: runtimeSnapshot,
       allowNewHooks: input.allowNewHooks,
     });
@@ -422,6 +424,7 @@ export class WriterAgent extends BaseAgent {
     readonly chapterIntent: string;
     readonly contextPackage: ContextPackage;
     readonly validationFeedback?: string;
+    readonly previousSettlement?: { readonly runtimeStateDelta: RuntimeStateDelta; readonly runtimeStateSnapshot?: RuntimeStateSnapshot };
     readonly baselineSnapshot: RuntimeStateSnapshot;
     readonly allowNewHooks?: boolean;
   }): Promise<{
@@ -444,14 +447,18 @@ export class WriterAgent extends BaseAgent {
       params.contextPackage,
       resolvedLang,
     );
+    const previousSettlementBlock = params.validationFeedback && params.previousSettlement
+      ? this.buildPreviousSettlementBlock(params.previousSettlement, params.validationFeedback, params.chapterNumber, resolvedLang)
+      : undefined;
     const userPrompt = buildSettlerUserPrompt({
       chapterNumber: params.chapterNumber,
       title: params.title,
       content: params.content,
       governedControlBlock,
       validationFeedback: params.validationFeedback,
+      previousSettlementBlock,
       language: resolvedLang,
-    }) + `\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n${JSON.stringify({ chapter: params.baselineSnapshot.manifest.lastAppliedChapter, currentState: params.baselineSnapshot.currentState, hooks: params.baselineSnapshot.hooks, allowNewHooks: params.allowNewHooks ?? true })}`;
+    }) +`\n\n## Settlement baseline\nApply the delta to this exact baseline. Existing hook operations may name only its hook IDs. Later projections in retrieved context are references, not the baseline to be mutated.\n${JSON.stringify({ chapter: params.baselineSnapshot.manifest.lastAppliedChapter, currentState: params.baselineSnapshot.currentState, hooks: params.baselineSnapshot.hooks, allowNewHooks: params.allowNewHooks ?? true })}`;
     const knownHookIds = new Set(params.baselineSnapshot.hooks.hooks.map((hook) => hook.hookId));
     const { result, usage } = await this.submitStructured(
       [
@@ -492,6 +499,40 @@ export class WriterAgent extends BaseAgent {
       usage,
     };
   }
+  private buildPreviousSettlementBlock(
+    previousSettlement: { readonly runtimeStateDelta: RuntimeStateDelta; readonly runtimeStateSnapshot?: RuntimeStateSnapshot },
+    validationFeedback: string,
+    chapterNumber: number,
+    language: "zh" | "en",
+  ): string {
+    const referencedIds = new Set(validationFeedback.match(/\b(?:fact|hook)-\d+\b/g) ?? []);
+    const snapshot = previousSettlement.runtimeStateSnapshot;
+    const proposedFacts = snapshot
+      ? snapshot.currentState.facts
+        .map((fact, index) => ({ id: `fact-${index}`, ...fact }))
+        .filter((fact) => fact.sourceChapter === chapterNumber
+          || fact.validFromChapter === chapterNumber
+          || fact.validUntilChapter === chapterNumber - 1
+          || referencedIds.has(fact.id))
+      : undefined;
+    const proposedHooks = snapshot
+      ? snapshot.hooks.hooks
+        .map((hook, index) => ({ id: `hook-${index}`, ...hook }))
+        .filter((hook) => hook.lastAdvancedChapter === chapterNumber
+          || hook.startChapter === chapterNumber
+          || referencedIds.has(hook.id))
+      : undefined;
+
+    const instruction = language === "en"
+      ? "Keep every operation in previousDelta that is not flagged in the reconciliation observations. Fix only the entries flagged there, against the chapter body and the baseline; do not merge distinct categories into existing facts. Submit the complete chapter delta."
+      : "previousDelta 中未被对账观察指出的操作请原样保留；只修正其中被指出的条目，以正文和基线为准，不要把不同类别合并进已有事实。提交完整的本章增量。";
+
+    return `${instruction}\n${JSON.stringify({
+      previousDelta: previousSettlement.runtimeStateDelta,
+      ...(snapshot ? { proposedFacts, proposedHooks } : {}),
+    })}`;
+  }
+
   async saveChapter(
     bookDir: string,
     output: WriteChapterOutput,
@@ -583,9 +624,13 @@ export class WriterAgent extends BaseAgent {
       ? `## Author deadlines for this draft\n${deadlineNotes}`
       : `## 本稿必须守住的作者期限\n${deadlineNotes}`);
     const continuityNotes = memo.notes.split("\n").filter(line => !isAuthorDeadlineNote(line, language)).join("\n").trim();
+    // Limits ("is not", "not yet", "only from chapter N") constrain the plot; handed over
+    // beside the figures they come back as narrator explanations of what is not happening.
+    const notes = isEn ? { facts: continuityNotes, limits: "" } : partitionMemoNotes(continuityNotes);
     const continuity = [
       reference,
-      continuityNotes && `### ${isEn ? "Continuity notes (check only)" : "章纲备注（只核对）"}\n${continuityNotes}`,
+      notes.facts && `### ${isEn ? "Continuity notes (check only)" : "章纲备注（只核对：余额、累计次数这些数字用来保证不写错，不用在正文里报出来）"}\n${notes.facts}`,
+      notes.limits && `### 本章不发生、还没到的事（只约束情节。正文只写实际发生的事，不向读者交代“不是什么、还不能什么、要等到哪天”）\n${notes.limits}`,
     ].filter(Boolean).join("\n\n");
     const approvedOpening = params.approvedOpening?.trim();
     const lengthRequirementBlock = this.buildLengthRequirementBlock(params.lengthSpec, language);
@@ -844,7 +889,7 @@ export function parseChapterDraftText(text: string, chapterNumber?: number, leng
   if (!heading) {
     // The same stray text glued onto the front of the title line with no line break
     const first = lines[start]!.trim();
-    for (const match of first.slice(0, 120).matchAll(/[。.!?！？…”"）)]/gu)) {
+    for (const match of first.slice(0, 120).matchAll(/[。.!?！？…”"）)】』]/gu)) {
       const rest = first.slice(match.index! + 1).trim();
       if (!rest || rest.length > 60 || /[。.!！…]/u.test(rest)) continue;
       const found = recoveryHeading(rest);

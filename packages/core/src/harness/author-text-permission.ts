@@ -5,7 +5,7 @@ import {Value} from '@sinclair/typebox/value';
 import {RetainedLineOperationSchema,type RetainedLineOperation,StoredAuthorTextScopeSchema, authorTextScopeContract, type AuthorTextScope, type AuthorTextEditContract} from '../agents/author-edit-scope.js';
 import {commitAtomicFileSet} from '../utils/atomic-file-set.js';
 import {recordExecutionEvidence} from './execution-evidence.js';
-import {HarnessIdSchema,WorkResourceIdSchema} from './contracts.js';
+import {WorkResourceIdSchema} from './contracts.js';
 import {textOffsetSelectionEditContract,textRangeEditContract,textSelectionEditContract,type TextEditRange} from '../utils/text-range-edits.js';
 import {splitSourceLines} from '../utils/source-text.js';
 import type {Observation} from '../models/observation.js';
@@ -103,7 +103,7 @@ export async function resolveAuthorTextPermission(input:PermissionInput):Promise
   const {projectRoot,workId,artifactId,revisionId,originalContent,currentContent,authorRequest}=input;
   const key=createHash('sha256').update(JSON.stringify({version:input.selectorVersion??1,workId,artifactId,revisionId,originalContent,authorRequest,
     ...(input.observations?.length?{observations:input.observations}:{})})).digest('hex');
-  const permissionDir=join('.inkos','author-text-permissions',WorkResourceIdSchema.parse(workId),HarnessIdSchema.parse(artifactId));
+  const permissionDir=join('.inkos','author-text-permissions',WorkResourceIdSchema.parse(workId),WorkResourceIdSchema.parse(artifactId));
   const relativePath=join(permissionDir,`${key}.json`);
   const step:AuthorScopeStep=async(name,parse,resolve)=>{
     const id=createHash('sha256').update(JSON.stringify([key,name])).digest('hex');

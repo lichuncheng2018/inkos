@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -17,7 +18,34 @@ import { toPosixPath } from "../utils/posix-path.js";
 
 function isLiveProcess(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ESRCH") return false;
+    if (code !== "EPERM" || process.platform !== "win32") return true;
+    return tasklistReportsPid(pid);
+  }
+}
+
+/**
+ * On Windows `process.kill(pid, 0)` can raise EPERM for a pid that no longer
+ * exists, so a stale owner would look alive forever. Ask tasklist, filtered by
+ * pid, and treat any quoted CSV record as a live pid; localized "no tasks" text
+ * is unquoted. Anything ambiguous stays alive.
+ */
+function tasklistReportsPid(pid: number): boolean {
+  const result = spawnSync("tasklist.exe", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 3000,
+  });
+  if (result.error || result.status !== 0) return true;
+  const output = result.stdout;
+  if (typeof output !== "string" || output.trim() === "") return true;
+  // The filter is exact, so a successful run yields either one quoted CSV record
+  // for this pid or unquoted localized "no tasks" text. A quoted record is always
+  // treated as a live pid: a comma inside the image name would otherwise shift the
+  // fields and make a running owner look dead.
+  return output.split(/\r?\n/).some((line) => line.trimStart().startsWith('"'));
 }
 
 export class CreativeEpisodeStore {
@@ -253,7 +281,8 @@ export class CreativeEpisodeStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const episodes = this.db.prepare(`
-        SELECT DISTINCT episode.episode_id AS id, episode.work_id AS workId, episode.status
+        SELECT DISTINCT episode.episode_id AS id, episode.work_id AS workId, episode.status,
+               episode.owner_pid AS ownerPid
         FROM creative_episodes episode
         LEFT JOIN creative_episode_events e ON e.episode_id = episode.episode_id
         WHERE ${matches}
@@ -261,6 +290,7 @@ export class CreativeEpisodeStore {
         readonly id: string;
         readonly workId: string | null;
         readonly status: EpisodeStatus;
+        readonly ownerPid: number | null;
       }>;
 
       const affected = episodes.map((episode) => {
@@ -272,11 +302,14 @@ export class CreativeEpisodeStore {
           uploadedPaths,
         ));
         const hasForeignEvents = events.some((event) => eventHasForeignWork(event, workId));
-        return { ...episode, events, ownedEvents, hasForeignEvents };
+        const concernsWork = episode.workId === workId || ownedEvents.length > 0;
+        return { ...episode, events, ownedEvents, hasForeignEvents, concernsWork };
       });
 
       const active = affected.find((episode) => episode.status === "running"
-        && (episode.workId === workId || episode.ownedEvents.length > 0));
+        && episode.concernsWork
+        && episode.ownerPid
+        && isLiveProcess(episode.ownerPid));
       if (active) {
         throw Object.assign(new Error(`Work "${workId}" has an active creative episode: ${active.id}`), {
           code: "WORK_EPISODE_ACTIVE",
@@ -310,12 +343,22 @@ export class CreativeEpisodeStore {
           deletedEvents++;
         }
 
+        let retainedWorkId = episode.workId;
         if (episode.workId === workId && preserveForeignEpisode) {
           clearWorkBinding.run(episode.id, workId);
+          retainedWorkId = null;
         } else if (episode.workId === null && episode.events.length > 0
           && episode.ownedEvents.length === episode.events.length) {
           deleteEpisode.run(episode.id);
           deletedEpisodes++;
+          continue;
+        }
+
+        // The preflight above already rejected every running episode with a live
+        // owner, so a running episode that survives here belongs to an owner that
+        // is gone and needs no second liveness probe.
+        if (episode.status === "running" && episode.concernsWork) {
+          this.recoverEpisode(episode.id, retainedWorkId, new Date().toISOString(), "episode-owner-exited");
         }
       }
 
@@ -459,38 +502,7 @@ export class CreativeEpisodeStore {
       let recovered = 0;
       for (const row of rows) {
         if (row.ownerPid && isLiveProcess(row.ownerPid)) continue;
-        const seqRow = this.db.prepare(
-          "SELECT COALESCE(MAX(seq), -1) + 1 AS seq FROM creative_episode_events WHERE episode_id = ?",
-        ).get(row.episodeId) as unknown as { readonly seq: number };
-        const event = CreativeEpisodeEventSchema.parse({
-          version: HARNESS_VERSION,
-          episodeId: row.episodeId,
-          seq: seqRow.seq,
-          timestamp: completedAt,
-          type: "episode-failed",
-          workId: row.workId,
-          payload: { reason },
-        });
-        this.db.prepare(`
-          INSERT INTO creative_episode_events (
-            episode_id, seq, timestamp, type, work_id,
-            capability_id, action_id, payload_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          event.episodeId,
-          event.seq,
-          event.timestamp,
-          event.type,
-          event.workId,
-          null,
-          null,
-          JSON.stringify(event.payload),
-        );
-        this.db.prepare(`
-          UPDATE creative_episodes
-          SET status = 'failed', completed_at = ?
-          WHERE episode_id = ? AND status = 'running'
-        `).run(completedAt, row.episodeId);
+        this.recoverEpisode(row.episodeId, row.workId, completedAt, reason);
         recovered++;
       }
       this.db.exec("COMMIT");
@@ -499,6 +511,46 @@ export class CreativeEpisodeStore {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  private recoverEpisode(
+    episodeId: string,
+    workId: string | null,
+    completedAt: string,
+    reason: string,
+  ): void {
+    const seqRow = this.db.prepare(
+      "SELECT COALESCE(MAX(seq), -1) + 1 AS seq FROM creative_episode_events WHERE episode_id = ?",
+    ).get(episodeId) as unknown as { readonly seq: number };
+    const event = CreativeEpisodeEventSchema.parse({
+      version: HARNESS_VERSION,
+      episodeId,
+      seq: seqRow.seq,
+      timestamp: completedAt,
+      type: "episode-failed",
+      workId,
+      payload: { reason },
+    });
+    this.db.prepare(`
+      INSERT INTO creative_episode_events (
+        episode_id, seq, timestamp, type, work_id,
+        capability_id, action_id, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      event.episodeId,
+      event.seq,
+      event.timestamp,
+      event.type,
+      event.workId,
+      null,
+      null,
+      JSON.stringify(event.payload),
+    );
+    this.db.prepare(`
+      UPDATE creative_episodes
+      SET status = 'failed', completed_at = ?
+      WHERE episode_id = ? AND status = 'running'
+    `).run(completedAt, episodeId);
   }
 
   close(): void {

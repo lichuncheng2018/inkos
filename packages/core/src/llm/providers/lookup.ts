@@ -79,37 +79,24 @@ export function isDeepSeekV4WireCompatId(modelId: string): boolean {
   );
 }
 
-export const DEEPSEEK_MAX_OUTPUT = 393_216;
-export const DEEPSEEK_CONTEXT_WINDOW = 1_000_000;
-export const DEFAULT_OUTPUT_FLOOR = 32_768;
+/** Shared runtime floors: every model gets at least this much room to answer. */
 export const UNKNOWN_MODEL_FALLBACK_CONTEXT_WINDOW = 1_000_000;
+const DEFAULT_OUTPUT_FLOOR = 64_000;
 
+/** Invalid/missing advertised window → the shared context floor; higher advertised values are retained. */
 export function advertisedContextWindow(contextWindow: number | undefined): number {
   return typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0
-    ? contextWindow
+    ? Math.max(contextWindow, UNKNOWN_MODEL_FALLBACK_CONTEXT_WINDOW)
     : UNKNOWN_MODEL_FALLBACK_CONTEXT_WINDOW;
 }
 
-export function isDeepSeekModelId(modelId: string): boolean {
-  const id = modelId.toLowerCase();
-  const bareId = id.includes("/") ? id.slice(id.lastIndexOf("/") + 1) : id;
-  return bareId.startsWith("deepseek");
-}
-
-export function applyModelTokenLimits(modelId: string, maxTokens: number, contextWindow: number): {
+export function applyModelTokenLimits(maxTokens: number, contextWindow: number): {
   readonly maxTokens: number;
   readonly contextWindow: number;
 } {
-  const resolvedWindow = advertisedContextWindow(contextWindow);
-  if (isDeepSeekModelId(modelId)) {
-    return {
-      maxTokens: Math.max(maxTokens, DEEPSEEK_MAX_OUTPUT),
-      contextWindow: Math.max(resolvedWindow, DEEPSEEK_CONTEXT_WINDOW),
-    };
-  }
   return {
     maxTokens: Math.max(maxTokens, DEFAULT_OUTPUT_FLOOR),
-    contextWindow: resolvedWindow,
+    contextWindow: advertisedContextWindow(contextWindow),
   };
 }
 

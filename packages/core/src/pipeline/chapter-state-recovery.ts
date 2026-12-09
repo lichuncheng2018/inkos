@@ -30,6 +30,8 @@ export interface SettlementRetryParams {
   readonly oldState: string;
   readonly oldHooks: string;
   readonly originalValidation: ValidationResult;
+  readonly initialOutput?: WriteChapterOutput;
+  readonly maxAttempts?: number;
   readonly authorityContext?: StateValidationAuthorityContext;
   readonly previousProjection?: RuntimeStateSnapshot;
   readonly language: LengthLanguage;
@@ -53,75 +55,104 @@ export type SettlementRetryResult =
 export async function reconcileChapterStateAfterReview(
   params: SettlementRetryParams,
 ): Promise<SettlementRetryResult> {
-  params.logWarn?.({
-    zh: `状态投影需要对账，正在仅重算第${params.chapterNumber}章结算层`,
-    en: `State projection needs reconciliation; recalculating settlement for chapter ${params.chapterNumber}`,
-  });
+  const maxAttempts = Math.max(1, params.maxAttempts ?? 3);
+  let currentOutput = params.initialOutput;
+  let currentValidation = params.originalValidation;
+  let previousSignatures: string | undefined;
 
-  const retryOutput = await params.writer.settleChapterState({
-    book: params.book,
-    bookDir: params.bookDir,
-    chapterNumber: params.chapterNumber,
-    title: params.title,
-    content: params.content,
-    allowReapply: true,
-    baselineChapter: params.baselineChapter,
-    baselineSnapshot: params.previousProjection,
-    allowNewHooks: params.allowNewHooks,
-    chapterIntent: params.reducedControlInput.chapterIntent,
-    contextPackage: params.reducedControlInput.contextPackage,
-    validationFeedback: buildStateReconciliationFeedback(
-      params.originalValidation.observations,
-      params.language,
-    ),
-  });
-
-  let retryValidation: ValidationResult;
-  try {
-    retryValidation = await params.validator.validate(
-      params.content,
-      params.chapterNumber,
-      params.oldState,
-      retryOutput.updatedState,
-      params.oldHooks,
-      retryOutput.updatedHooks,
-      params.language,
-      withStateProjectionContext(params.authorityContext,params.previousProjection,retryOutput.runtimeStateSnapshot),
-    );
-  } catch (error) {
-    const validation = unavailableStateValidation(error);
-    return {
-      kind: "unresolved",
-      output: retryOutput,
-      validation,
-      observations: validation.observations,
-    };
-  }
-
-  if (retryValidation.observations.length > 0) {
-    params.logWarn?.({
-      zh: `状态校验重试后，第${params.chapterNumber}章仍有 ${retryValidation.observations.length} 条观察`,
-      en: `State validation retry still reports ${retryValidation.observations.length} observation(s) for chapter ${params.chapterNumber}`,
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    params.logWarn?.(attempt === 1 ? {
+      zh: `状态投影需要对账，正在仅重算第${params.chapterNumber}章结算层`,
+      en: `State projection needs reconciliation; recalculating settlement for chapter ${params.chapterNumber}`,
+    } : {
+      zh: `状态投影对账第${attempt}次尝试，仍在重算第${params.chapterNumber}章结算层`,
+      en: `State projection reconciliation attempt ${attempt}; still recalculating settlement for chapter ${params.chapterNumber}`,
     });
-    for (const observation of retryValidation.observations) {
-      params.logger?.warn(`  [${observation.code}] ${observation.summary}`);
-    }
-  }
 
-  if (retryValidation.consistent && !retryValidation.reconciliationRequired) {
-    return {
-      kind: "reconciled",
-      output: retryOutput,
-      validation: retryValidation,
-    };
+    const retryOutput = await params.writer.settleChapterState({
+      book: params.book,
+      bookDir: params.bookDir,
+      chapterNumber: params.chapterNumber,
+      title: params.title,
+      content: params.content,
+      allowReapply: true,
+      baselineChapter: params.baselineChapter,
+      baselineSnapshot: params.previousProjection,
+      allowNewHooks: params.allowNewHooks,
+      chapterIntent: params.reducedControlInput.chapterIntent,
+      contextPackage: params.reducedControlInput.contextPackage,
+      previousSettlement: currentOutput?.runtimeStateDelta ? {
+        runtimeStateDelta: currentOutput.runtimeStateDelta,
+        runtimeStateSnapshot: currentOutput.runtimeStateSnapshot,
+      } : undefined,
+      validationFeedback: buildStateReconciliationFeedback(
+        currentValidation.observations,
+        params.language,
+      ),
+    });
+
+    let retryValidation: ValidationResult;
+    try {
+      retryValidation = await params.validator.validate(
+        params.content,
+        params.chapterNumber,
+        params.oldState,
+        retryOutput.updatedState,
+        params.oldHooks,
+        retryOutput.updatedHooks,
+        params.language,
+        withStateProjectionContext(params.authorityContext, params.previousProjection, retryOutput.runtimeStateSnapshot),
+      );
+    } catch (error) {
+      const validation = unavailableStateValidation(error);
+      return {
+        kind: "unresolved",
+        output: retryOutput,
+        validation,
+        observations: validation.observations,
+      };
+    }
+
+    if (retryValidation.observations.length > 0) {
+      params.logWarn?.({
+        zh: `状态校验重试后，第${params.chapterNumber}章仍有 ${retryValidation.observations.length} 条观察`,
+        en: `State validation retry still reports ${retryValidation.observations.length} observation(s) for chapter ${params.chapterNumber}`,
+      });
+      for (const observation of retryValidation.observations) {
+        params.logger?.warn(`  [${observation.code}] ${observation.summary}`);
+      }
+    }
+
+    if (retryValidation.consistent && !retryValidation.reconciliationRequired) {
+      return {
+        kind: "reconciled",
+        output: retryOutput,
+        validation: retryValidation,
+      };
+    }
+
+    const signatures = JSON.stringify([
+      retryValidation.observations
+        .filter((observation) => observation.assessment === undefined || observation.assessment === "issue")
+        .map((observation) => `${observation.code}:${observation.summary}`)
+        .sort(),
+      JSON.stringify(retryOutput.runtimeStateDelta ?? null),
+    ]);
+    if (attempt < maxAttempts && previousSignatures !== undefined && previousSignatures === signatures) {
+      break;
+    }
+    previousSignatures = signatures;
+
+    currentOutput = retryOutput;
+    currentValidation = retryValidation;
   }
 
   return {
     kind: "unresolved",
-    output: retryOutput,
-    validation: retryValidation,
-    observations: retryValidation.observations.length > 0
-      ? retryValidation.observations
+    output: currentOutput!,
+    validation: currentValidation,
+    observations: currentValidation.observations.length > 0
+      ? currentValidation.observations
       : [unresolvedStateObservation(params.language)],
   };
 }

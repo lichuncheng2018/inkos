@@ -124,31 +124,50 @@ describe("built-in long-form skills by audience", () => {
     expect(settler!.resources.map((resource) => resource.path)).toEqual(["references/state-projection.md"]);
 
     const writerVoice = skillBodyForAudience(voice.body, "writer");
-    expect(writerVoice).toContain("## 语言与叙述");
-    expect(writerVoice).toContain("允许省略主语");
-    expect(writerVoice).toContain("## 节奏与爽点");
-    expect(writerVoice).toContain("### 作者亲写《先买卡》节选");
-    expect(writerVoice).toContain("### 作者确认的自动修炼段落");
+    expect(writerVoice).toContain("## 作者原文");
+    expect(writerVoice).toContain("### 我的个人文风要求");
+    expect(writerVoice).toContain("我没有什么小说写作经验");
     expect(writerVoice).not.toContain("## 审稿与修订");
     // Settlement records facts plainly; the author voice has nothing to tell it.
-    expect(skillBodyForAudience(voice.body, "settler")).not.toContain("## 语言与叙述");
+    expect(skillBodyForAudience(voice.body, "settler")).not.toContain("## 作者原文");
     const reviewerVoice = skillBodyForAudience(voice.body, "reviewer");
     expect(reviewerVoice).toContain("## 审稿与修订");
     expect(reviewerVoice).toContain("真正需要处理的是");
     expect(reviewerVoice).toContain("先按整场阅读效果判断");
     for (const audience of ["writer", "reviser", "reviewer"]) {
       const body = skillBodyForAudience(voice.body, audience);
-      expect(body).toContain("句式、段长服从意思和阅读节奏");
+      // The author's own words and all four examples go only to the prose and review roles.
+      expect(body).toContain("张椿承又看了一眼面板，突破了？这才过去多久？？");
+      expect(body).toContain("这一觉睡到了天亮，青木诀一直在运转，以后不用刻意修炼了。");
+      expect(body).toContain("八块就八块，不过能保命，这花得值。");
+      expect(body).toContain("敛息术已经选了两次，不知道到第三次是什么效果。");
+      expect(body).toContain("剧情负责爽，人物负责代入，文字负责把事情讲清楚。");
       expect(body).not.toContain("一段陈述正文只在段末放一个句号");
-      expect(body).toContain("普通交接可以转述");
-      expect(body).toContain("不是一套引号、面板或数字规范");
+      expect(body).toContain("这不是一套面板或数字规范");
     }
     const plannerVoice = skillBodyForAudience(voice.body, "planner");
-    expect(plannerVoice).toContain("一章可以围绕一件要紧事，也可以连续推进多个相互关联的有效事件");
+    expect(plannerVoice).toContain("普通事情简要交代，关键变化和它带来的收益要充分兑现");
+    expect(plannerVoice).toContain("章界自然");
     expect(plannerVoice).not.toContain("普通正文每段最多80字");
     expect(plannerVoice).not.toContain("半角直双引号");
-    expect(plannerVoice).not.toContain("### 作者亲写《先买卡》节选");
-    expect(writerVoice).toContain("念头从人物的经历和当下处境里来");
+    expect(plannerVoice).not.toContain("## 作者原文");
+    expect(plannerVoice).not.toContain("张椿承又看了一眼面板");
+  });
+
+  it("keeps the author's original wording and examples out of planning and settlement", async () => {
+    const { skills } = await loadAvailableAgentSkills({ projectRoot: "" });
+    const voice = skills.find((skill) => skill.id === "inkos-author-style")!;
+
+    for (const audience of ["planner", "settler"] as const) {
+      const body = skillBodyForAudience(voice.body, audience);
+      expect(body).not.toContain("### 我的个人文风要求");
+      expect(body).not.toContain("八块就八块，不过能保命，这花得值。");
+      expect(body).not.toContain("## 审稿与修订");
+    }
+    // Only the reviewer and reviser read the review-only section.
+    expect(skillBodyForAudience(voice.body, "reviser")).toContain("## 审稿与修订");
+    expect(skillBodyForAudience(voice.body, "writer")).not.toContain("## 审稿与修订");
+    expect(skillBodyForAudience(voice.body, "planner")).not.toContain("## 审稿与修订");
   });
 
   it("leaves the check for a chapter told at one even temperature to the reviewer", async () => {

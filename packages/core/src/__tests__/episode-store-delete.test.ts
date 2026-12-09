@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { HARNESS_VERSION } from "../harness/contracts.js";
 import { CreativeEpisodeStore } from "../harness/episode-store.js";
@@ -99,6 +100,30 @@ describe("CreativeEpisodeStore.deleteForWork", () => {
     expect(() => store.requireEpisode("upload-episode")).toThrow();
     expect(store.requireEpisode("other-upload-episode").workId).toBeNull();
     expect(store.listEvents("other-upload-episode")).toHaveLength(1);
+  });
+
+  it("recovers a stale running shared episode while preserving foreign events and unrelated running episodes", async () => {
+    const store = await createStore();
+    store.create(episode("shared-episode", "alpha", "running"));
+    store.append({ episodeId: "shared-episode", workId: "alpha", type: "action-completed", payload: {} });
+    store.append({ episodeId: "shared-episode", workId: "beta", type: "action-completed", payload: { workId: "beta" } });
+    store.create(episode("unrelated-episode", "beta", "running"));
+    store.append({ episodeId: "unrelated-episode", workId: "beta", type: "action-completed", payload: {} });
+
+    const db = new DatabaseSync(join(roots[roots.length - 1], ".inkos", "harness.sqlite"));
+    db.prepare("UPDATE creative_episodes SET owner_pid = NULL WHERE episode_id = ?").run("shared-episode");
+    db.close();
+
+    expect(store.deleteForWork("alpha")).toEqual({ deletedEpisodes: 0, deletedEvents: 1 });
+    expect(store.requireEpisode("shared-episode")).toMatchObject({ status: "failed", workId: null });
+    expect(store.listEvents("shared-episode").map((event) => event.workId)).toEqual(["beta", null]);
+    expect(store.listEvents("shared-episode").at(-1)).toMatchObject({
+      type: "episode-failed",
+      workId: null,
+      payload: { reason: "episode-owner-exited" },
+    });
+    expect(store.requireEpisode("unrelated-episode").status).toBe("running");
+    expect(store.listEvents("unrelated-episode")).toHaveLength(1);
   });
 
   it("refuses to delete a running work episode without changing it", async () => {

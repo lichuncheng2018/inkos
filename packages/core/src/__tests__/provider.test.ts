@@ -1199,7 +1199,39 @@ describe("createLLMClient with providers lookup", () => {
       apiKey: "test",
       baseUrl: "https://middleman.example/v1",
     }));
-    expect(client.defaults.maxTokens).toBe(32_768);
+    expect(client.defaults.maxTokens).toBe(64_000);
+  });
+
+  it("withLLMModel resolves the same shared budgets as createLLMClient", async () => {
+    const { createLLMClient, withLLMModel } = await import("../llm/provider.js");
+    const { LLMConfigSchema } = await import("../models/project.js");
+    const config = LLMConfigSchema.parse({
+      provider: "openai",
+      service: "custom",
+      model: "gpt-4o",
+      apiKey: "test",
+      baseUrl: "https://middleman.example/v1",
+    });
+    const budgets = (client: ReturnType<typeof createLLMClient>) => ({
+      id: client._piModel?.id,
+      name: client._piModel?.name,
+      contextWindow: client._piModel?.contextWindow,
+      maxTokens: client._piModel?.maxTokens,
+      defaultMaxTokens: client.defaults.maxTokens,
+    });
+
+    for (const model of ["claude-sonnet-4-6", "deepseek-v4-pro", "unregistered-fixture-model"]) {
+      const fresh = createLLMClient({ ...config, model });
+      const switched = withLLMModel(createLLMClient(config), model);
+      expect(budgets(switched)).toEqual(budgets(fresh));
+    }
+
+    // Transport and credentials survive the switch.
+    const switched = withLLMModel(createLLMClient(config), "claude-sonnet-4-6");
+    expect(switched._apiKey).toBe("test");
+    expect(switched._piModel?.baseUrl).toBe("https://middleman.example/v1");
+    expect(switched.defaults.maxTokens).toBe(64_000);
+    expect(switched._piModel?.maxTokens).toBe(64_000);
   });
 
   it("百炼请求带上 DashScope 内容审核 disable 头", async () => {
@@ -1257,10 +1289,10 @@ describe("createLLMClient with providers lookup", () => {
     expect(client._piModel?.contextWindow).toBe(1_000_000);
   });
 
-  it("任意 DeepSeek 模型 id 都拉到官方 V4 输出上限", async () => {
+  it("任意模型 id 统一走 64000 输出下限", async () => {
     const { createLLMClient } = await import("../llm/provider.js");
     const { LLMConfigSchema } = await import("../models/project.js");
-    for (const model of ["deepseek-v3.2", "vanchin/deepseek-r1", "deepseek-chat"]) {
+    for (const model of ["deepseek-v3.2", "vanchin/deepseek-r1", "made-up-gateway-model-xyz"]) {
       const client = createLLMClient(LLMConfigSchema.parse({
         provider: "openai",
         service: "custom",
@@ -1268,13 +1300,13 @@ describe("createLLMClient with providers lookup", () => {
         apiKey: "test",
         baseUrl: "https://middleman.example/v1",
       }));
-      expect(client.defaults.maxTokens, model).toBe(393_216);
-      expect(client._piModel?.maxTokens, model).toBe(393_216);
+      expect(client.defaults.maxTokens, model).toBe(64_000);
+      expect(client._piModel?.maxTokens, model).toBe(64_000);
       expect(client._piModel?.contextWindow, model).toBe(1_000_000);
     }
   });
 
-  it("未知 model 走 32768 输出下限", async () => {
+  it("未知 model 走 64000 输出下限", async () => {
     const { createLLMClient } = await import("../llm/provider.js");
     const { LLMConfigSchema } = await import("../models/project.js");
     const client = createLLMClient(LLMConfigSchema.parse({
@@ -1284,8 +1316,8 @@ describe("createLLMClient with providers lookup", () => {
       apiKey: "test",
       baseUrl: "https://middleman.example/v1",
     }));
-    expect(client.defaults.maxTokens).toBe(32_768);
-    expect(client._piModel?.maxTokens).toBe(32_768);
+    expect(client.defaults.maxTokens).toBe(64_000);
+    expect(client._piModel?.maxTokens).toBe(64_000);
   });
 
   it("B7: kimiCodingPlan 的 kimi-k2.5 走 API 时 piModel.id 是 deploymentName (k2p5)", async () => {

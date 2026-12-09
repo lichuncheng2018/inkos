@@ -11,7 +11,7 @@ import {CHAPTER_CANON,CHAPTER_MOMENTUM,CHAPTER_OUTCOME,CHAPTER_TIMELINE,Continui
 import {createLLMClient} from '../llm/provider.js';
 import {TurnArtifactDeliveries} from '../agent/turn-completion.js';
 import {ActionResultSchema} from '../harness/contracts.js';
-import {fixtureCausality,fixtureToolCalls,isReviewReadback} from './tool-call-fixtures.js';
+import {fixtureToolCalls,isReviewReadback} from './tool-call-fixtures.js';
 import {resolveOperationEvidence} from '../harness/operation-receipts.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 
@@ -37,7 +37,7 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
     response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
       tool_calls: fixtureToolCalls(name, timeline ? { assessment: "resolved", summary: name, sourceRefs: [current, before],
         sameSceneEventPairs: [{ previousDayLine: 1, severalDaysBackLine: 3 }] }
-        : name === 'submit_chapter_causality' ? fixtureCausality() : { summary: name, observations: findings }, name, body.messages),
+        : { summary: name, observations: findings }, name, body.messages),
     } }] }));
   });
   server.listen(0, "127.0.0.1");
@@ -49,7 +49,7 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
     const result = await new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() }).auditChapter("", draft, 2, undefined, {
       language: "zh", contextPackage: { chapter: 2, selectedContext: [] }, autonomous: true, publication: { previousChapter: preceding },
     });
-    expect([...calls.keys()]).toEqual(["submit_chapter_review", "submit_chapter_causality", "submit_chapter_timeline"]);
+    expect([...calls.keys()]).toEqual(["submit_chapter_review", "submit_chapter_timeline"]);
     expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain(preceding);
     expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain('retrospectiveLines');
     expect(result.observations).toContainEqual(expect.objectContaining({
@@ -63,15 +63,103 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
   }
 }, 20000);
 
+it("does not pause production when a model pairs time references that were never supplied", async () => {
+  const preceding = "周二下午，她亲手把蓝盒送进值班室。";
+  // Both markers sit on one line, so neither reference group receives it.
+  const draft = "周三一早，她走到值班室。\n\n昨晚她又想起前几天送进去的蓝盒。";
+  const current = { sourceId: "chapter-2", startLine: 3, endLine: 3 };
+  const before = { sourceId: "chapter-1", startLine: 1, endLine: 1 };
+  const calls = new Map<string, unknown[]>();
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const name = body.tools[0].function.name;
+    const timeline = name === "submit_chapter_timeline";
+    const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
+    const findings = [
+      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+      observe(CHAPTER_MOMENTUM, "resolved", [current]),
+    ];
+    if (!isReviewReadback(body.messages)) calls.set(name, body.messages);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
+      tool_calls: fixtureToolCalls(name, timeline ? { assessment: "resolved", summary: name, sourceRefs: [current, before],
+        sameSceneEventPairs: [{ previousDayLine: 1, severalDaysBackLine: 3 }] }
+        : { summary: name, observations: findings }, name, body.messages),
+    } }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const port = (server.address() as { port: number }).port;
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+      apiKey: "fixture", baseUrl: `http://127.0.0.1:${port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+    const result = await new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() }).auditChapter("", draft, 2, undefined, {
+      language: "zh", contextPackage: { chapter: 2, selectedContext: [] }, autonomous: true, publication: { previousChapter: preceding },
+    });
+    expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain("sameSceneEventPairs 设为 []");
+    expect(result.observations).toContainEqual(expect.objectContaining({ code: CHAPTER_TIMELINE, assessment: "resolved" }));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, 20000);
+
+it("names the valid reference lines when a same-scene pair cites a line outside both groups", async () => {
+  const preceding = "周二下午，她亲手把蓝盒送进值班室。";
+  const draft = "周三一早，她想起昨天送进去的蓝盒。\n\n她走到值班室。\n\n三天前她亲自把蓝盒送到这里。";
+  const current = { sourceId: "chapter-2", startLine: 3, endLine: 3 };
+  const before = { sourceId: "chapter-1", startLine: 1, endLine: 1 };
+  const errors: string[] = [];
+  let timelineCalls = 0;
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const name = body.tools[0].function.name;
+    const timeline = name === "submit_chapter_timeline";
+    const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
+    const findings = [
+      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+      observe(CHAPTER_MOMENTUM, "resolved", [current]),
+    ];
+    if (timeline) {
+      timelineCalls += 1;
+      const last = body.messages.filter((message: { role: string }) => message.role === "tool").at(-1);
+      if (last?.content) errors.push(String(last.content));
+    }
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
+      tool_calls: fixtureToolCalls(name, timeline ? { assessment: "resolved", summary: name, sourceRefs: [current, before],
+        sameSceneEventPairs: timelineCalls === 1 ? [{ previousDayLine: 1, severalDaysBackLine: 2 }] : [] }
+        : { summary: name, observations: findings }, name, body.messages),
+    } }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const port = (server.address() as { port: number }).port;
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+      apiKey: "fixture", baseUrl: `http://127.0.0.1:${port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+    const result = await new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() }).auditChapter("", draft, 2, undefined, {
+      language: "zh", contextPackage: { chapter: 2, selectedContext: [] }, autonomous: true, publication: { previousChapter: preceding },
+    });
+    expect(timelineCalls).toBe(2);
+    expect(errors.join("\n")).toContain('"/sameSceneEventPairs/0/severalDaysBackLine"');
+    expect(errors.join("\n")).toContain('"allowedValues":[5]');
+    expect(result.observations).toContainEqual(expect.objectContaining({ code: CHAPTER_TIMELINE, assessment: "resolved" }));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, 20000);
+
 it('reviews a native chapter against its episode baseline and prevents delivery while its scope finding is unresolved',async()=>{
  const root=await mkdtemp(join(tmpdir(),'inkos-chapter-scope-'));const inputs:any[]=[];
  const server=createServer(async(req,res)=>{
   const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const name=body.tools[0].function.name;
-  if(name==='submit_chapter_causality'){
-   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,fixtureCausality(3),'causality',body.messages)}}]}));
-   return;
-  }
   const input=body.messages.filter((m:any)=>m.role==='user'&&m.content.startsWith('{')).map((m:any)=>JSON.parse(m.content)).find((m:any)=>m.comparison);
   if(!isReviewReadback(body.messages))inputs.push(input);
   const observation={code:'FIXTURE_EDIT_SCOPE',category:'scope',assessment:inputs.length===1?'issue':'resolved',summary:'Fixture scope assessment against before/current source.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1},{sourceId:input.comparison.sourceId,startLine:1,endLine:1}]};
@@ -103,6 +191,46 @@ it('reviews a native chapter against its episode baseline and prevents delivery 
   expect(inputs).toHaveLength(2);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 },20000);
+
+it("requests the sourced review at 32768 and caps it at the client model maximum", async () => {
+  const draft = "Nora opens the gallery.\n\nShe checks the clock.\n";
+  const current = { sourceId: "chapter-1", startLine: 1, endLine: 1 };
+  const observed: number[] = [];
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const name = body.tools[0].function.name;
+    if (name === "submit_chapter_review" && !isReviewReadback(body.messages)) observed.push(body.max_tokens);
+    const observe = (code: string) => ({ code, assessment: "resolved", summary: code, sourceRefs: [current] });
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
+      tool_calls: fixtureToolCalls(name, { summary: name, observations: [
+        observe(CHAPTER_CANON), observe(CHAPTER_OUTCOME), observe(CHAPTER_MOMENTUM),
+      ] }, name, body.messages),
+    } }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const port = (server.address() as { port: number }).port;
+    const audit = (maxTokens: number) => {
+      const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+        apiKey: "fixture", baseUrl: `http://127.0.0.1:${port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+      // A low-cap model: the doubled review budget must not exceed the client maximum.
+      (client.defaults as { maxTokens: number }).maxTokens = maxTokens;
+      return new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() }).auditChapter("", draft, 1, undefined, {
+        language: "en", contextPackage: { chapter: 1, selectedContext: [] },
+      });
+    };
+    await audit(65_536);
+    await audit(8_192);
+    expect(observed).toEqual([32_768, 8_192]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, 20000);
 
 it('keeps batch review findings on their own chapter and clears them after that chapter is repaired and reviewed',async()=>{
  const root=await mkdtemp(join(tmpdir(),'inkos-batch-review-'));

@@ -120,8 +120,10 @@ export const ProjectConfigSchema = z.object({
   researchSearch: ResearchSearchConfigSchema,
   modelOverrides: z.record(z.string(), ModelOverrideValueSchema).optional(),
   chapterQuality: z.object({
+    /** @deprecated Read-only legacy switch; the first-chapter blind review was removed. */
     openingReviewEnabled: z.boolean().optional(),
     maxReplans: z.number().int().min(0).max(3).optional(),
+    /** @deprecated Read-only legacy limit; the first-chapter blind review was removed. */
     maxOpeningRevisions: z.number().int().min(0).max(3).optional(),
   }).strict().optional(),
   daemon: z.object({

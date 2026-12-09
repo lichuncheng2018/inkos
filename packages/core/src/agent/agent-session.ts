@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { actionFailureFacts } from "../harness/action-observation.js";
 import { Agent } from "@mariozechner/pi-agent-core";
 import { preserveToolArgumentTypes } from "./tool-arguments.js";
+import { assertWithinConfirmedChapterRange, confirmedChapterRange, type ConfirmedChapterRange } from "./chapter-production-scope.js";
 import { createTurnCompletionTool, TurnArtifactDeliveries, TURN_COMPLETION_GUIDANCE, TURN_COMPLETION_TOOL, type TurnCompletion } from "./turn-completion.js";
 import {RequestDeliveryLedger,interpretDeliveryRequirements,createDeliveryRequirementsTool,REQUEST_DELIVERY_TOOL,type RequestDeliveryState} from './request-delivery.js';
 import type { AgentEvent, AgentMessage } from "@mariozechner/pi-agent-core";
@@ -215,6 +216,8 @@ interface CachedAgent {
   activeActions: number;
   hasDelivery: boolean;
   deliveryFailed: boolean;
+  /** Set per request: the range a host-confirmed write_chapters already covered. */
+  confirmedChapterRange?: ConfirmedChapterRange;
   artifactDeliveries: TurnArtifactDeliveries;
   requestDelivery: RequestDeliveryLedger;
   persistDelivery: ()=>Promise<void>;
@@ -798,7 +801,7 @@ const AGENT_INPUT_RESERVE_TOKENS = 8_192;
 
 export function agentOutputBudget(model: Model<Api>): number {
   const advertised = typeof model.maxTokens === "number" && model.maxTokens > 0 ? model.maxTokens : 4096;
-  const limits = applyModelTokenLimits(model.id, advertised, advertisedContextWindow(model.contextWindow));
+  const limits = applyModelTokenLimits(advertised, model.contextWindow ?? 0);
   const transportOverhead = Math.max(2048, Math.floor(limits.contextWindow * 0.05));
   const room = Math.max(4096, limits.contextWindow - transportOverhead - AGENT_INPUT_RESERVE_TOKENS);
   return Math.min(limits.maxTokens, room);
@@ -806,7 +809,7 @@ export function agentOutputBudget(model: Model<Api>): number {
 
 export function agentContextBudget(model: Model<Api>): number {
   const advertisedMax = typeof model.maxTokens === "number" && model.maxTokens > 0 ? model.maxTokens : 4096;
-  const limits = applyModelTokenLimits(model.id, advertisedMax, advertisedContextWindow(model.contextWindow));
+  const limits = applyModelTokenLimits(advertisedMax, model.contextWindow ?? 0);
   const reservedOutput = agentOutputBudget(model);
   const transportOverhead = Math.max(2048, Math.floor(limits.contextWindow * 0.05));
   return Math.max(AGENT_INPUT_RESERVE_TOKENS, limits.contextWindow - reservedOutput - transportOverhead);
@@ -966,7 +969,11 @@ async function runAgentSessionUnlocked(
     requestedSkills: config.requestedSkills,
     disabledSkills: config.disabledSkills,
   });
-  const model = resolveModel(config.model);
+  const resolvedModel = resolveModel(config.model);
+  const model = {
+    ...resolvedModel,
+    ...applyModelTokenLimits(resolvedModel.maxTokens ?? 0, resolvedModel.contextWindow ?? 0),
+  };
   const requestedModelIdentity = `${agentModelIdentity(model)}|stream:${config.stream ?? true}|proxy:${config.proxyUrl ?? ""}`;
   const allowSystemFileRead = config.allowSystemFileRead ?? envFlagEnabled(process.env.INKOS_AGENT_ALLOW_SYSTEM_READ, false);
   const suppressProductionTools = config.suppressProductionTools ?? false;
@@ -1222,7 +1229,12 @@ async function runAgentSessionUnlocked(
       ...(config.resumeAction ? { resumeAfterAction: true } : {}),
     });
     const agent = new Agent({
-      beforeToolCall: preserveToolArgumentTypes,
+      beforeToolCall: async (context) => {
+        await preserveToolArgumentTypes(context);
+        // The Agent is cached across requests; read the per-request range from the session state.
+        assertWithinConfirmedChapterRange(cached?.confirmedChapterRange, context.toolCall.name, context.args);
+        return undefined;
+      },
       toolExecution: 'sequential',
       initialState: {
         model,
@@ -1443,6 +1455,7 @@ async function runAgentSessionUnlocked(
   cached.completedPlayScene = undefined;
   cached.turnCompletion = undefined;
   cached.hasDelivery = config.resumeAction?.result.status === "success";
+  cached.confirmedChapterRange = confirmedChapterRange(config.resumeAction);
   cached.deliveryFailed = false;
   cached.artifactDeliveries = artifactDeliveries;
   cached.requestDelivery = requestDelivery;

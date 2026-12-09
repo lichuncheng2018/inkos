@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import {readFileSync} from 'node:fs';
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {ComposerAgent} from '../agents/composer.js';
@@ -25,15 +25,13 @@ import {createReviseChapterTool,createWriteChaptersTool, resolveWriteNextToolPar
 import {executeExplicitCapabilityTool} from '../harness/explicit-action.js';
 import {actionFailureFacts} from '../harness/action-observation.js';
 import {buildExportArtifact} from '../interaction/export-artifact.js';
-import {CHAPTER_CAUSALITY,ContinuityAuditor} from '../agents/continuity.js';
+import {ContinuityAuditor} from '../agents/continuity.js';
 import {ReviserAgent} from '../agents/reviser.js';
 import {StateValidatorAgent} from '../agents/state-validator.js';
 import {withExecutionEvidence} from '../harness/execution-evidence.js';
-import {fixtureCausality,fixtureToolCalls} from './tool-call-fixtures.js';
+import {fixtureToolCalls} from './tool-call-fixtures.js';
 import {createHash} from 'node:crypto';
 import {savePersistedPlan} from '../pipeline/persisted-governed-plan.js';
-import * as openingReviewModule from '../pipeline/opening-review.js';
-import {chapterOpeningHash} from '../utils/chapter-opening.js';
 
 describe("long-form harness mini-flow", () => {
   const roots: string[] = [];
@@ -41,16 +39,6 @@ describe("long-form harness mini-flow", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-  });
-
-  // Chapter one is blind-reviewed as a complete chapter by default; individual tests override this.
-  beforeEach(() => {
-    vi.spyOn(openingReviewModule, 'reviewChapterOpening').mockImplementation(async (_ctx, content) => {
-      const finding = { assessment: 'strong' as const, evidence: content.slice(0, 10), reason: 'The chapter holds together.' };
-      return { contentHash: chapterOpeningHash(content, 'en'), verdict: 'pass' as const, summary: 'Reads as one complete chapter.',
-        reading: finding,
-        checks: { naturalness: finding, immersion: finding, voice: finding, premise: finding, payoff: finding, momentum: finding, prose: finding } };
-    });
   });
 
   it('publishes each completed chapter before a later chapter in the same batch fails',async()=>{
@@ -211,11 +199,6 @@ describe("long-form harness mini-flow", () => {
     const server=createServer(async(req,res)=>{
       const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));const body=JSON.parse(Buffer.concat(chunks).toString());
       const name=body.tools[0].function.name;
-      if(name==='submit_chapter_causality'){
-        res.writeHead(200,{'Content-Type':'application/json'});
-        res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,fixtureCausality(2),'causality',body.messages)}}]}));
-        return;
-      }
       const jsonMessages=body.messages.filter((m:{role:string;content:unknown})=>m.role==='user'&&typeof m.content==='string'&&m.content.startsWith('{')).map((m:{content:string})=>JSON.parse(m.content));
       const checks=jsonMessages.find((v:{reviewQuestions?:Record<string,string>})=>v.reviewQuestions)?.reviewQuestions;
       seen.push(checks??{});
@@ -236,15 +219,14 @@ describe("long-form harness mini-flow", () => {
       const review=await runner.reviewChapter(bookId,1);
       expect(feedback).toContain('REVIEW_QUESTIONS_UNANSWERED');
       expect(Object.keys(seen[0]!).sort()).toEqual(['COUNT','ROOM']);
-      expect(review.observations).toMatchObject([{code:'COUNT',assessment:'issue',targetHash},{code:'ROOM',assessment:'resolved',targetHash},
-        {code:CHAPTER_CAUSALITY,assessment:'resolved',targetHash}]);
+      expect(review.observations).toMatchObject([{code:'COUNT',assessment:'issue',targetHash},{code:'ROOM',assessment:'resolved',targetHash}]);
       expect((await state.loadChapterIndex(bookId))[0]!.observations).toEqual(review.observations);
       const chapter=(w:typeof initial)=>w.artifacts.find(a=>a.kind==='chapter')!.currentRevisionId;
       expect(chapter(await loadWorkManifest(root,bookId))).toBe(chapter(initial));
       const corrected=await publish(prose.replace('a pair of','three'));expect(chapter(corrected)).not.toBe(chapter(initial));
       await runner.reviewChapter(bookId,1);
       expect(seen.at(-1)).toEqual({});
-      expect((await state.loadChapterIndex(bookId))[0]!.observations).toMatchObject([{code:CHAPTER_CAUSALITY,assessment:'resolved'}]);
+      expect((await state.loadChapterIndex(bookId))[0]!.observations).toEqual([]);
     } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   },20000);
 
@@ -345,8 +327,7 @@ describe("long-form harness mini-flow", () => {
       const name=settlementFixtureTool(body);
       const delta=chapterOutput(1).runtimeStateDelta!;
       const {chapter:_chapter,...summary}=delta.chapterSummary!;
-      const result=name==='submit_chapter_causality'?fixtureCausality()
-        :name==='submit_chapter_review'?{summary:'Reviewed the chapter.',observations:[
+      const result=name==='submit_chapter_review'?{summary:'Reviewed the chapter.',observations:[
           {code:'DEPARTURE',assessment:'issue',category:'quality',summary:'Clarify the departure.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1}]},
         ]}:{factOps:delta.factOps,hookOps:delta.hookOps,chapterSummary:summary,postSettlement:'The witness leaves.'};
       calls++;res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,result,'settle-'+calls,body.messages)}}]}));
@@ -402,7 +383,7 @@ describe("long-form harness mini-flow", () => {
       expect((await state.loadChapterIndex('replay')).map(c=>c.number)).toEqual([1]);
       expect(await readFile(planPath)).toEqual(plan);
       expect(composer.mock.calls.map(([request])=>request.chapterNumber)).toEqual([1,1,1,1,1]);
-      expect(calls).toBe(5);
+      expect(calls).toBe(4);
     }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   },20000);
 
