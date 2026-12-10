@@ -10,6 +10,7 @@ import { createSettlementToolSchema, normalizeSettlementSubmission, validateSett
 import { readBookRules } from "./rules-reader.js";
 import { readChapterHeading } from "../utils/chapter-splitter.js";
 import { stripLeadingThinkBlock } from "../llm/think-tag-stripper.js";
+import { stripLeadingAssistantCommentary } from "../utils/assistant-commentary.js";
 import { runWorkerAgent } from "../agent/worker-agent.js";
 import type { LLMMessage } from "../llm/provider.js";
 import type { ChapterIntent, ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -670,14 +671,14 @@ export class WriterAgent extends BaseAgent {
         ? `## 连续性备查｜不是正文清单\n用这些事实核对人物的选择、时序、资源和结果能否成立。当前行动确实受规则限制、读者需要知道才能看懂利害，或作者明确要求展示时，再把条件写进正文。核对过程留在写作环节。\n\n${continuity}`
         : "",
       previousTail
-        ? `## 上一章结尾\n本章从这里接着往下写：时间、地点和人物手上的事要接得上。这段已经写过，不要复述。\n\n${previousTail}`
+        ? `## 上一章结尾\n本章从这里接着往下写：时间、地点和人物手上的事要接得上。这段已经写过，不要复述。口吻照「文风来源」写，不跟着这段的写法走。\n\n${previousTail}`
         : "",
       this.buildChapterContextBlock(params.externalContext, language),
       params.autonomous
         ? `## 候选故事走向\n${memo.task}`
         : `## 本章正文任务\n按本章章纲完成会改变剧情状态的必写事件和当章结果，写法须符合作者设定和已发生的事实。其他章节的情节只用于了解因果和埋伏笔，不提前兑现。若必写事件的前置条件、事实或时序无法同时满足，或者不注水、不挪动受保护事件就无法满足硬性篇幅，只输出一行：CHAPTER_PLAN_CONFLICT: <具体冲突，最多500字>；不要在正文里夹带此标记。\n\n${memo.task}`,
       params.autonomous
-        ? "从真正改变局面的动作起笔，写到主角作出选择并取得可感知的结果。普通事务可以略过，章尾随故事自然收束。"
+        ? "从真正改变局面的动作起笔，写到主角作出选择并取得可感知的结果。普通事务一两句带过，力气留给爽点和有人在场的戏，章尾停在让人想点下一章的地方。"
         : "场面和对白由你组织。写出当章结果落地，以及它给视角人物带来的变化。例行步骤简写，读者已看过的事需要向人交代时一句带过。收在结果或它带来的具体选择上。字数范围适用于全章。",
       params.planCorrection ? `## 重写须解决的章纲偏差\n${params.planCorrection}` : "",
       approvedOpening ? `## 已认可的开篇\n提交整章时以这段正文开头，从它的末尾顺写，略过已经发生的事件。\n\n${approvedOpening}` : "",
@@ -856,7 +857,9 @@ ${selectedContext || "- none"}\n`;
 
 /** Split a plain-text draft into its numbered heading title and prose; title is absent when the draft has no heading. */
 export function parseChapterDraftText(text: string, chapterNumber?: number, lengthSpec?: LengthSpec): { readonly title?: string; readonly content: string } {
-  const unfenced = stripLeadingThinkBlock(text).replace(/\r\n?/g, "\n").trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1");
+  const unfenced = stripLeadingAssistantCommentary(
+    stripLeadingThinkBlock(text).replace(/\r\n?/g, "\n").trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1"),
+  );
   const lines = unfenced.split("\n");
   const unwrap = (line: string) => line.trim().replace(/^\*\*(.+)\*\*$/u, "$1");
   const recoveryHeading = (line: string, afterColon = false) => {

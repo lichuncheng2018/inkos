@@ -142,6 +142,18 @@ describe("reviser plain-text prose channel", () => {
     expect(result.revisedContent).toBe("掌柜的把秤一撂。\n\n“就这些？”\n\n他把铜钱往桌上一拍。\n\n“三枚，一个子儿不少。”\n\n门外有人咳了一声。\n");
   });
 
+  it("drops the model's remark about its own task when it is glued to the replacement prose", async () => {
+    const selected = "这段要改。";
+    const original = `开头。\n\n${selected}\n\n结尾。\n`;
+    const requests = serve([text("我会按长篇修订和本书文风处理这一处。先读取并选定整场原文范围。这次修改只动这一段。他把铜钱往桌上一拍。")]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "zh", contextPackage: context, targetText: selected, proseChannel: "text",
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(result.revisedContent).toBe("开头。\n\n他把铜钱往桌上一拍。\n\n结尾。\n");
+  });
+
   it("binds several marked passages to their ranges and drops surrounding lines handed back", async () => {
     const original = [
       "第一段写得像一份清单，逐条列出规矩。",
@@ -167,6 +179,24 @@ describe("reviser plain-text prose channel", () => {
       "“还剩七文。”他把钱袋系紧。",
       "结尾这一段也照原样留着，不许改动。",
     ].join("\n") + "\n");
+  });
+
+  it("refuses a model-selected repair that takes over most of the chapter and uses the narrowed selection", async () => {
+    const lines = ["甲段照旧。", "乙段照旧。", "丙段要改。", "丁段照旧。", "戊段照旧。", "己段照旧。"];
+    const original = lines.join("\n") + "\n";
+    const requests = serve([
+      toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 1, endLine: 6 }] }),
+      toolCall("submit_chapter_edit_ranges", { ranges: [{ startLine: 3, endLine: 3 }] }),
+      text("丙段改好了。"),
+    ]);
+    const result = await reviser().reviseChapter("/tmp", original, 1, [], "spot-fix", undefined, {
+      language: "zh", contextPackage: context, proseChannel: "text", maxRangeShare: 0.5,
+    });
+
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[0]!.tools)).toContain("at most 50% of the chapter's non-empty lines");
+    expect(JSON.stringify(requests[1]!.messages)).toContain("focused repair, not a rewrite");
+    expect(result.revisedContent).toBe(["甲段照旧。", "乙段照旧。", "丙段改好了。", "丁段照旧。", "戊段照旧。", "己段照旧。"].join("\n") + "\n");
   });
 
   it("lets cleanup omit a fully cited redundant passage and preserves neighboring lines", async () => {

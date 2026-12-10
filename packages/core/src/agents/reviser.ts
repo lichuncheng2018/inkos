@@ -19,6 +19,7 @@ import { ChapterRewriteToolSchema } from "./reviser-tool.js";
 import {chapterDocumentBody} from '../utils/chapter-document.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 import {sourceLineBodies,splitSourceLines} from '../utils/source-text.js';
+import { stripLeadingAssistantCommentary } from "../utils/assistant-commentary.js";
 import { renderNarrativeSelectedContext } from "../utils/narrative-control.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import type { LLMMessage, LLMResponse } from "../llm/provider.js";
@@ -91,6 +92,12 @@ export class ReviserAgent extends BaseAgent {
        */
       readonly keepNearestLength?: boolean;
       readonly proseChannel?: ProseChannel;
+      /**
+       * Upper bound on the share of the chapter's non-empty lines that a
+       * model-selected spot-fix may take. Above it the reviser is rewriting
+       * the chapter in its own voice instead of repairing the cited passages.
+       */
+      readonly maxRangeShare?: number;
     },
   ): Promise<ReviseOutput> {
     if (!options) throw new Error("Reviser requires governed context and language.");
@@ -212,7 +219,7 @@ export class ReviserAgent extends BaseAgent {
     const outputBudget = Math.min(this.ctx.client.defaults.maxTokens, Math.max(8192, Math.ceil((options.lengthSpec?.target ?? chapterContent.length) * 4) + 8192));
     const nearestSpec = options.keepNearestLength ? options.lengthSpec : undefined;
     const output = scoped
-      ? await this.submitSpotFix(messages, chapterContent, outputBudget, options.lengthSpec,options.targetLines??options.targetText??(operationBound?undefined:plannedRanges),options.onCandidate,authorized,mode==='spot-fix',nearestSpec,channel==="text"?options.language:undefined,options.cleanupQuotes)
+      ? await this.submitSpotFix(messages, chapterContent, outputBudget, options.lengthSpec,options.targetLines??options.targetText??(operationBound?undefined:plannedRanges),options.onCandidate,authorized,mode==='spot-fix',nearestSpec,channel==="text"?options.language:undefined,options.cleanupQuotes,options.maxRangeShare)
       : channel === "text"
         ? await this.writeRewrite(messages, outputBudget, options.language, options.lengthSpec, body, nearestSpec, revisionTemperature(mode), options.onCandidate)
         : await this.submitRewrite(messages, outputBudget, options.lengthSpec,body,nearestSpec,revisionTemperature(mode),options.onCandidate);
@@ -236,6 +243,7 @@ export class ReviserAgent extends BaseAgent {
     nearestSpec?: LengthSpec,
     textLanguage?: "zh" | "en",
     cleanupQuotes?: readonly string[],
+    maxRangeShare?: number,
   ): Promise<ReviseOutput> {
     let planUsage={promptTokens:0,completionTokens:0,totalTokens:0};
     let contract:ReturnType<typeof textRangeEditContract>|ReturnType<typeof textSelectionEditContract>|ReturnType<typeof authorTextScopeContract>;
@@ -251,9 +259,14 @@ export class ReviserAgent extends BaseAgent {
     else{
     const plan=await this.submitStructured(messages,{
       name:'submit_chapter_edit_ranges',label:'Select chapter edit ranges',
-      description:'Select the non-overlapping inclusive source line ranges this request actually needs, having read the whole chapter. Default to the smallest ranges; widen to the related context when the problem spans it, and to the scene or the chapter when the problem is that large. Do not submit prose and do not select passages unrelated to the findings.',
+      description:'Select the non-overlapping inclusive source line ranges this request actually needs, having read the whole chapter. Default to the smallest ranges; widen to the related context when the problem spans it, and to the scene or the chapter when the problem is that large. Do not submit prose and do not select passages unrelated to the findings.'
+        +(maxRangeShare===undefined?'':` This is a focused repair of a chapter that stays in its writer's voice: the ranges together may take at most ${Math.round(maxRangeShare*100)}% of the chapter's non-empty lines.`),
       parameters:Type.Object({ranges:Type.Array(TextEditRangeSchema,{minItems:1})},{additionalProperties:false}),
-      validate:result=>{textRangeEditContract(originalChapter,result.ranges);return result;},
+      validate:result=>{
+        textRangeEditContract(originalChapter,result.ranges);
+        assertRangeShare(originalChapter,result.ranges,maxRangeShare);
+        return result;
+      },
     },{maxTokens:Math.min(maxTokens,4096),professionalGuidance:false});
     planUsage=plan.usage;
     contract=authorized?narrowAuthorTextPermission(originalChapter,authorized,plan.result.ranges):textRangeEditContract(originalChapter,plan.result.ranges);
@@ -453,6 +466,19 @@ export class ReviserAgent extends BaseAgent {
   }
 }
 
+/** A spot-fix that selects most of the chapter is a rewrite; the host refuses it and says how much it may take. */
+function assertRangeShare(chapter: string, ranges: readonly TextEditRange[], maxShare: number | undefined): void {
+  if (maxShare === undefined) return;
+  const lines = splitSourceLines(chapter);
+  const filled = (from: number, to: number) => lines.slice(from - 1, to).filter((line) => line.trim()).length;
+  const total = filled(1, lines.length);
+  const selected = ranges.reduce((sum, range) => sum + filled(range.startLine, range.endLine), 0);
+  if (total === 0 || selected / total <= maxShare) return;
+  throw Object.assign(new Error(
+    `The selected ranges cover ${selected} of the chapter's ${total} non-empty lines. This is a focused repair, not a rewrite: select at most ${Math.floor(total * maxShare)} non-empty lines, namely the passages the findings cite and only the neighbouring lines needed to join them. Every other paragraph stays as written.`,
+  ), { code: "CHAPTER_EDIT_SCOPE_TOO_WIDE" });
+}
+
 type SourceSpan = { readonly field: string; readonly content: string; readonly start: number; readonly canOmit?: boolean };
 type ReplacementBudget = { readonly countingMode: LengthSpec["countingMode"]; readonly minimum: number; readonly maximum?: number };
 
@@ -571,7 +597,8 @@ function bindRangeReplies(
   language: "zh" | "en",
   lenient = false,
 ): { readonly replacements: Record<string, string>; readonly kept: readonly number[] } {
-  const text = reply.replace(/\r\n?/g, "\n").trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1");
+  // What the model says about its own task is not replacement prose.
+  const text = stripLeadingAssistantCommentary(reply.replace(/\r\n?/g, "\n").trim().replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1"));
   const marked = new Map<number, string[]>();
   const unmarked: string[] = [];
   let current = unmarked;
@@ -614,7 +641,7 @@ function bindRangeReplies(
       ?? [];
     const before = nearbyLines(source.slice(0, span.start), -2);
     const after = nearbyLines(source.slice(span.start + span.content.length), 2);
-    const paragraphs = lines.map((line) => line.trim()).filter(Boolean);
+    const paragraphs = stripLeadingAssistantCommentary(lines.join("\n")).split("\n").map((line) => line.trim()).filter(Boolean);
     if (span.canOmit !== undefined && paragraphs.some(line => line.includes(OMIT_PASSAGE))) {
       if (span.canOmit && paragraphs.length === 1 && paragraphs[0] === OMIT_PASSAGE) return [span.field, ""] as const;
       if (!lenient) throw proseRejection("WORKER_RESULT_INVALID", language, "Return the necessary prose for this passage.", "请交回这一处仍需保留的正文。");

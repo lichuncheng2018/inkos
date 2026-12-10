@@ -52,7 +52,7 @@ Give readers the details they need to follow the action, understand a choice or 
 - Prefer concrete verbs, observable reactions, distinct voices, and readable paragraph rhythm over narrator conclusions, repeated hedges, decorative description, or synchronized crowd reactions.
 - When the result the chapter has been building toward arrives, give it the most room: show it happening in front of the viewpoint character. Give their response room when it lets the reader feel what changed in their life, understand them better, or follow their next choice. When a cheat, system or helper does the work, stay with the result they can perceive. Follow a gain, cost or next choice only when the result creates one. Skip routine follow-through when the next meaningful moment is clear.
 - When several events of one kind fall in a chapter, play out the first or the weightiest and fold the rest together, keeping the one thing that differs in each. The character's response moves on each time instead of repeating in the same sentence shape.
-- Stop the chapter where its content has naturally run out, rather than aiming for a particular kind of last line. Show the after-effect of major payoffs before starting another escalation cycle.
+- End the chapter once its content has run out, on something the reader wants to follow into the next one: a question about to be answered, a plan just formed, a gain not yet used. Do not summarise the chapter or invent danger to make suspense. Show the after-effect of major payoffs before starting another escalation cycle.
 - Sentences in the memo, the references and the Skills supply information; the prose says it in its own words. Planning terms and rule-book wording become what this character would say to this person in this situation.
 
 ### 中文正文
@@ -63,7 +63,7 @@ Give readers the details they need to follow the action, understand a choice or 
 - 一句围绕一个阅读重点，因果相接的动作和即时反应可以连写。用具体动词写清动作、过程和结果，等待、犹豫和持续状态按当场需要表达，不硬补主语或“了”，也不把连贯的意思拆成碎句。副词、转折词和说话提示有实际作用就留，删去重复前文的修饰或总结：动作和对话已经把意思演出来，段尾就不再补一句感悟、比喻或结论替读者确认。
 - 写清决定结果的动作。结果还需要点明、人物也能确认时，用常用词直说。能从动作或对白看明白的事，不再用旁白或心声解释。人物还拿不准，或这一幕有意留悬念时，写他眼下观察到的变化。
 - 戏写在当场。展开的一场可以是人与人交锋，也可以是人物面对功法、环境或自身局限。写人物遇到什么、怎么应对，对方或环境有什么变化。规矩、价钱、名额和期限可以从眼下用得着的物件或对话里带出来。读者少了某条信息就看不懂当前行动时，才用一句常用的话补上。
-- 危险解除或拿到结果后，只在结果确实带来得失、态度或下一步选择时才写。只细写会影响这些变化、显出人物性情或留下有效线索的收尾动作。收拾、问路、例行汇报能一句带过，接得上就跳过。章尾不必刻意卡在结果或新压力上：写到这里觉得内容差不多了，就自然停下。
+- 危险解除或拿到结果后，只在结果确实带来得失、态度或下一步选择时才写。只细写会影响这些变化、显出人物性情或留下有效线索的收尾动作。收拾、问路、例行汇报能一句带过，接得上就跳过。章尾在内容差不多的地方收，停在读者想往下看的东西上，比如一个马上要揭晓的问题、一个刚冒出来的打算、一样刚到手还没用上的东西；不总结本章，不替人物感慨以后的日子，也不为了悬念硬造险情。
 - 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。遇到瓶颈、突破、悟法、首次施展、关键斗法或必须承担代价的选择时，写清实际所得和决定结果的那一步动作，写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：买卖时说价钱，只有钱够不够会影响他的选择时，才提手里有多少。正文不列算式，同一笔钱不换个口径再报一遍；资料里的台账只用来核对，不搬进正文。
 - 细节要专属于此时此地此人。写人和环境时，写能看出处境的具体东西：物件的磨损和价钱、人物手上正在做的事。一处写准胜过三处泛写。
 - 一场戏跟着同一个视角人物走，写他此刻能察觉或已经知道的事。不能把章纲里的信息当作人物已经知道的事，也不替他断定别人的心思或还没发生的结果。有依据的判断可以写，未证实的事保留为猜测。换视角用清楚的场景或段落边界交代，叙述口吻依作品约定。让人物的出身、职业和性格决定他先注意什么、怎么下判断。精明的人先看成色和价钱，谨慎的人先看退路。前世经历只在贴切处化成一句判断或比方，一个场景一两处即可。

@@ -37,6 +37,11 @@ describe("parseChapterDraftText", () => {
     expect(parseChapterDraftText("他点头。第3章要怎么写，他不知道。\n\n门开了。")).toEqual({ content: "他点头。第3章要怎么写，他不知道。\n\n门开了。" });
   });
 
+  it("drops a remark about the writing task that precedes untitled prose", () => {
+    expect(parseChapterDraftText("好的，以下是修订后的正文：\n门外有人敲门。")).toEqual({ content: "门外有人敲门。" });
+    expect(parseChapterDraftText("我会按本书文风修订这一场。第五天天还没亮，他就醒了。\n\n面板刷新了。")).toEqual({ content: "第五天天还没亮，他就醒了。\n\n面板刷新了。" });
+  });
+
   it("keeps the last version when the chapter is written twice under the same heading", () => {
     const first = "他推开门。".repeat(50);
     const second = "他走进屋里。".repeat(50);

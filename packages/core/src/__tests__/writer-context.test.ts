@@ -113,6 +113,41 @@ describe("writer context view", () => {
     expect(rendered).toContain("传承只能由主角本人触发");
   });
 
+  it("recognises numbered and combined voice headings and leaves the planner's working proposal out", () => {
+    const intent = [
+      "# 创书文档",
+      "## 3. 视角", "第三人称贴近陈平。",
+      "## 4. 文风、章名与爽点节奏", "人物说人话。",
+      "# 章纲",
+      "## 第1章：钥匙", "陈平用养气丹换到柴房钥匙。",
+      "## 第2章：他的语言天赋", "富商会说出暗号。",
+      "# 十、连续性资料",
+      "## 1. 每日台账", "每章结算后台账本。",
+    ].join("\n");
+    const scoped = selectWriterContext([
+      entry("story/author_intent.md", intent, "protected"),
+      entry("story/snapshots/1/production_plan.json", "{\"remainingStage\":\"第九章才揭晓的底牌\"}", "protected"),
+    ], { chapterNumber: 1, memo, hasStructuredBookRules: true });
+    const excerpt = scoped.direction[0]!.excerpt!;
+    expect(excerpt).toContain("第三人称贴近陈平。");
+    expect(excerpt).toContain("人物说人话。");
+    expect(excerpt).toContain("陈平用养气丹换到柴房钥匙。");
+    expect(excerpt).not.toMatch(/暗号|后台账本/u);
+    expect(Object.values(scoped).flat().map((item) => item.source)).not.toContain("story/snapshots/1/production_plan.json");
+    expect(renderWriterContext(scoped, "zh")).not.toContain("底牌");
+  });
+
+  it("leaves out a numbered volume section assigned to later chapters when the brief is not indexed", () => {
+    const source = [
+      "全书用第三人称。",
+      "## 2. 第一卷：入门（第1—50章）", "杂役院里站稳脚跟。",
+      "## 3. 第二卷：外出（第51—100章）", "暗线交给千帆商会。",
+    ].join("\n");
+    const direction = selectWriterContext([entry("story/author_intent.md", source)], { chapterNumber: 3, memo }).direction[0]?.excerpt;
+    expect(direction).toContain("杂役院里站稳脚跟。");
+    expect(direction).not.toContain("千帆商会");
+  });
+
   const entries = [
     entry("runtime/chapter_memo", "memo text"),
     entry("story/style_guide.md", "style text"),

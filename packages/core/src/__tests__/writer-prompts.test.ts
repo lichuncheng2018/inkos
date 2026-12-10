@@ -13,7 +13,10 @@ const book = {
 describe("writer system prompt scope", () => {
   it("uses natural, readable prose guidance for chapter writing", () => {
     const prompt = buildWriterSystemPrompt(book, null, "", "", "zh");
-    expect(prompt).toContain("用本书已经确立的口吻写自然、好读的通俗小说");
+    expect(prompt).toContain("按下面「文风来源」取定的口吻写好读的连载网文");
+    expect(prompt).toContain("这一章不跟着平");
+    expect(prompt).toContain("章末停在让人想点下一章的地方");
+    expect(prompt).not.toContain("不要靠加感叹号、语气词或心理描写字数来制造情绪");
     expect(prompt).toContain("快节奏靠略过低价值的日常过程，不靠把所有句子越写越短");
     expect(prompt).toContain("人物不能提前知道章纲里的事");
     expect(prompt).toContain("继承记忆不等于已经适应新的生活");

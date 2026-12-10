@@ -41,6 +41,14 @@ export function withChapterDraftEvidence<T>(task: () => T): T {
   return context ? storage.run({ ...context, baselineWork: null }, task) : task();
 }
 
+/** A step the host starts on its own, such as the repair after an automatic review, is not
+ * what the author asked for. Keep the episode's logs and Work, but do not hand that step the
+ * author's request ("写下一章") as the target it must carry out. */
+export function withoutExecutionAuthorRequest<T>(task: () => T): T {
+  const context = storage.getStore();
+  return context?.authorRequest === undefined ? task() : storage.run({ ...context, authorRequest: undefined }, task);
+}
+
 export function currentExecutionProfile(): WorkProfile | undefined { return storage.getStore()?.profile; }
 export function currentExecutionWork(): WorkManifest | null { return storage.getStore()?.work ?? null; }
 /** The current user's request, independent of an agent's task paraphrase. */

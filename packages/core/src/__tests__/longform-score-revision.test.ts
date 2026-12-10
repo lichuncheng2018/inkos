@@ -41,6 +41,10 @@ describe("longform high-score generation and revision path", () => {
     expect(getPlannerMemoSystemPrompt("zh")).toContain("不要求每份所得都紧接着被使用");
     expect(getPlannerMemoSystemPrompt("zh")).toContain("不强行追加期待");
     expect(getPlannerMemoSystemPrompt("zh")).not.toContain("最后一拍只留下下一件");
+    // Autonomous planning: dealings with other people become a scene, not one line in a solo chapter.
+    expect(getPlannerMemoSystemPrompt("zh", true)).toContain("排成一场有人在场的戏");
+    expect(getPlannerMemoSystemPrompt("zh", true)).toContain("也不为凑戏另加反派、冲突或无关的人");
+    expect(getPlannerMemoSystemPrompt("zh", true)).toContain("刚冒出一个让人想往下看的盼头");
     expect(getPlannerMemoSystemPrompt("en")).toContain("do not turn it into a fixed sequence of aim, resistance, sensation, insight and cost");
     expect(getPlannerMemoSystemPrompt("en")).toContain("First set the chapter goal");
     expect(getPlannerMemoSystemPrompt("en")).toContain("Events should advance the goal, obstruct it");

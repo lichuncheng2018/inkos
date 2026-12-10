@@ -27,6 +27,10 @@ export interface WriterContextView {
 const DIRECTION_SOURCES = new Set(["story/author_intent.md", "story/current_focus.md"]);
 /** Rendered by the writer prompt itself: the memo block, the style guide and the book rules. */
 const WRITER_OWNED_SOURCES = new Set(["runtime/chapter_memo", "story/style_guide.md", "story/book_rules.md"]);
+/** The planner's working proposal for the unwritten story. The memo carries what the writer needs from it; the rest is later plans the prose must not anticipate. */
+const PRODUCTION_PLAN_SOURCE = /^story\/snapshots\/\d+\/production_plan\.json$/u;
+/** Headings under which a creation brief says how the book is told, however the author numbered or combined them. */
+const VOICE_HEADING = /视角|基调|文风|口吻|语言|爽[点感]|\b(?:voice|style|tone|point of view)\b/iu;
 
 export function selectWriterContext(
   entries: ReadonlyArray<ContextEntry>,
@@ -44,7 +48,7 @@ export function selectWriterContext(
   };
   for (const entry of entries) {
     const source = entry.source;
-    if (WRITER_OWNED_SOURCES.has(source) || source.startsWith("runtime/previous_chapter#")) continue;
+    if (WRITER_OWNED_SOURCES.has(source) || source.startsWith("runtime/previous_chapter#") || PRODUCTION_PLAN_SOURCE.test(source)) continue;
     if (source === "story/author_intent.md" && entry.excerpt) {
       view.direction.push({ ...entry, excerpt: chapterDirection ?? authorIntentForChapter(entry.excerpt, task.chapterNumber) });
     } else if (DIRECTION_SOURCES.has(source)) view.direction.push(entry);
@@ -76,15 +80,22 @@ function chapterAuthorExcerpt(text: string, chapterNumber: number): string | und
   const headings = [...text.matchAll(/^ {0,3}(#{1,6})[ \t]+(.+)$/gmu)];
   const chapterCards: string[] = [];
   const voice: string[] = [];
+  // A captured section already includes its sub-headings.
+  let coveredUntil = 0;
   for (const [index, heading] of headings.entries()) {
+    if (heading.index! < coveredUntil) continue;
     const title = heading[2]!.trim().replace(/^\d+\.[ \t]+/u, "");
     const range = headingChapterRange(title);
-    const chapterCard = /^(?:第\s*\d|chapters?\s+\d)/iu.test(title)
-      && range?.start === chapterNumber && range.end === chapterNumber;
-    const voiceSection = /^(?:叙事视角|叙事基调|文风(?:约定|指南)?|narrative (?:voice|point of view)|style guide|voice)$/iu.test(title);
+    // A heading that opens with a chapter number belongs to that chapter or chapter range.
+    const scoped = range !== undefined && /^(?:第\s*\d|chapters?\s+\d)/iu.test(title);
+    const chapterCard = range !== undefined && scoped && range.start <= chapterNumber && chapterNumber <= range.end;
+    // A chapter card titled after its subject ("第5章：他的语言天赋") is not a voice section.
+    const voiceSection = !scoped && VOICE_HEADING.test(title);
     if (!chapterCard && !voiceSection) continue;
     const next = headings.slice(index + 1).find(candidate => candidate[1]!.length <= heading[1]!.length);
-    (chapterCard ? chapterCards : voice).push(text.slice(heading.index, next?.index).trim());
+    const end = next?.index ?? text.length;
+    (chapterCard ? chapterCards : voice).push(text.slice(heading.index, end).trim());
+    coveredUntil = end;
   }
   if (!chapterCards.length || !voice.length) return undefined;
   const tone = text.split(/\r?\n/u).find(line => /^\|\s*(?:叙事基调|文风|narrative tone)\s*\|/iu.test(line));
@@ -326,7 +337,8 @@ function authorIntentForChapter(text: string, chapterNumber: number): string {
     if (!heading) return excludedLevel === undefined;
     const level = heading[1]!.length;
     if (excludedLevel !== undefined && level > excludedLevel) return false;
-    const title = heading[2]!.trim();
+    // "## 3. 第二卷：……（第51—100章）" is scoped to its chapters like the unnumbered form.
+    const title = heading[2]!.trim().replace(/^\d+\.[ \t]+/u, "");
     const scopedTitle = /^(?:第\s*\d|chapters?\s+\d)/iu.test(title)
       || /^第[一二三四五六七八九十\d]+卷[：:].*[（(]第\s*\d/u.test(title);
     const range = scopedTitle ? headingChapterRange(title) : undefined;

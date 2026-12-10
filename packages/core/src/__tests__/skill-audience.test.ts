@@ -147,7 +147,8 @@ describe("built-in long-form skills by audience", () => {
     }
     const plannerVoice = skillBodyForAudience(voice.body, "planner");
     expect(plannerVoice).toContain("普通事情简要交代，关键变化和它带来的收益要充分兑现");
-    expect(plannerVoice).toContain("章界自然");
+    expect(plannerVoice).toContain("章尾留盼头");
+    expect(plannerVoice).toContain("有人在场的事排成戏");
     expect(plannerVoice).not.toContain("普通正文每段最多80字");
     expect(plannerVoice).not.toContain("半角直双引号");
     expect(plannerVoice).not.toContain("## 作者原文");

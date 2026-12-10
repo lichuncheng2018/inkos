@@ -2,7 +2,7 @@ import { produceAutonomousChapter } from "./autonomous-chapter.js";
 import { productionPlanPath, productionStateHash, readProductionPlan, type ProductionPlan } from "./production-plan.js";
 import {withWorkMutationScope} from "../utils/work-mutation-scope.js";
 import {resolveChapterLengthRequest} from '../agents/chapter-length-request.js';
-import {currentExecutionAuthorRequest, recordExecutionEvidence, withChapterDraftEvidence} from '../harness/execution-evidence.js';
+import {currentExecutionAuthorRequest, recordExecutionEvidence, withChapterDraftEvidence, withoutExecutionAuthorRequest} from '../harness/execution-evidence.js';
 import {chapterRevisionCandidate, removeChapterCandidate} from './chapter-revision-candidate.js';
 import { AsyncLocalStorage } from "node:async_hooks";
 import {readPinnedParentCanon} from "../harness/parent-canon.js";
@@ -1959,13 +1959,17 @@ export class PipelineRunner {
             const editScope = targetLines?.length ? { targetLines } : { targetText };
             let revised: { revisedContent: string; tokenUsage?: TokenUsageSummary; degraded?: string };
             try {
-              revised = await new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
+              // The author asked for the chapter; this repair is the host's own step. Handed "写下一章" as its
+              // authority, the reviser wrote the next chapter instead of the replacement passages.
+              revised = await withoutExecutionAuthorRequest(() => new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
                 bookDir, draft.content, chapterNumber, issues, "spot-fix", book.genre, {
                   language: pipelineLang, chapterTitle: draft.title, instruction, ...editScope, contextPackage: protectedContext,
                   // The chapter's own bounds still govern a focused repair.
                   lengthSpec, proseChannel: "text",
+                  // The chapter stays its writer's: only a finding that needs the scenes replanned may take most of it.
+                  ...(issues.some(item => item.code === "story-structure") ? {} : { maxRangeShare: 0.5 }),
                 },
-              );
+              ));
             } catch (error) {
               // A focused revision that cannot run must not throw away a draft that already passed review.
               this.throwIfOperationAborted();
