@@ -1,3 +1,14 @@
+/** Keep dedicated title sections together, but only take relevant lines from general rules. */
+export function chapterNamingNotes(text: string): string[] {
+  const naming = /章名|章节名|章节标题|章标题/u;
+  return text.split(/(?=^ {0,3}#{1,6}[ \t]+)/mu).flatMap(section => {
+    const lines = section.split(/\r?\n/u);
+    const first = lines[0] ?? "";
+    if (/^ {0,3}#{1,6}[ \t]+/u.test(first) && naming.test(first)) return [section.trim()];
+    return lines.filter(line => naming.test(line));
+  });
+}
+
 export function chapterTitleGuidance(language: "zh" | "en" = "zh"): string {
   return language === "en"
     ? `## Chapter titles
@@ -7,7 +18,8 @@ Show enough of the situation and stakes to make the reader anticipate a discover
 Keep the title clear and economical. Read it on its own in the table of contents: if the point of interest is unclear or it could fit almost any chapter, choose something more specific. Promise only what this chapter actually advances or pays off, without borrowing a later chapter's climax or delaying this chapter's result to manufacture suspense.`
     : `## 章名
 作者明确指定的章名原样使用，已定的命名风格照用。大纲里的暂名只作参考。
-从本章实际展开的事件里挑最值得点开的具体看点：有价值的发现、利益冲突、意外选择或已经发生的获得。适合时用信息差建立期待：读者先看见人物尚未发现的价值或危险；读者与主角知道底牌，对手仍在误判；或一个反常事实让人追问缘由。按本章事件选合适的一种，不强套固定模板。
-让标题露出足够的处境与利害，使读者期待发现、应对或兑现。核心设定、金手指卖点和已公开事实可以直说；决定性的隐藏身份、谜底和反转答案留给正文。不用“原来是他”“惊天秘密”等空话代替具体看点，也不要求正文故意隐瞒视角人物已经明白的事实。
-章名清楚、精练，把它放到目录里单独读一遍：看不出有什么值得点开，或换到别章也成立，就选更具体的事。只承诺本章确实推进或兑现的内容，不借后章高潮做标题，也不为吊胃口拖延本章该有的成果。`;
+没有另定风格时，默认用网文章名。挑本章最让人想点开的一幕，试试人物对白、主角心里的吐槽，或把到手的好处和从前的难处摆在一起。轻松处让人会心一笑，紧张处就让人捏把汗，不硬凑笑话。
+比如同是领工钱，写“头一回领薪水”不如“这一趟，抵我干三年！”；同是等人，门外一句“你怎么有我家的钥匙？”就有了悬念。学的是人物口气和反差，不照抄例句，也不为凑标题编情节。
+可以用信息差引人追问，点出反常之处，把谜底和关键反转留给正文。爽点可以直说，不拿“惊天秘密”之类的空话吊胃口。只写本章确实推进或兑现的事，不借后章高潮，也不为标题拖延结果或藏起人物已知的事实。
+放到目录里单独读一遍，像流水账或换哪章都成立，就换个更具体的说法。再和相邻章名连起来读，长短错开，短题也可以有力。别连续套用“别人……我……”或每章都用问号、叹号。`;
 }

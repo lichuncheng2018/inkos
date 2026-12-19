@@ -671,6 +671,7 @@ export const createMessageSlice: StateCreator<ChatStore, [], [], MessageActions>
           sessionId,
           clientRequestId: sourceRequestId,
           retryOfRequestId: options?.retryOfRequestId,
+          reasoningEffort: options?.reasoningEffort,
           model: get().selectedModel ?? undefined,
           service: get().selectedService ?? undefined,
         }),

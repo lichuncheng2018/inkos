@@ -10,6 +10,7 @@ export interface ChatAttachmentPayload {
 }
 
 export interface SendMessageOptions {
+  readonly reasoningEffort?: AgentSessionConfig["reasoningEffort"];
   readonly retryOfRequestId?: string;
   readonly activeBookId?: string;
   readonly sessionKind?: SessionKind;

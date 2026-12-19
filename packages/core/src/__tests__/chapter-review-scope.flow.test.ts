@@ -14,6 +14,62 @@ import {ActionResultSchema} from '../harness/contracts.js';
 import {fixtureToolCalls,isReviewReadback} from './tool-call-fixtures.js';
 import {resolveOperationEvidence} from '../harness/operation-receipts.js';
 import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
+import {selectProseCleanupTargets} from '../pipeline/chapter-review.js';
+
+it("asks for a contextual punctuation check only on suspect Chinese dialogue and rechecks the current draft", async () => {
+  const calls: string[] = [];
+  const code = "prose-readability-dialogue-ending";
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const { messages } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const prompt = JSON.stringify(messages);
+    if (!isReviewReadback(messages)) calls.push(prompt);
+    const observations = prompt.includes(code) ? [{
+      code, assessment: prompt.includes("药田进了只妖鼠。") ? "resolved" : "issue", summary: "对白句末标点",
+      sourceRefs: [{ sourceId: "chapter-2", startLine: 3, endLine: 3 }],
+    }] : [];
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
+      tool_calls: fixtureToolCalls("submit_chapter_review", { summary: "ok", observations }, "review", messages),
+    } }] }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const port = (server.address() as { port: number }).port;
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+      apiKey: "fixture", baseUrl: `http://127.0.0.1:${port}/v1`, apiFormat: "chat", stream: false, thinkingBudget: 0 });
+    const auditor = new ContinuityAuditor({ client, model: "fixture", projectRoot: tmpdir() });
+    const draft = ["【奖励到账】", "", "“药田进了只妖鼠”", "“哪儿？”", "“我……”", "“等——”", "他写下“东边”。", "「快来」", "“好！”", "“走吧。”"].join("\r\n");
+    const options = { language: "zh" as const, contextPackage: { chapter: 2, selectedContext: [] } };
+    const result = await auditor.auditChapter("", draft, 2, undefined, options);
+    expect(calls[0]).toContain(code);
+    expect(calls[0]).toContain("prose-readability-clarity");
+    expect(calls[0]).toContain("prose-readability-voice");
+    expect(calls[0]).toContain("prose-readability-wording");
+    expect(calls[0]).toContain("prose-readability-backstory");
+    expect(calls[0]).toContain("prose-readability-dialogue-reply");
+    expect(calls[0]).toContain("只引用需要改的答话");
+    expect(calls[0]).toContain("有意回避");
+    expect(calls[0]).toContain("疑似漏标点的行有 3、8。");
+    expect(selectProseCleanupTargets(draft, 2, result).targetLines).toEqual([{ startLine: 3, endLine: 3 }]);
+    const fixed = draft.replace("妖鼠”", "妖鼠。”").replace("快来」", "快来！」");
+    const recheck = await auditor.auditChapter("", fixed, 2, undefined, { ...options, priorFindings: result.observations });
+    expect(recheck.observations[0]?.assessment).toBe("resolved");
+    expect(calls[1]).not.toContain("疑似漏标点的行有");
+    await auditor.auditChapter("", fixed, 2, undefined, options);
+    await auditor.auditChapter("", draft, 2, undefined, { ...options, language: "en" });
+    await auditor.auditChapter("", draft, 2, undefined, { ...options, planOnly: true });
+    for (const prompt of calls.slice(2)) expect(prompt).not.toContain(code);
+    for (const prompt of calls.slice(3)) expect(prompt).not.toMatch(/prose-readability-(wording|backstory)/u);
+    expect(calls[3]).toContain("prose-readability-dialogue-reply");
+    expect(calls[4]).not.toContain("prose-readability-dialogue-reply");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, 20000);
 
 it("checks repeated time claims against adjacent prose in a separate sourced review", async () => {
   const preceding = "周二下午，她亲手把蓝盒送进值班室。";
@@ -50,6 +106,12 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
       language: "zh", contextPackage: { chapter: 2, selectedContext: [] }, autonomous: true, publication: { previousChapter: preceding },
     });
     expect([...calls.keys()]).toEqual(["submit_chapter_review", "submit_chapter_timeline"]);
+    const review = JSON.stringify(calls.get("submit_chapter_review"));
+    expect(review).toContain("主结果已经发生");
+    expect(review).toContain("prose-readability-payoff");
+    expect(review).toContain("最想跳过哪里");
+    expect(review).toContain("换谁说都一样");
+    expect(review).not.toContain("明确写出突破，或该能力已经用上并成立，即无须");
     expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain(preceding);
     expect(JSON.stringify(calls.get("submit_chapter_timeline"))).toContain('retrospectiveLines');
     expect(result.observations).toContainEqual(expect.objectContaining({

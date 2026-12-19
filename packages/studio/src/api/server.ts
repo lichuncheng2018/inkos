@@ -53,6 +53,7 @@ import {
   buildExportArtifact,
   ChapterExportSourceError,
   DetectionConfigSchema,
+  LLMConfigSchema,
   ResearchSearchConfigSchema,
   GLOBAL_ENV_PATH,
   COVER_PROVIDER_PRESETS,
@@ -184,6 +185,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isSafeBookId } from "./safety.js";
 import { CHAPTER_LOCAL_WRITE_AGENT, isLocalWritingRequest } from "../shared/chapter-local-write.js";
 import { ApiError } from "./errors.js";
+import { EditorReviewError, editorReviewBusyMessage, resolveEditorReviewRuntime, runSigningEditorReview } from "./editor-review.js";
 import { registerLegadoRoutes } from "./legado.js";
 import {
   formatStudioListenBanner,
@@ -3532,6 +3534,51 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
     }
   });
 
+  // --- Simulated signing-editor review (read-only) ---
+
+  const activeEditorReviews = new Set<string>();
+
+  app.post("/api/v1/books/:id/editor-review", async (c) => {
+    const id = c.req.param("id");
+    const language = await currentProjectLanguage();
+    if (activeEditorReviews.has(id)) {
+      return c.json({
+        error: {
+          code: "EDITOR_REVIEW_IN_PROGRESS",
+          message: editorReviewBusyMessage(language),
+        },
+      }, 409);
+    }
+    activeEditorReviews.add(id);
+    try {
+      let book;
+      try {
+        book = await state.loadBookConfig(id);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return c.json({ error: "Book not found" }, 404);
+        throw error;
+      }
+      if (!book) return c.json({ error: "Book not found" }, 404);
+      const projectConfig = await loadCurrentProjectConfig({ requireApiKey: false });
+      const runtime = resolveEditorReviewRuntime(projectConfig, root);
+      const review = await runSigningEditorReview({
+        bookDir: state.bookDir(id),
+        book,
+        runtime,
+        language,
+        signal: c.req.raw.signal,
+      });
+      return c.json({ bookId: id, review });
+    } catch (error) {
+      if (error instanceof EditorReviewError) {
+        return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);
+      }
+      throw error;
+    } finally {
+      activeEditorReviews.delete(id);
+    }
+  });
+
   // --- Actions ---
 
   app.post("/api/v1/books/:id/write-next", async (c) => {
@@ -4866,6 +4913,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       playMode: reqPlayMode,
       model: reqModel,
       service: reqService,
+      reasoningEffort: reqReasoningEffort,
     } = await c.req.json<{
       instruction: string;
       activeBookId?: string;
@@ -4884,7 +4932,10 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       playMode?: string;
       model?: string;
       service?: string;
+      reasoningEffort?: unknown;
     }>();
+    const effort = LLMConfigSchema.shape.reasoningEffort.safeParse(reqReasoningEffort);
+    if (!effort.success) return c.json({ error: "Invalid reasoning effort" }, 400);
     const sessionId = reqSessionId;
     if (!instruction?.trim()) {
       return c.json({ error: "No instruction provided" }, 400);
@@ -4995,6 +5046,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
           baselineWork: chatRequest.snapshot.baselineWork === undefined ? boundWork : chatRequest.snapshot.baselineWork,
           retry: { text: instruction, options: {
           retryOfRequestId: chatRequest.snapshot.requestId,
+          reasoningEffort: effort.data,
           activeBookId: agentBookId ?? undefined, sessionKind, profileId, workId,
           actionSource, requestedIntent, actionPayload, requestedSkills, disabledSkills,
           attachments: retryAttachments, playMode,
@@ -5150,7 +5202,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
       // Create pipeline with the frontend-selected model for capability workers.
       // Don't spread config.llm — its baseUrl/provider belong to the old service.
       // Let createLLMClient resolve baseUrl from the service preset.
-      const pipelineClient = (reqService && reqModel && resolvedModel)
+      const selectedClient = (reqService && reqModel && resolvedModel)
         ? createLLMClient({
             ...config.llm,
             service: reqService,
@@ -5161,6 +5213,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
             baseUrl: configuredEntry?.baseUrl ?? "",
           } as any)
         : client;
+      const pipelineClient = effort.data ? { ...selectedClient, reasoningEffort: effort.data } : selectedClient;
       // Only a structured action request can start a production task. Free text
       // always stays in the Pi agent loop; the host never infers intent from prose.
       const confirmedIntent = requestedIntent && isConfirmedProductionAction(actionSource, requestedIntent)
@@ -5337,6 +5390,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
             signal: taskController.signal,
             model,
             apiKey: agentApiKey,
+            reasoningEffort: effort.data,
             stream: pipelineClient.stream,
             proxyUrl: pipelineClient.proxyUrl,
             pipeline,
@@ -5525,6 +5579,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
           onWorkTransition: publishExecutionTarget,
           model,
           apiKey: agentApiKey,
+          reasoningEffort: effort.data,
           stream: pipelineClient.stream,
           proxyUrl: pipelineClient.proxyUrl,
           pipeline,

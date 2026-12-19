@@ -7,6 +7,7 @@ import type { Theme } from "../hooks/use-theme";
 import type { TFunction } from "../hooks/use-i18n";
 import { useColors } from "../hooks/use-colors";
 import { CHAPTER_LOCAL_WRITE_AGENT } from "../shared/chapter-local-write";
+import { SIGNING_EDITOR_AGENT } from "../shared/signing-editor-review";
 import {
   buildDetectionConfig,
   buildModelOverrides,
@@ -66,7 +67,9 @@ const MODEL_ROUTE_AGENTS = [
   ["writer", "写手"],
   ["auditor", "审稿员"],
   ["reviser", "修订员"],
+  ["chapter-polisher", "整章精修"],
   [CHAPTER_LOCAL_WRITE_AGENT, "局部编写"],
+  [SIGNING_EDITOR_AGENT, "模拟签约编辑审稿"],
   ["chapter-plan-reviewer", "章策读者审查"],
   ["reader-simulator", "读者模拟器"],
   ["architect", "设定架构师"],
@@ -126,9 +129,16 @@ function SettingsCard({
 }
 
 const fieldClass = "w-full rounded-lg border border-border bg-secondary/30 px-3 py-2 text-sm outline-none focus:border-primary/50";
-const routeColumnsClass = "@min-[36rem]:grid-cols-[minmax(0,1.05fr)_minmax(0,0.85fr)_minmax(0,1.2fr)_2.25rem]";
+const routeColumnsClass = "@min-[48rem]:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_minmax(0,1.35fr)_minmax(8.5rem,0.65fr)_2.25rem]";
 const routeFieldClass = "h-9 w-full min-w-0 rounded-md border border-border/65 bg-background/60 px-2.5 text-sm outline-none transition-colors hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15";
 const MANUAL_MODEL_OPTION = ":manual-model";
+
+const REASONING_EFFORT_LABEL_KEYS = {
+  low: "settings.reasoningEffortLow",
+  medium: "settings.reasoningEffortMedium",
+  high: "settings.reasoningEffortHigh",
+  xhigh: "settings.reasoningEffortXhigh",
+} as const satisfies Record<(typeof REASONING_EFFORTS)[number], string>;
 
 function ReasoningEffortSelect({ value, onChange, disabled, t }: {
   value: ReasoningEffort | undefined;
@@ -137,17 +147,23 @@ function ReasoningEffortSelect({ value, onChange, disabled, t }: {
   t: TFunction;
 }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
-      <span className="shrink-0 text-xs text-muted-foreground">{t("settings.reasoningEffort")}</span>
-      <select
-        value={value ?? ""}
-        onChange={(e) => onChange(REASONING_EFFORTS.find((effort) => effort === e.target.value))}
-        disabled={disabled}
-        className={`${routeFieldClass} disabled:opacity-50`}
-      >
-        <option value="">{t("settings.reasoningEffortDefault")}</option>
-        {REASONING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
-      </select>
+    <label className="col-span-2 flex min-w-0 items-center gap-2 @min-[48rem]:col-span-1">
+      <span className="shrink-0 text-xs text-muted-foreground @min-[48rem]:sr-only">{t("settings.reasoningEffort")}</span>
+      <span className="relative min-w-0 flex-1">
+        <select
+          value={value ?? ""}
+          onChange={(e) => onChange(REASONING_EFFORTS.find((effort) => effort === e.target.value))}
+          disabled={disabled}
+          aria-label={t("settings.reasoningEffort")}
+          className={`${routeFieldClass} appearance-none pr-8 text-ellipsis disabled:opacity-50`}
+        >
+          <option value="">{t("settings.reasoningEffortDefault")}</option>
+          {REASONING_EFFORTS.map((effort) => (
+            <option key={effort} value={effort}>{t(REASONING_EFFORT_LABEL_KEYS[effort])}</option>
+          ))}
+        </select>
+        <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground" />
+      </span>
     </label>
   );
 }
@@ -167,6 +183,7 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
   const [manualDefaultModel, setManualDefaultModel] = useState(false);
   const [researchSearch, setResearchSearch] = useState<ResearchSearchDraft>({ ...DEFAULT_RESEARCH_SEARCH });
   const [overrideRows, setOverrideRows] = useState<OverrideRow[]>([]);
+  const selectedAgents = new Set(overrideRows.map(row => row.agent));
   const [notifyChannels, setNotifyChannels] = useState<NotifyChannelDraft[]>([]);
   const [det, setDet] = useState<DetectionDraft>({ ...DEFAULT_DETECTION });
   const [notice, setNotice] = useState<{ tone: NoticeTone; message: string } | null>(null);
@@ -385,10 +402,11 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
           <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">{t("settings.noOverrides")}</p>
         ) : (
           <div className="@container rounded-xl border border-border/60 scheme-light dark:scheme-dark">
-            <div aria-hidden="true" className={`${routeColumnsClass} hidden gap-2 rounded-t-xl border-b border-border/60 bg-secondary/40 px-3 py-2 text-xs font-medium text-muted-foreground @min-[36rem]:grid`}>
+            <div aria-hidden="true" className={`${routeColumnsClass} hidden gap-x-3 rounded-t-xl border-b border-border/60 bg-secondary/40 px-4 py-2.5 text-xs font-medium text-muted-foreground @min-[48rem]:grid`}>
               <span className="px-2.5">Agent</span>
               <span className="px-2.5">{t("settings.routeServiceLabel")}</span>
               <span className="px-2.5">{t("settings.modelId")}</span>
+              <span className="px-2.5">{t("settings.reasoningEffort")}</span>
             </div>
             <ul role="list" className="divide-y divide-border/50">
               {overrideRows.map((row, i) => {
@@ -398,7 +416,7 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                 const models = selectedService?.models ?? [];
                 const modelListId = `agent-route-models-${i}`;
                 return (
-                  <li key={i} className={`${routeColumnsClass} grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-2 px-3 py-1 transition-colors last:rounded-b-xl hover:bg-secondary/20`}>
+                  <li key={i} className={`${routeColumnsClass} grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-x-3 gap-y-2 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-secondary/20`}>
                     <div className="relative flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2.5 py-0.5 transition-colors hover:bg-secondary/50 focus-within:ring-2 focus-within:ring-primary/30">
                       <div aria-hidden="true" className="pointer-events-none min-w-0 flex-1 wrap-anywhere">
                         <div className={`text-sm/5 ${row.agent ? "font-medium" : "text-muted-foreground"}`}>
@@ -411,7 +429,7 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                         value={row.agent}
                         onChange={(e) => {
                           const agent = e.target.value;
-                          setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, agent, reasoningEffort: undefined } : r)));
+                          setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, agent } : r)));
                         }}
                         aria-label={t("settings.agentName")}
                         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -419,11 +437,15 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                         <option value="">{t("settings.agentName")}</option>
                         {row.agent && !agentEntry && <option value={row.agent}>{row.agent}</option>}
                         {MODEL_ROUTE_AGENTS.map(([agent, zhLabel]) => (
-                          <option key={agent} value={agent}>{agent}（{agent === CHAPTER_LOCAL_WRITE_AGENT ? t("reader.localWrite") : zhLabel}）</option>
+                          <option key={agent} value={agent} disabled={agent !== row.agent && selectedAgents.has(agent)}>
+                            {agent}（{agent === CHAPTER_LOCAL_WRITE_AGENT ? t("reader.localWrite")
+                            : !isZh && agent === SIGNING_EDITOR_AGENT ? "Simulated signing editor review"
+                            : !isZh && agent === "chapter-polisher" ? "Editorial polish" : zhLabel}）
+                          </option>
                         ))}
                       </select>
                     </div>
-                    <div className="relative col-span-2 min-w-0 @min-[36rem]:col-span-1">
+                    <div className="relative col-span-2 min-w-0 @min-[48rem]:col-span-1">
                       <select
                         value={row.service}
                         onChange={(e) => {
@@ -440,7 +462,7 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                       </select>
                       <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground" />
                     </div>
-                    <div className="col-span-2 min-w-0 space-y-1.5 @min-[36rem]:col-span-1">
+                    <div className="col-span-2 min-w-0 @min-[48rem]:col-span-1">
                       <input
                         value={row.model}
                         onChange={(e) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, model: e.target.value } : r)))}
@@ -449,23 +471,23 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                         list={models.length ? modelListId : undefined}
                         placeholder={row.agent === "chapter-plan-reviewer" && !row.model.trim()
                           ? (isZh ? "未单独设置时继承读者模拟器" : "Inherits reader-simulator when unset")
+                          : row.agent === "chapter-polisher" && !row.model.trim() && !row.reasoningEffort
+                          ? (isZh ? "未单独设置时继承修订员" : "Inherits reviser when unset")
                           : t("settings.modelId")}
                         className={`${routeFieldClass} font-mono text-ellipsis`}
                       />
-                      {(row.agent === "writer" || row.agent === "reviser") && (
-                        <ReasoningEffortSelect
-                          value={row.reasoningEffort}
-                          onChange={(reasoningEffort) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, reasoningEffort } : r)))}
-                          disabled={saving === "overrides"}
-                          t={t}
-                        />
-                      )}
                     </div>
+                    <ReasoningEffortSelect
+                      value={row.reasoningEffort}
+                      onChange={(reasoningEffort) => setOverrideRows((prev) => prev.map((r, j) => (j === i ? { ...r, reasoningEffort } : r)))}
+                      disabled={saving === "overrides"}
+                      t={t}
+                    />
                     {models.length > 0 && <datalist id={modelListId}>{models.map((model) => <option key={model} value={model} />)}</datalist>}
                     <button
                       type="button"
                       onClick={() => setOverrideRows((prev) => prev.filter((_, j) => j !== i))}
-                      className="col-start-2 row-start-1 grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive @min-[36rem]:col-start-4"
+                      className="col-start-2 row-start-1 grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive @min-[48rem]:col-start-5"
                       aria-label={t("settings.removeOverride")}
                       title={t("settings.removeOverride")}
                     >

@@ -29,12 +29,12 @@ const LONG_PARAGRAPH = 80;
 const VERY_LONG_PARAGRAPH = 150;
 
 const SENTENCE = /[^。！？!?…\n]+[。！？!?…]*/g;
-/** Someone speaks. 【】 is the author's default for dialogue; 『』 carries system prompts and panels, so it is not speech. */
-const QUOTATION = /[“「"【]/;
-/** Speech in quotation marks rather than the author's 【】. */
-const QUOTE_MARK = /[“「"]/;
-/** A full stop with more of the paragraph after it: the author joins a paragraph's clauses with commas and stops once, at the end. */
-const MID_FULL_STOP = /。(?=[^】』”」"’）)\s])/u;
+/** Someone speaks. “” is the author's default for dialogue; 【】 carries system prompts and panels, so it is not speech. */
+const QUOTATION = /[“「"]/;
+/** The old panel mark: the author's system prompts and panels now go in 【】. */
+const OLD_PANEL_MARK = /『/u;
+/** A full stop inside narration or dialogue, excluding the punctuation closing a quote. */
+const MID_FULL_STOP = /。\s*[^】』”」"’）)\s]/u;
 
 const CONTRAST = /(?:不是|并非)[^，。！？!?；\n]{1,24}，?而是|不是[^，。！？!?；\n]{1,10}，是[^，。！？!?；\n]{1,14}/;
 /** The same contrast broken over two sentences: a short denial, then the assertion as a line of its own. */
@@ -86,6 +86,7 @@ const CHOICE_RATIONALE = /的根由|的缘故|关系到(?:以后|将来|日后)|
 const RULE_NARRATION = /(?:系统|面板|这东西)(?:只管|不管)|按(?:系统|面板|这东西)的规矩|才有资格进/u;
 /** A last paragraph that puts the character to bed or settles the mood. */
 const SETTLED_ENDING = /踏实|安稳|安心|心安|一夜无话|沉沉睡去|睡了过去|吹灯|熄灯/u;
+/** Speech, and the system's 【】 text: neither is the narrator's own wording. */
 const SPOKEN_SPAN = /【[^】]*】|“[^”]*”|「[^」]*」/gu;
 
 const AMOUNT = /[零一二两三四五六七八九十百千万\d]+(?:块|枚|点|粒|文|颗|株|斤|担|桶|钱|两银)/g;
@@ -93,7 +94,7 @@ const TALLY = /还剩|剩下|余下|一共|合计|总共|共计|加起来|算下
 
 const INNER_BODY = /丹田|经脉|气海|周天|灵气|灵力|真气|法力|气流|暖流|热流|气感/g;
 
-export function lintChineseProse(content: string): ProseLintFinding[] {
+export function lintChineseProse(content: string, approvedOpening?: string): ProseLintFinding[] {
   const paragraphs = splitParagraphs(content);
   if (paragraphs.length === 0) return [];
   const narration = paragraphs.filter((paragraph) => !paragraph.spoken);
@@ -152,11 +153,24 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
     add("settled-ending", [last.text], "章末落在睡下、心里踏实这类收束上。");
   }
 
-  const quoted = paragraphs.filter((paragraph) => QUOTE_MARK.test(paragraph.text));
-  const bracketed = paragraphs.filter((paragraph) => paragraph.text.includes("【"));
-  if (quoted.length > 0 && bracketed.length > 0) {
-    add("mixed-dialogue-marks", [quoted[0]!.text, bracketed[0]!.text],
-      `同一章里既有引号又有【】：用“”或「」的 ${quoted.length} 段，用【】的 ${bracketed.length} 段。作者文风里对白统一用【】，系统提示和面板用『』。`);
+  // 『』 nested inside a quotation is ordinary punctuation; only the narration's own 『』 is the old panel mark.
+  const oldPanels = paragraphs.filter((paragraph) => OLD_PANEL_MARK.test(paragraph.text.replace(SPOKEN_SPAN, "")));
+  if (oldPanels.length > 0) {
+    add("panel-marks", oldPanels.map((paragraph) => paragraph.text),
+      `系统提示或面板用了『』的 ${oldPanels.length} 段。作者文风里系统提示和面板用【】，对白用“”。`);
+  }
+
+  // Keep every affected line for the repair pass. A sample would leave later lines out of scope.
+  const opening = approvedOpening ? splitParagraphs(approvedOpening) : [];
+  const protectedCount = opening.every(({ text }, index) => paragraphs[index]?.text === text) ? opening.length : 0;
+  const stopped = paragraphs.slice(protectedCount).filter(({ text }) =>
+    MID_FULL_STOP.test(text.replace(/【[^】]*】|『[^』]*』/gu, "【】")));
+  if (stopped.length) {
+    findings.push({
+      rule: "mid-paragraph-stop",
+      quotes: stopped.map(({ text }) => text),
+      summary: `段落中间用句号断开的有 ${stopped.length} 段（占 ${percent(stopped.length / paragraphs.length)}）。`,
+    });
   }
 
   // The chapter's shape. Only judged once there is enough text to have one.
@@ -185,12 +199,6 @@ export function lintChineseProse(content: string): ProseLintFinding[] {
       `超过 ${LONG_PARAGRAPH} 字的段落 ${long.length} 段（占 ${percent(long.length / paragraphs.length)}），最长 ${longest} 字。`);
   }
 
-  const stopped = paragraphs.filter((paragraph) => MID_FULL_STOP.test(paragraph.text));
-  if (stopped.length >= 3 && stopped.length / paragraphs.length >= 0.1) {
-    add("mid-paragraph-stop", stopped.map((paragraph) => paragraph.text),
-      `段落中间用句号断开的有 ${stopped.length} 段（占 ${percent(stopped.length / paragraphs.length)}）。一段话里用逗号连下去，说完才落一个句号，话头换了就另起一段。`);
-  }
-
   const lengths = sentences.map((sentence) => sentence.length);
   if (lengths.length >= 40) {
     const mean = lengths.reduce((sum, length) => sum + length, 0) / lengths.length;
@@ -215,8 +223,8 @@ const HAN = /\p{Script=Han}/u;
  * 凝露草不是一回事"), the plan has leaked onto the page.
  */
 export function lintNoteEcho(content: string, notes: string): ProseLintFinding | undefined {
-  const limits = notes.split(/\r?\n/u).map((line) => line.replace(/^\s*[-*]\s*/u, "").trim())
-    .filter((line) => line && isNegativeConstraint(line));
+  // A single note can contain both a public fact and a private restriction.
+  const limits = notes.split(/[，,；;。！？\r\n]/u).filter(isNegativeConstraint);
   if (limits.length === 0) return undefined;
   const paragraphs = splitParagraphs(content);
   const body = paragraphs.map((paragraph) => paragraph.text).join("\n");
@@ -258,6 +266,7 @@ export const PROSE_LINT_ISSUE_PREFIX = "prose-readability-lint-";
  * a local edit cannot change them without rewriting the chapter.
  */
 const REPAIR_GUIDANCE: Readonly<Record<string, string>> = {
+  "mid-paragraph-stop": "逐段按意思修，同一件事用逗号接，换话头就另起一段，段末才用句号。保留对白收尾的标点、问号、感叹号和系统原文。",
   "planning-register": "把日序编号、期初期末、本章这类规划用语换成人物在场景里会用的说法。",
   "ledger-recital": "进账、原有和合计逐项重报读起来像记账。只留读者看懂眼前这笔交易要用的那个数，其余不报。",
   "narrator-verdict": "把替读者下的结论换成人物当下的具体反应或下一步动作。",
@@ -270,27 +279,32 @@ const REPAIR_GUIDANCE: Readonly<Record<string, string>> = {
   "stock-reaction": "把现成的情绪套话换成这个人物此刻真实的想法或动作。",
 };
 
+function repairIssue(finding: ProseLintFinding, sourceId: string, targetHash?: string): Observation {
+  return {
+    code: `${PROSE_LINT_ISSUE_PREFIX}${finding.rule}`,
+    summary: `${finding.summary}${REPAIR_GUIDANCE[finding.rule]}`,
+    evidence: finding.quotes.map(excerpt),
+    category: "quality",
+    assessment: "issue",
+    ...(targetHash ? { targetHash } : {}),
+    sourceRefs: finding.quotes.map((quote) => ({ sourceId, quote })),
+  };
+}
+
 /** Deterministic findings handed to the chapter's own repair loop as review issues. */
 export function proseLintIssues(content: string, options: {
   readonly language: string;
   readonly sourceId: string;
   readonly targetHash?: string;
+  readonly approvedOpening?: string;
   /** The memo's notes; a negative note echoed in the prose is reported as a leak. */
   readonly notes?: string;
 }): Observation[] {
   if (!/^zh/i.test(options.language)) return [];
   const echo = options.notes ? lintNoteEcho(content, options.notes) : undefined;
-  return [...lintChineseProse(content), ...(echo ? [echo] : [])]
+  return [...lintChineseProse(content, options.approvedOpening), ...(echo ? [echo] : [])]
     .filter((finding) => REPAIR_GUIDANCE[finding.rule] && finding.quotes.length > 0)
-    .map((finding) => ({
-      code: `${PROSE_LINT_ISSUE_PREFIX}${finding.rule}`,
-      summary: `${finding.summary}${REPAIR_GUIDANCE[finding.rule]}`,
-      evidence: finding.quotes.map(excerpt),
-      category: "quality" as const,
-      assessment: "issue" as const,
-      ...(options.targetHash ? { targetHash: options.targetHash } : {}),
-      sourceRefs: finding.quotes.map((quote) => ({ sourceId: options.sourceId, quote })),
-    }));
+    .map((finding) => repairIssue(finding, options.sourceId, options.targetHash));
 }
 
 export function proseLintObservations(
@@ -299,19 +313,27 @@ export function proseLintObservations(
   sourceId?: string,
   /** Findings already raised as review issues are not reported a second time. */
   reported: ReadonlyArray<Observation> = [],
+  options: { approvedOpening?: string; targetHash?: string } = {},
 ): Observation[] {
   if (!/^zh/i.test(language)) return [];
   const raised = new Set(reported.filter((item) => item.assessment === "issue").map((item) => item.code));
-  return lintChineseProse(content).filter((finding) => !raised.has(`${PROSE_LINT_ISSUE_PREFIX}${finding.rule}`)).map((finding) => ({
-    code: `prose-lint/${finding.rule}`,
-    summary: finding.summary,
-    evidence: finding.quotes.map(excerpt),
-    category: "quality" as const,
-    assessment: "observation" as const,
-    ...(sourceId && finding.quotes.length > 0
-      ? { sourceRefs: finding.quotes.map((quote) => ({ sourceId, quote })) }
-      : {}),
-  }));
+  return lintChineseProse(content, options.approvedOpening)
+    .filter((finding) => !raised.has(`${PROSE_LINT_ISSUE_PREFIX}${finding.rule}`))
+    .map((finding): Observation => {
+      if (finding.rule === "mid-paragraph-stop" && sourceId && options.targetHash) {
+        return repairIssue(finding, sourceId, options.targetHash);
+      }
+      return {
+        code: `prose-lint/${finding.rule}`,
+        summary: finding.summary,
+        evidence: finding.quotes.map(excerpt),
+        category: "quality",
+        assessment: "observation",
+        ...(sourceId && finding.quotes.length > 0
+          ? { sourceRefs: finding.quotes.map((quote) => ({ sourceId, quote })) }
+          : {}),
+      };
+    });
 }
 
 function splitParagraphs(content: string): Paragraph[] {

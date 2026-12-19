@@ -1,4 +1,5 @@
 import {resolveWorkerMethod} from '../agents/base.js';
+import {workerTaskInput} from './tool-call-fixtures.js';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
@@ -191,7 +192,7 @@ it('reviews an explicit candidate snapshot without adopting it or unrelated sour
     for(const original of before.artifacts) expect(after.artifacts.find(a=>a.id===original.id)).toEqual(original);
     const report=JSON.parse(await readFile(join(root,'works/candidate',(result.data as {path:string}).path),'utf8'));
     expect(report).toMatchObject({artifactId:target.id,revisionId:target.revisions[0].id,targetHash:target.revisions[0].checksum,scope:authorRequest,coordinatorInstruction:delegatedInstruction,reviewBasis:'author_request'});
-    const request = JSON.parse([...requests[0]!.messages].reverse().find(message => message.role === 'user')!.content);
+    const request = workerTaskInput(requests[0]!.messages);
     expect(request).toMatchObject({instruction:authorRequest,reviewFocus:delegatedInstruction});
     const authorContexts=requests[0]!.messages.flatMap(message=>message.content.split('\n\n')).flatMap(block=>{try{const value=JSON.parse(block);return value.authorRequest?[value.authorRequest]:[];}catch{return[];}});
     expect(authorContexts).toEqual([authorRequest]);
@@ -235,7 +236,7 @@ it('reviews a sales package against the current manuscript version', async () =>
     const artifact=work.artifacts.find(a=>a.revisions.some(r=>r.path==='source/final/sales-package.md'))!;
     const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,apiFormat:'chat',stream:true,temperature:0,thinkingBudget:0});
     const result=await createArtifactMethodTools(new PipelineRunner({client,model:'fixture',projectRoot:root}),root,work.id)[0]!.execute('review',{artifactId:artifact.id,instruction:'Check the package against its story.'});
-    const input=JSON.parse([...requests[0]!.messages].reverse().find(m=>m.role==='user')!.content);
+    const input=workerTaskInput(requests[0]!.messages);
     expect(new Set(input.sources.map((source:{path:string})=>source.path))).toEqual(new Set(['source/final/sales-package.md','source/final/full.md']));
     for(const source of input.sources){
       const artifact=work.artifacts.find(item=>item.id===source.sourceId)!;

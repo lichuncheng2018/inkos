@@ -221,7 +221,8 @@ describe("chat message actions", () => {
         session: { sessionId, activeBookId: "new-book", sessionKind: "book" },
       });
 
-    await store.getState().sendMessage(sessionId, "创建一本债务悬疑长篇", { sessionKind: "book-create" });
+    await store.getState().sendMessage(sessionId, "创建一本债务悬疑长篇", { sessionKind: "book-create", reasoningEffort: "high" });
+    expect(JSON.parse(fetchJson.mock.calls[1][1].body)).toMatchObject({ reasoningEffort: "high" });
 
     expect(store.getState().sessions[sessionId]).toMatchObject({
       bookId: "new-book",

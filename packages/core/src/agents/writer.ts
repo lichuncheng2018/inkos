@@ -4,7 +4,7 @@ import {renderChapterDocument} from '../utils/chapter-document.js';
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
 import { buildWriterSystemPrompt } from "./writer-prompts.js";
-import { chapterTitleGuidance } from "../prompts/chapter-title.js";
+import { chapterNamingNotes, chapterTitleGuidance } from "../prompts/chapter-title.js";
 import { buildSettlerSystemPrompt, buildSettlerUserPrompt } from "./settler-prompts.js";
 import { createSettlementToolSchema, normalizeSettlementSubmission, validateSettlementHookIds } from "./settler-tool.js";
 import { readBookRules } from "./rules-reader.js";
@@ -27,7 +27,7 @@ import {
 } from "../state/runtime-state-store.js";
 import type { RuntimeStateSnapshot } from "../state/state-reducer.js";
 import { isAuthorDeadlineNote, partitionMemoNotes, renderMemoAsNarrativeBlock, renderNarrativeSelectedContext } from "../utils/narrative-control.js";
-import { previousChapterTail, renderWriterContext, selectWriterContext } from "../utils/writer-context.js";
+import { previousChapterTail, renderWriterContext, selectWriterContext, splitAuthorIntent, type WriterContextView } from "../utils/writer-context.js";
 import { readPreviousEndingExcerpt } from "../utils/planning-materials.js";
 import { currentExecutionAuthorRequest, withWorkerAgent } from "../harness/execution-evidence.js";
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
@@ -148,10 +148,15 @@ export class WriterAgent extends BaseAgent {
     );
 
     const planCorrection = input.planCorrection?.trim();
+    const view = selectWriterContext(input.contextPackage.selectedContext, {
+      chapterNumber, memo: input.chapterMemo,
+      hasStructuredBookRules: Boolean(bookRules?.narrativePerson && bookRules.protagonist),
+    });
+    const { prefix, entries } = splitAuthorIntent(this.ctx, view.direction, resolvedLanguage);
     const creativeUserPrompt = this.buildGovernedUserPrompt({
       chapterNumber,
       chapterMemo: input.chapterMemo,
-      contextPackage: input.contextPackage,
+      view: { ...view, direction: entries },
       externalContext: input.externalContext,
       planCorrection,
       previousChapter,
@@ -159,7 +164,6 @@ export class WriterAgent extends BaseAgent {
       language: book.language,
       autonomous: book.autonomousLongform,
       approvedOpening: input.approvedOpening,
-      hasStructuredBookRules: Boolean(bookRules?.narrativePerson && bookRules.protagonist),
     });
 
     const creativeTemperature = input.temperatureOverride;
@@ -170,11 +174,14 @@ export class WriterAgent extends BaseAgent {
     });
 
     let creativeSubmission: {title:string;content:string};
+    const recoverTitle = (content: string) => this.titleUntitledDraft(
+      content, resolvedLanguage, input.externalContext, bookRulesBody, styleGuide,
+    );
     let draftRepairApplied = false;
     let creativeUsage: TokenUsage = {promptTokens:0,completionTokens:0,totalTokens:0};
     if (input.candidateDraft?.content.trim() && !planCorrection) {
       const content=input.candidateDraft.content.trim();
-      const title=input.candidateDraft.title?.trim() || (await this.titleUntitledDraft(content,resolvedLanguage,input.externalContext)).title;
+      const title=input.candidateDraft.title?.trim() || (await recoverTitle(content)).title;
       creativeSubmission={title,content};
     } else {
       // Keep long-form prose on the text channel; structured arguments made it
@@ -188,6 +195,7 @@ export class WriterAgent extends BaseAgent {
       const creativeResponse = await this.chat(
         [
           { role: "system", content: creativeSystemPrompt },
+          ...prefix,
           { role: "user", content: [revisionDraft, creativeUserPrompt].filter(Boolean).join("\n\n") },
         ],
         { temperature: creativeTemperature },
@@ -202,7 +210,7 @@ export class WriterAgent extends BaseAgent {
       }
       const titled = draft.title
         ? { title: draft.title, usage: undefined }
-        : await this.titleUntitledDraft(draft.content, resolvedLanguage, input.externalContext);
+        : await recoverTitle(draft.content);
       creativeSubmission={title:titled.title,content:draft.content};
       creativeUsage = {
         promptTokens: creativeResponse.usage.promptTokens + (titled.usage?.promptTokens ?? 0),
@@ -346,15 +354,24 @@ export class WriterAgent extends BaseAgent {
   private async titleUntitledDraft(
     content: string,
     language: "zh" | "en",
-    externalContext?: string,
+    externalContext: string | undefined,
+    bookRulesBody: string,
+    styleGuide: string,
   ): Promise<{ readonly title: string; readonly usage: TokenUsage }> {
     const format = language === "en"
       ? "Reply with the chapter title only, without a chapter number or quotes."
       : "只回复章名本身，不带章节序号和引号。";
     const proseHeading = language === "en" ? "## Chapter prose" : "## 本章正文";
+    const namingRules = language === "zh"
+      ? [bookRulesBody, styleGuide].flatMap(chapterNamingNotes).join("\n\n")
+      : "";
     const response = await withWorkerAgent(this.name, () => runWorkerAgent(this.ctx.client, this.ctx.model, [
       { role: "system", content: `${chapterTitleGuidance(language)}\n\n${format}` },
-      { role: "user", content: [this.buildChapterContextBlock(externalContext, language), `${proseHeading}\n${content}`].filter(Boolean).join("\n\n") },
+      { role: "user", content: [
+        this.buildChapterContextBlock(externalContext, language),
+        namingRules && `## 本书章名要求\n${namingRules}`,
+        `${proseHeading}\n${content}`,
+      ].filter(Boolean).join("\n\n") },
     ], { temperature: 0.3, maxTokens: 64, signal: this.ctx.signal }));
     const line = response.content.trim().split("\n")[0] ?? "";
     const title = cleanDraftTitle(readChapterHeading(line)?.title || line);
@@ -443,9 +460,10 @@ export class WriterAgent extends BaseAgent {
       en: `Phase 2: projecting chapter ${params.chapterNumber} facts into runtime state`,
     });
     const systemPrompt = buildSettlerSystemPrompt(params.book, params.bookRules, resolvedLang);
+    const { prefix, entries } = splitAuthorIntent(this.ctx, params.contextPackage.selectedContext, resolvedLang);
     const governedControlBlock = this.buildSettlerGovernedControlBlock(
       params.chapterIntent,
-      params.contextPackage,
+      entries,
       resolvedLang,
     );
     const previousSettlementBlock = params.validationFeedback && params.previousSettlement
@@ -464,6 +482,7 @@ export class WriterAgent extends BaseAgent {
     const { result, usage } = await this.submitStructured(
       [
         { role: "system", content: systemPrompt },
+        ...prefix,
         { role: "user", content: userPrompt },
         { role: "system", content: resolvedLang === "en"
           ? "Submit the incremental fact and hook delta grounded in this chapter. Use only hook IDs in the supplied baseline. The chapter number is assigned by the host."
@@ -487,7 +506,7 @@ export class WriterAgent extends BaseAgent {
       factOps: result.factOps,
       hookOps: result.hookOps,
       newHookCandidates: result.newHookCandidates,
-      chapterSummary: { ...result.chapterSummary, chapter: params.chapterNumber },
+      chapterSummary: { ...result.chapterSummary, chapter: params.chapterNumber, title: params.title },
     });
 
     return {
@@ -585,7 +604,7 @@ export class WriterAgent extends BaseAgent {
   private buildGovernedUserPrompt(params: {
     readonly chapterNumber: number;
     readonly chapterMemo: ChapterMemo;
-    readonly contextPackage: ContextPackage;
+    readonly view: WriterContextView;
     readonly externalContext?: string;
     readonly planCorrection?: string;
     readonly previousChapter?: string;
@@ -593,18 +612,10 @@ export class WriterAgent extends BaseAgent {
     readonly language?: "zh" | "en";
     readonly autonomous?: boolean;
     readonly approvedOpening?: string;
-    readonly hasStructuredBookRules?: boolean;
   }): string {
     const language = params.language ?? "zh";
     const isEn = language === "en";
-    // The shared context package is the planner's and auditor's ledger. The
-    // writer gets its own view: no duplicate memo or style guide, no superseded
-    // facts or far-future plans, rendered as plain notes instead of evidence records.
-    const view = selectWriterContext(params.contextPackage.selectedContext, {
-      chapterNumber: params.chapterNumber,
-      memo: params.chapterMemo,
-      hasStructuredBookRules: params.hasStructuredBookRules,
-    });
+    const view = params.view;
     // The user's steering docs (author_intent = long-term direction, current_focus =
     // short-term focus) land as a prominent, binding block near the top.
     const direction = view.direction
@@ -660,6 +671,7 @@ export class WriterAgent extends BaseAgent {
         approvedOpening ? `## Approved opening\nBegin the submitted chapter with this prose, then continue from it without replaying the opening events.\n\n${approvedOpening}` : "",
         deadlineBlock,
         `${lengthRequirementBlock}
+- Unless the author specifies a different title, use the title already chosen for this chapter in the outline verbatim.
 - Output the chapter directly: the first line is "Chapter ${params.chapterNumber}: Title", then a blank line, then the prose. Add no commentary, preamble or notes.`,
       ].filter(Boolean).join("\n\n");
     }
@@ -684,6 +696,7 @@ export class WriterAgent extends BaseAgent {
       approvedOpening ? `## 已认可的开篇\n提交整章时以这段正文开头，从它的末尾顺写，略过已经发生的事件。\n\n${approvedOpening}` : "",
       deadlineBlock,
       `${lengthRequirementBlock}
+- 作者本次指定了章名就照用，否则原样使用大纲、卷纲或章纲中已定的本章章名。
 - 直接输出本章：第一行写“第${params.chapterNumber}章 标题”，空一行后写正文；不要输出任何说明、前言或备注。`,
     ].filter(Boolean).join("\n\n");
   }
@@ -714,14 +727,16 @@ ${delegated
 
   private buildSettlerGovernedControlBlock(
     chapterIntent: string,
-    contextPackage: ContextPackage,
+    entries: ReadonlyArray<ContextPackage["selectedContext"][number]>,
     language: "zh" | "en",
   ): string {
-    const selectedContext = renderNarrativeSelectedContext(contextPackage.selectedContext, language)
+    const selectedContext = renderNarrativeSelectedContext(entries, language)
       .replace(/^### /gm, "- ");
 
     if (language === "en") {
       return `\n## Chapter Control Inputs
+This is the chapter plan, not events that have happened. Quantities, running totals and balances precomputed in it are references only: recompute any ledger from the settlement baseline facts plus the gains and costs the chapter body actually shows; where they disagree, the body and baseline win. If the baseline has no opening amount, do not fill it from the plan's totals.
+
 ${chapterIntent}
 
 ### Selected Context
@@ -729,6 +744,8 @@ ${selectedContext || "- none"}\n`;
     }
 
     return `\n## 本章控制输入
+以下是本章计划，不是已发生的事。其中预先写好的数量、累计和余额只作参考：账目一律按结算基线里的已有事实，加上本章正文实际写出的收支重算；与正文或基线对不上时，以正文和基线为准。基线没有期初数时，不要用计划里的总数补上。
+
 ${chapterIntent}
 
 ### 已选上下文

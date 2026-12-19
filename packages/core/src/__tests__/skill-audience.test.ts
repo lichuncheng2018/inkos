@@ -123,6 +123,12 @@ describe("built-in long-form skills by audience", () => {
     expect(settler!.skill.body).not.toContain("### 中文正文");
     expect(settler!.resources.map((resource) => resource.path)).toEqual(["references/state-projection.md"]);
 
+    for (const audience of ["architect", "planner"]) {
+      const plan = skillBodyForAudience(craft.body, audience);
+      expect(plan).toContain("普通物件和动作");
+      expect(plan).toContain("还剩多久");
+      expect(plan).toContain("不替人物编排苦处");
+    }
     const writerVoice = skillBodyForAudience(voice.body, "writer");
     expect(writerVoice).toContain("## 作者原文");
     expect(writerVoice).toContain("### 我的个人文风要求");
@@ -142,7 +148,11 @@ describe("built-in long-form skills by audience", () => {
       expect(body).toContain("八块就八块，不过能保命，这花得值。");
       expect(body).toContain("敛息术已经选了两次，不知道到第三次是什么效果。");
       expect(body).toContain("剧情负责爽，人物负责代入，文字负责把事情讲清楚。");
-      expect(body).not.toContain("一段陈述正文只在段末放一个句号");
+      expect(body).toContain("段中用逗号，段末才用句号");
+      expect(body).not.toContain("可以在同一段里用句号分开");
+      if (audience !== "writer") expect(body).toContain("只为衬托身世可怜");
+      expect(body).toContain("“我不去，你们自己去吧。”");
+      expect(body).not.toMatch(/对白里的句号就去掉|“”里不放句号|段中句号改成逗号/u);
       expect(body).toContain("这不是一套面板或数字规范");
     }
     const plannerVoice = skillBodyForAudience(voice.body, "planner");

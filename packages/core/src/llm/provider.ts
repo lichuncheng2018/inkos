@@ -357,6 +357,26 @@ export function piPromptTokens(usage: AssistantMessage["usage"]): number {
 export interface LLMMessage {
   readonly role: "system" | "user" | "assistant";
   readonly content: string;
+  /** The first user message is a stable reference, before task-specific instructions. */
+  readonly promptCacheKey?: string;
+}
+
+/** Pi puts system first and native Responses uses instructions. Keep the same
+ * user reference first on both paths, without upgrading its authority. */
+export function withResponsesPrefix(payload: unknown, key: string | undefined): unknown {
+  if (!key || !payload || typeof payload !== "object") return payload;
+  const body = payload as Record<string, unknown>;
+  if (!Array.isArray(body.input)) return payload;
+  const { instructions, input, ...rest } = body;
+  const [first, second, ...tail] = input;
+  const cache = { ...rest, prompt_cache_key: body.prompt_cache_key ?? key };
+  if (typeof instructions === "string" && first?.role === "user") {
+    return { ...cache, input: [first, { role: "system", content: instructions }, ...input.slice(1)] };
+  }
+  if ((first?.role === "system" || first?.role === "developer") && second?.role === "user") {
+    return { ...cache, input: [second, first, ...tail] };
+  }
+  return payload;
 }
 
 export interface LLMClient {
@@ -1299,7 +1319,7 @@ async function chatCompletionViaCustomOpenAICompatible(
   client: LLMClient,
   model: string,
   messages: ReadonlyArray<LLMMessage>,
-  resolved: { readonly temperature?: number; readonly maxTokens: number; readonly extra: Record<string, unknown> },
+  resolved: { readonly temperature?: number; readonly maxTokens: number; readonly extra: Record<string, unknown>; readonly promptCacheKey?: string },
   evidence: TextModelAttempt,
   onStreamProgress?: OnStreamProgress,
   onTextDelta?: (text: string) => void,
@@ -1343,7 +1363,7 @@ async function chatCompletionViaCustomOpenAICompatible(
     const response = await fetchWithProxy(`${baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST",
       headers,
-      body: evidence.serializedRequest(applyModelRequestCapabilities(applyReasoningEffort(payload, client.apiFormat, model, client.reasoningEffort), client._piModel!), 'http_body'),
+      body: evidence.serializedRequest(applyModelRequestCapabilities(applyReasoningEffort(withResponsesPrefix(payload, resolved.promptCacheKey), client.apiFormat, model, client.reasoningEffort), client._piModel!), 'http_body'),
       signal,
     }, client.proxyUrl);
     evidence.receivedHttpResponse(response.status);
@@ -1597,6 +1617,7 @@ export async function chatCompletion(
     readonly temperature?: number;
     readonly maxTokens?: number;
     readonly webSearch?: boolean;
+    readonly promptCacheKey?: string;
     readonly onStreamProgress?: OnStreamProgress;
     readonly onTextDelta?: (text: string) => void;
     readonly signal?: AbortSignal;
@@ -1615,6 +1636,7 @@ export async function chatCompletion(
       options?.temperature ?? client.defaults.temperature,
     ),
     maxTokens: options?.maxTokens ?? client.defaults.maxTokens,
+    promptCacheKey: options?.promptCacheKey,
     extra: client.defaults.extra,
   };
   const onStreamProgress = options?.onStreamProgress;
@@ -1734,7 +1756,7 @@ async function chatCompletionViaPiAi(
   client: LLMClient,
   model: string,
   messages: ReadonlyArray<LLMMessage>,
-  resolved: { readonly temperature?: number; readonly maxTokens: number; readonly extra: Record<string, unknown> },
+  resolved: { readonly temperature?: number; readonly maxTokens: number; readonly extra: Record<string, unknown>; readonly promptCacheKey?: string },
   evidence: TextModelAttempt,
   onStreamProgress?: OnStreamProgress,
   onTextDelta?: (text: string) => void,
@@ -1751,7 +1773,7 @@ async function chatCompletionViaPiAi(
     headers: mergeUserAgent({ ...(piModel.headers ?? {}), ...traceHeaders }),
     signal,
     onPayload: (payload: unknown) => {
-      const prepared=applyModelRequestCapabilities(applyReasoningEffort(payload, client.apiFormat, model, client.reasoningEffort),piModel);
+      const prepared=applyModelRequestCapabilities(applyReasoningEffort(withResponsesPrefix(payload, resolved.promptCacheKey), client.apiFormat, model, client.reasoningEffort),piModel);
       evidence.serializedRequest(prepared,'sdk_payload');
       return prepared;
     },

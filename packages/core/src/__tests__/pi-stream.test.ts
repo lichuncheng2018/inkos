@@ -1,4 +1,4 @@
-import {fixtureToolCalls} from './tool-call-fixtures.js';
+import {fixtureToolCalls,workerTaskInput} from './tool-call-fixtures.js';
 import {createHash} from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context, Model } from "@mariozechner/pi-ai";
@@ -264,6 +264,8 @@ describe("guardedPiNonStreaming", () => {
     const bookDir = await mkdtemp(join(tmpdir(), "inkos-chapter-title-"));
     const client = createLLMClient({ provider: "openai", service: "custom", configSource: "studio", baseUrl: model.baseUrl, model: model.id, apiKey: "fixture", apiFormat: "chat", stream: false, temperature: 0, thinkingBudget: 0 });
     const title = language === "en" ? "The Train Beneath the Sea" : "海底列车";
+    const namingRule = language === "zh" ? "本书章名沿用四字短题。" : "";
+    const titleStyle = "取意于车站里听到的对话。";
     const instruction = language === "en" ? `Use the chapter title "${title}" exactly.` : `本章标题用「${title}」。`;
     const opening = language === "en" ? "Mara shuts the book.\n\nChapter IV was the one she wanted to rewrite." : "她合上手稿。\n\n第3章要怎么写，她还没决定。";
     const prose = opening + "\n\n" + "车厢在隧道里摇晃。".repeat(500) + "\n\n车窗外，一条鱼游了过去。";
@@ -284,7 +286,8 @@ describe("guardedPiNonStreaming", () => {
     try {
       await createInitialRuntimeState({ bookDir, language });
       await Promise.all([
-        writeFile(join(bookDir, "story", "book_rules.md"), "", "utf8"),
+        writeFile(join(bookDir, "story", "book_rules.md"), namingRule, "utf8"),
+        writeFile(join(bookDir, "story", "style_guide.md"), `## 章名\n\n${titleStyle}\n\n## 正文\n\n用第三人称叙述。`, "utf8"),
         writeFile(join(bookDir, "story", "book_rules.json"), JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }), "utf8"),
       ]);
       const chapter = await new WriterAgent({ client, model: model.id, projectRoot: bookDir }).writeChapter({
@@ -297,9 +300,15 @@ describe("guardedPiNonStreaming", () => {
       for (const messages of plainRequests) {
         expect(messages[0]?.content).toContain(language === "en" ? "information gap" : "信息差");
         expect(messages[0]?.content).toContain(language === "en" ? "table of contents" : "目录里单独读");
+        if (language === "zh") {
+          expect(messages[0]?.content).toContain("默认用网文章名");
+          expect(messages.some(message => message.content.includes(namingRule))).toBe(true);
+          expect(messages.some(message => message.content.includes(titleStyle))).toBe(true);
+        }
         expect(messages[1]?.content).toContain(instruction);
       }
       expect(plainRequests[1]?.[1]?.content).toContain(prose);
+      expect(plainRequests[1]?.[1]?.content).not.toContain("用第三人称叙述。");
       expect(chapter).toMatchObject({ title, content: prose });
     } finally {
       await rm(bookDir, { recursive: true, force: true });
@@ -390,7 +399,7 @@ describe("guardedPiNonStreaming", () => {
         : undefined;
       if(name==='submit_chapter_edit_ranges')return new Response(JSON.stringify({error:{message:'Fixture compression service unavailable'}}),{status:403});
       if(!args)throw Error("Unexpected tool: "+name);
-      if(name==="submit_short_revision_plan")revisionInputs.push(JSON.parse(body.messages.filter((m:any)=>m.role==="user").at(-1).content));
+      if(name==="submit_short_revision_plan")revisionInputs.push(workerTaskInput(body.messages));
       return new Response(JSON.stringify({choices:[{finish_reason:"tool_calls",message:{tool_calls:fixtureToolCalls(name,args,name+'-'+attempt,body.messages)}}]}));
     });
     const client=createLLMClient({provider:"openai",service:"custom",configSource:"studio",baseUrl:model.baseUrl,model:model.id,apiKey:"fixture",apiFormat:"chat",stream:false,temperature:0,thinkingBudget:0});
@@ -713,7 +722,7 @@ describe("guardedPiNonStreaming", () => {
     const drafts=[words(5),words(40),words(25)],errors:string[]=[];
     fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
       const body=JSON.parse(String(init.body));
-      const last=body.messages.at(-1);if(last.role==='tool')errors.push(JSON.parse(last.content).code);
+      const last=body.messages.findLast((message:{role:string})=>message.role==='tool');if(last)errors.push(JSON.parse(last.content).code);
       const content=drafts.shift();if(content===undefined)throw Error('Unexpected model retry');
       return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'repair-'+drafts.length,type:'function',function:{name:'submit_short_revision_chapter',arguments:JSON.stringify({title:'Arrival',content})}}]}}]}));
     });
@@ -831,7 +840,7 @@ describe("guardedPiNonStreaming", () => {
     const replacement=new Map([[1,"Mara leaves the parcel with the porter."],[3,"The porter returns the parcel to Mara."]]);
     fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
       const body=JSON.parse(String(init.body)),name=body.tools[0].function.name;
-      const input=JSON.parse(body.messages.findLast((message:{role:string})=>message.role==="user").content);
+      const input=workerTaskInput(body.messages);
       requests.push({name,input});
       const args=name==="submit_short_revision_plan"
         ? {revisionBrief:"The porter holds the parcel between chapters one and three.",outlineMarkdown:"The parcel stays with the porter until its return.",
@@ -874,8 +883,8 @@ describe("guardedPiNonStreaming", () => {
       const body=JSON.parse(String(init.body));
       const name=body.tools[0].function.name;
       if(name==='submit_chapter_edit_ranges'){if(!resuming)return new Response(JSON.stringify({error:{message:'Fixture compression service unavailable'}}),{status:403});return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'range',type:'function',function:{name,arguments:JSON.stringify({ranges:[{startLine:1,endLine:1}]})}}]}}]}));}
-      if(name==='submit_chapter_range_replacements'){compressionInputs.push(JSON.parse(body.messages.findLast((m:any)=>m.role==='user').content));return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'replace',type:'function',function:{name,arguments:JSON.stringify({range_0_content:'revised revised revised revised'})}}]}}]}));}
-      inputs.push(JSON.parse(body.messages.findLast((m:{role:string})=>m.role==='user').content));
+      if(name==='submit_chapter_range_replacements'){compressionInputs.push(workerTaskInput(body.messages));return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'replace',type:'function',function:{name,arguments:JSON.stringify({range_0_content:'revised revised revised revised'})}}]}}]}));}
+      inputs.push(workerTaskInput(body.messages));
       const args={title:'Revised',content:Array(lengths[inputs.length-1]).fill('revised').join(' ')};
       return new Response(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:'revision-'+inputs.length,type:'function',function:{name:'submit_short_revision_chapter',arguments:JSON.stringify(args)}}]}}]}));
     });
@@ -923,7 +932,7 @@ describe("guardedPiNonStreaming", () => {
     let resumed=false,wholeCalls=0;const resumedInputs:any[]=[];
     fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
       const body=JSON.parse(String(init.body)),name=body.tools[0].function.name;
-      if(name==='submit_chapter_range_replacements'&&resumed)resumedInputs.push(JSON.parse(body.messages.findLast((m:{role:string})=>m.role==='user').content));
+      if(name==='submit_chapter_range_replacements'&&resumed)resumedInputs.push(workerTaskInput(body.messages));
       const args=name==='submit_short_revision_chapter'?{title:'Entry',content:resumed?'Nora enters.\nShe closes the window.\nThe room quiets.':full}
         :name==='submit_chapter_edit_ranges'?{ranges:[{startLine:2,endLine:2}]}
         :{range_0_content:resumed?'She closes the window.\n':'She closes the window slowly and gently.\n'};

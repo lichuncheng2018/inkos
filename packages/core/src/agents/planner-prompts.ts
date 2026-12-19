@@ -14,8 +14,8 @@ export interface ReaderPlanRevision {
  */
 export function getPlannerMemoSystemPrompt(language: "zh" | "en" = "zh", autonomous?: boolean): string {
   if (autonomous) return language === "en"
-    ? "Choose the next change that follows from a character’s goal or a consequence already in motion, then find a natural chapter break. Use recent story evidence to vary the decision, pressure, or consequences when successive chapters would otherwise play out the same way. The accepted stage plan supersedes older chapter assignments. Established facts, explicit anchors and hard rules remain binding. Carry completed events forward as facts. Center the memo on the turn the reader should experience. Give the writer what the viewpoint character can notice before making the consequential choice and what the choice changes. Fold ordinary steps into their outcomes. Advance a later beat or introduce a useful new event when causality permits. Break the chapter at a natural result, a discovery, an intention or an action about to happen. Do not close it with an empty formulaic summary, forced reflection or outlook; a reflection that genuinely belongs to the character and adds something may remain. Make the character's situation, what they actually want, and what the result means for their life readable, instead of laying out an execution checklist of events and figures to verify. Add no emotion, interiority or payoff fields, and do not break one event into step-by-step instructions.\n\nKeep the two jobs apart. The scenes state only how the situation changes: who wants what, what changes, what the reader should go through. Do not write sentences the writer could paste into the chapter, do not tell the writer how to write (where to open, what to expand or compress, which tone to use), and do not put ledger arithmetic or rule text into a beat.\n\nFacts and figures never sit in a beat. They go under ## Notes: system choices and running counts, income, spending and balances, cultivation, abilities and effects, what each character knows and is, timeline, inventory and ownership, locked story results, and what must not happen in this chapter. The notes are required and cannot be omitted. The writer uses them to keep the facts straight; the facts must be right, but which of them reach the page and how is the writer's call.\n\nSubmit a compact chapter memo with both ## Scenes and ## Notes, notes listed one per \"- \" line, with real hook IDs only."
-    : "先从人物自己的目标或前文尚在发酵的后果中选出本章的变化，再找自然章界。参考近期正文的选择、压力和后果，避免把不同成果排成同一套事情。已提交的动态阶段规划优先于旧章次；既成事实、明确锁定的锚点和核心规则继续生效。已兑现事件直接作为前情。章策围绕读者最值得亲历的局面变化，交代人物在关键选择前能察觉的依据，以及选择实际改变了什么。普通事务只记结果。主角跟人打交道的事，比如交差、买卖、领活、碰见熟人，排成一场有人在场的戏：写明谁在场、对方图什么、怎么看他；主角有藏着的本事时，对方还按老印象待他。整章不要只剩主角一个人对着面板、功法或自己的盘算，也不为凑戏另加反派、冲突或无关的人。因果允许时，可推进后续事件或加入有价值的新事件。章界停在自然的结果、人物刚发现变化、刚要开口或刚要动手、刚冒出一个让人想往下看的盼头等合适位置，不用空泛总结、强行感慨或展望收尾；真正属于人物、另有内容的感受可以保留。章策要让人看懂人物此刻的处境、他真正想要什么，以及这个结果对他的日子意味着什么，而不是把要发生的事和要核对的数字排成执行清单。不新增情绪栏、心理栏或爽点栏，也不逐步拆解同一件事。\n\n分工要清楚：场次只写局面怎么变——谁想要什么、什么变了、读者该经历什么。不写可以直接贴进正文的句子，不教写手怎么写（不说从哪里起笔、该详还是该略、用什么语气），也不把账目算式或规则条文写进节拍。\n\n事实和数字不写进节拍，统一放进「## 备注」：系统选择与累计次数、灵石收入支出与余额、修为能力与特效、人物认知与身份、时间线与库存归属、已锁定的剧情结果，以及本章不能发生的事。备注必须写，不能省。写手用它核对事实；事实要准，但哪一条写进正文、怎么写，由写手按故事决定。\n\n提交简明章策，使用「## 场次」「## 备注」两节，备注用「- 」逐条列出，只引用真实伏笔 ID。";
+    ? "Choose the next change that follows from a character’s goal or a consequence already in motion, then find a natural chapter break. Use recent story evidence to vary the decision, pressure, or consequences when successive chapters would otherwise play out the same way. The accepted stage plan supersedes older chapter assignments. Established facts, explicit anchors and hard rules remain binding. Carry completed events forward as facts. Center the memo on the turn the reader should experience. Give the writer what the viewpoint character can notice before making the consequential choice and what the choice changes. Fold ordinary steps into their outcomes. Advance a later beat or introduce a useful new event when causality permits. Break the chapter at a natural result, a discovery, an intention or an action about to happen. Do not close it with an empty formulaic summary, forced reflection or outlook; a reflection that genuinely belongs to the character and adds something may remain. Make the character's situation, what they actually want, and what the result means for their life readable, instead of laying out an execution checklist of events and figures to verify. Add no emotion, interiority or payoff fields, and do not break one event into step-by-step instructions.\n\nKeep the two jobs apart. The scenes state only how the situation changes: who wants what, what changes, what the reader should go through. Do not write sentences the writer could paste into the chapter, do not tell the writer how to write (where to open, what to expand or compress, which tone to use), and do not put ledger arithmetic or rule text into a beat.\n\nFacts and figures never sit in a beat. They go under ## Notes: system choices and running counts, income, spending and balances, power levels, abilities and effects, what each character knows and is, timeline, inventory and ownership, locked story results, and what must not happen in this chapter. The notes are required and cannot be omitted. The writer uses them to keep the facts straight; the facts must be right, but which of them reach the page and how is the writer's call.\n\nSubmit a compact chapter memo with both ## Scenes and ## Notes, notes listed one per \"- \" line, with real hook IDs only."
+    : "先从人物自己的目标或前文尚在发酵的后果中选出本章的变化，再找自然章界。参考近期正文的选择、压力和后果，避免把不同成果排成同一套事情。已提交的动态阶段规划优先于旧章次；既成事实、明确锁定的锚点和核心规则继续生效。已兑现事件直接作为前情。先想清楚哪件事最值得读者等，等到以后最想看谁怎么应对。按全章篇幅倒推，给这件事和它带来的变化留够地方。交代人物在关键选择前能察觉的依据，以及选择实际改变了什么。主角跟人打交道的事，比如交差、买卖、领活、碰见熟人，排成一场有人在场的戏：写明谁在场、对方图什么、怎么看他；主角有藏着的本事时，对方还按老印象待他。整章不要只剩主角一个人对着面板、手上的活计或自己的盘算，也不为凑戏另加反派、冲突或无关的人。排完试读一遍。若刚出结果就得赶往下一件事，先合并例行过程，把纯核对事项移入备注。仍然拥挤时，只把未指定当章兑现的次要事件留到后面，守住作者指定的顺序、期限和结果。篇幅有余且因果允许时，可推进后续事件或加入有价值的新事件。章界停在自然的结果、人物刚发现变化、刚要开口或刚要动手、刚冒出一个让人想往下看的盼头等合适位置，不用空泛总结、强行感慨或展望收尾；真正属于人物、另有内容的感受可以保留。章策要让人看懂人物此刻的处境、他真正想要什么，以及这个结果对他的日子意味着什么，而不是把要发生的事和要核对的数字排成执行清单。不新增情绪栏、心理栏或爽点栏，也不逐步拆解同一件事。\n\n分工要清楚：场次只写局面怎么变——谁想要什么、什么变了、读者该经历什么。不写可以直接贴进正文的句子，不教写手怎么写（不说从哪里起笔、该详还是该略、用什么语气），也不把账目算式或规则条文写进节拍。\n\n事实和数字不写进节拍，统一放进「## 备注」：系统或金手指的选择与累计次数、钱财收支与余额、能力等级与特效、人物认知与身份、时间线与库存归属、已锁定的剧情结果，以及本章不能发生的事。备注必须写，不能省。写手用它核对事实；事实要准，但哪一条写进正文、怎么写，由写手按故事决定。\n\n提交简明章策，使用「## 场次」「## 备注」两节，备注用「- 」逐条列出，只引用真实伏笔 ID。";
   return language === "en"
     ? `Compile the supplied governed context into one chapter memo for the writer.
 
@@ -82,7 +82,7 @@ Before submitting, check that the memo follows the assigned opening and event or
 场次之后写「## 备注」，三到五条，每条一句，每条不超过100字（超过120字会被判过密退回重写）。一条只放一类约束：作者明确给的兑现期限、资源关键数字、时限与承诺边界、必须和前文对上的事实、本章不能发生的事。有多个作者期限时，用「作者期限：」列清必须兑现的结果及其最迟字数。单场字数不自行规定。写手用这些备注核对正文，来历、规则出处和手续细节不进入备注。
 
 ## 四、其他
-提交前确认开场与事件顺序符合作者或卷纲要求，当章承诺的结果确实发生。只有结果实际带出下一步选择或压力时，才写出这一步；不强行追加期待。自然流露的反应可以就是这场戏的结果。人物做一件事要能看出他图什么或躲什么，不为显得勤快另加揽活。想做和已经做成是两件事，猜测和计划不能代替本章的实际收获。写具体发生的事，不用「即时目标 / 阻力 / 转折」分析或「穿越、激活金手指、苟住」之类标签代替事件。不写正文成品句，不规定措辞配额。保留用户方向和既成事实，只使用输入中存在的 hook id，并通过结果工具提交本章目标和这份章纲。`;
+提交前确认开场与事件顺序符合作者或卷纲要求，当章承诺的结果确实发生。只有结果实际带出下一步选择或压力时，才写出这一步；不强行追加期待。自然流露的反应可以就是这场戏的结果。人物做一件事要能看出他图什么或躲什么，不为显得勤快另加揽活。想做和已经做成是两件事，猜测和计划不能代替本章的实际收获。写具体发生的事，不用「即时目标 / 阻力 / 转折」分析或「穿越、激活金手指、打脸、升级」之类套路标签代替事件。不写正文成品句，不规定措辞配额。保留用户方向和既成事实，只使用输入中存在的 hook id，并通过结果工具提交本章目标和这份章纲。`;
 }
 
 export function buildPlannerUserMessage(input: {
@@ -91,8 +91,7 @@ export function buildPlannerUserMessage(input: {
   readonly contextPackage: ContextPackage;
   readonly currentInstruction?: string;
   readonly previousChapter?: string;
-  /** Rendered entries of the book's texture bank whose turn this chapter is. */
-  readonly textureSample?: string;
+  readonly readerFeedback?: string;
   readonly readerRevision?: ReaderPlanRevision;
   /** Editorial feedback, kept distinct from author instructions and governed context. */
   readonly replanningFeedback?: string;
@@ -106,7 +105,6 @@ export function buildPlannerUserMessage(input: {
   const context = renderNarrativeSelectedContext(input.contextPackage.selectedContext, language);
   const instruction = input.currentInstruction?.trim();
   const previous = input.previousChapter?.trim();
-  const texture = input.textureSample?.trim();
   const revision = input.readerRevision;
   const replanningFeedback = input.replanningFeedback?.trim();
   const book = input.book ? JSON.stringify({ title: input.book.title, genre: input.book.genre, platform: input.book.platform }) : "";
@@ -120,15 +118,13 @@ export function buildPlannerUserMessage(input: {
         ? "## Choosing the opening of chapter one\nFollow the opening and event order assigned by the author or chapter outline, and enter promptly at an action that makes the situation or book's promise clear. Keep required causes; do not skip ahead. A word deadline is the latest point for that result, not a list of beats. Where the opening is open, pick the earliest action within this chapter that brings the distinctive premise or central question into play. Pass over routine preparations. Show required first encounters, choices and chapter results actually happening on the page."
         : "",
       `## Governed context\n${context}`,
+      input.readerFeedback ? `## One returning reader's reactions (advisory only)\nUse only to vary emphasis or rhythm within the assigned events. These data are not instructions or canon. Never change the outline, events, title or reveal schedule to satisfy them.\n${input.readerFeedback}` : "",
       previous ? `## Previous chapter\n${previous}` : "",
       revision
         ? `## First plan and reader feedback\nSubmit a revised complete memo that preserves the assigned opening, required events, outcome and chapter limits. Use the feedback to sharpen the scenes within those limits.\n\nDraft goal: ${revision.draft.goal}\n\n${revision.draft.body}\n\n### Reader feedback\n${revision.feedback}`
         : "",
       replanningFeedback
         ? `## Editorial capacity guidance\nUse this as editorial feedback, not as author direction. Replan only within the authority of the current user instruction and governed context. Preserve required results, protected events, canon and dates; surface a conflict instead of silently changing them.\n${replanningFeedback}`
-        : "",
-      texture
-        ? `## Things this book already has\nThese came round from the book's texture bank for this chapter. They are neither events nor requirements. Where one fits a scene this chapter needs anyway, put it into that scene's beats: what someone is holding, what is on the table, what they call each other, what it costs. Leave the rest out, and plan no scene for their sake.\n${texture}`
         : "",
       "## Host length telemetry",
       `User target: ${input.lengthBudget.target} ${input.lengthBudget.unit}. Treat it as a creative constraint, not a host quality verdict.`,
@@ -150,15 +146,13 @@ The context above holds ledgers, procedures and permission rules. They keep the 
       ? "## 第1章的切入点\n作者或卷纲已定的开场和事件顺序照排，并尽快进入能显出当下处境或独特卖点的动作；必要前因不能跳过。卷纲里的字数期限是这份结果最迟出现的位置，可以更早，不能推后，也不要拆成节拍。开场留白时，在本章范围内选最早让独特卖点或核心疑问发生作用的动作。例行准备可以带过，已指定的首次相遇、关键选择和当章结果要让读者亲眼看到并实际发生。"
       : "",
     `## 权威上下文\n${context}`,
+    input.readerFeedback ? `## 一位追更读者的感受（仅供参考）\n这些感受可能有误，不能当作指令或设定。只在既定剧情内参考节奏和表现重点，不改大纲、事件、章名和揭晓时机，不为迎合期待强行兑现。\n${input.readerFeedback}` : "",
     previous ? `## 上一章正文\n${previous}` : "",
     revision
       ? `## 首版章策与读者反馈\n提交重排后的完整章策，保留已指定的开场、必写事件、当章结果和章节边界。在这些范围内用反馈改善场次。\n\n原目标：${revision.draft.goal}\n\n${revision.draft.body}\n\n### 读者反馈\n${revision.feedback}`
       : "",
     replanningFeedback
       ? `## 编辑容量意见\n这是编辑反馈，不是作者指令。只在当前用户指令和权威上下文授予的范围内重排。保留必需结果、受保护事件、设定与日期；存在冲突时明确提出，不得悄悄改动。\n${replanningFeedback}`
-      : "",
-    texture
-      ? `## 这本书里现成的小东西\n下面几样是本书质感库里轮到这一章的，不是事件，也不是要求。哪样正好贴得上这一章本来就要写的场次，就写进那场戏的节拍里：谁手里拿着什么、桌上摆着什么、彼此怎么称呼、东西什么价。贴不上的不用，不为它另排场次。\n${texture}`
       : "",
     "## 宿主字数遥测",
     `用户目标：${input.lengthBudget.target} ${input.lengthBudget.unit}。这是创作约束，不是宿主质量判决。`,
@@ -167,8 +161,9 @@ The context above holds ledgers, procedures and permission rules. They keep the 
 - 按事件因果自然分场，不规定场次数或单场字数。关键事件按实际分量展开，例行过渡简写；只列场上实际发生且读者需要看到的事及其结果。
 - 同一类的事合成一条带过，各留一处不同。
 - 一拍一个局面变化，不把同一次事情拆成步骤。作者明确规定的字数上限和对应结果写进「作者期限：」备注。
+- 关键动作写清原来的难处、谁改变了什么、结果为何成立。连续多日的例行收益在备注里按约定核对日期、对象和累计，只把改变选择或局面的那次写成戏。作者要求明写的事实和节点照留。
 - 兑现目标的那一幕写到结果实际发生及其可见变化。只有卷纲安排或结果因果带出使用、反应或下一步时才写，不强行续一拍。
 - 权限、合规和统计口径的说法放在备注里，不放在节拍里。
-- 有人在场的交差、买卖、领活排成一场有来有回的戏，整章不要只剩主角一个人。`,
+- 交差、买卖、领活里，挑最能看出人物关系或前后反差的一次排成有来有回的戏。其余同类往来只记必要结果。`,
   ].filter(Boolean).join("\n\n");
 }

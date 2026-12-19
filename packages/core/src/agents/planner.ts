@@ -2,10 +2,9 @@ import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
 import { numberReviewSource, resolveObservationSources } from "../models/observation.js";
 import type { ProductionPlan } from "../pipeline/production-plan.js";
 import { Type } from "@sinclair/typebox";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { BaseAgent } from "./base.js";
-import { TEXTURE_BANK_PATH, parseTextureBank, renderTextureSample, sampleTextureBank } from "../utils/texture-bank.js";
 import type { HookRecord } from "../models/runtime-state.js";
 import type { BookConfig } from "../models/book.js";
 import type { LengthSpec } from "../models/length-governance.js";
@@ -28,6 +27,17 @@ import {
 import { ComposerAgent } from "./composer.js";
 import type { ChapterPlanCapacityGuidance, ChapterPlanReviewResult } from "./chapter-plan-reviewer.js";
 
+/** Sources the reconciliation request already carries as its own fields: the memo, the locked rules,
+ * the story frame and the structured open hooks. */
+const RECONCILE_SUPPLIED_SOURCES = /^(?:runtime\/chapter_memo$|story\/book_rules\.md(?:#|$)|story\/outline\/story_frame\.md(?:#|$)|story\/pending_hooks\.md#)/u;
+const EVENT_QUOTE_LIMIT = 600;
+
+/** The governed context for production-plan reconciliation, without copies of its other inputs or selection metadata. */
+export function reconciliationContext(context: ContextPackage): ReadonlyArray<{ readonly source: string; readonly excerpt: string }> {
+  return context.selectedContext.flatMap(({ source, excerpt }) =>
+    excerpt?.trim() && !RECONCILE_SUPPLIED_SOURCES.test(source) ? [{ source, excerpt }] : []);
+}
+
 export interface PlanChapterInput {
   readonly book: BookConfig;
   readonly bookDir: string;
@@ -36,6 +46,7 @@ export interface PlanChapterInput {
   readonly externalContext?: string;
   readonly existingPlan?: PlanChapterOutput;
   readonly productionPlan?: ContextPackage["selectedContext"][number];
+  readonly readerFeedback?: string;
   readonly recentStory?: ContextPackage["selectedContext"][number];
   readonly reviewMemo?: (memo: ChapterMemo, previousEnding?: string) => Promise<ChapterPlanReviewResult>;
   /** Editorial guidance from a prior capacity review; never treated as author direction. */
@@ -58,23 +69,13 @@ interface PlanChapterMemoInput {
   readonly book?: Pick<BookConfig, "title" | "genre" | "platform">;
   readonly contextPackage: ContextPackage;
   readonly currentInstruction?: string;
-  readonly textureSample?: string;
+  readonly readerFeedback?: string;
   readonly readerRevision?: ReaderPlanRevision;
   readonly replanningFeedback?: string;
   readonly language?: "zh" | "en";
   readonly lengthSpec: LengthSpec;
   readonly autonomous?: boolean;
   readonly onUsage?: (usage: import("./writer.js").TokenUsage) => void;
-}
-
-/** A book without a texture bank plans from the governed context alone. */
-async function readTextureBank(bookDir: string): Promise<string> {
-  try {
-    return await readFile(join(bookDir, TEXTURE_BANK_PATH), "utf-8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-    throw error;
-  }
 }
 
 /**
@@ -215,24 +216,15 @@ export class PlannerAgent extends BaseAgent {
           : []),
       ],
     };
-    const textureSample = renderTextureSample(
-      sampleTextureBank(parseTextureBank(await readTextureBank(input.bookDir)), input.chapterNumber),
-      input.book.language,
-    );
-    const plannerInputs = [
-      ...contextPackage.selectedContext.map((entry) => entry.source),
-      ...(textureSample ? [TEXTURE_BANK_PATH] : []),
-    ];
-
     return {
-      plannerInputs,
+      plannerInputs: contextPackage.selectedContext.map((entry) => entry.source),
       request: {
         chapterNumber: input.chapterNumber,
         book: input.book,
         autonomous: input.book.autonomousLongform,
         contextPackage,
         currentInstruction: input.externalContext,
-        textureSample,
+        readerFeedback: input.readerFeedback,
         language: input.book.language,
         lengthSpec: input.lengthSpec ?? buildLengthSpec(input.book.chapterWordCount, input.book.language, input.book),
       },
@@ -246,16 +238,19 @@ export class PlannerAgent extends BaseAgent {
     const openHooks = input.pendingHooks.filter(hook => hook.status !== "resolved" && hook.status !== "superseded");
     const knownHookIds = new Set(openHooks.map(hook => hook.hookId));
     const source = "chapter-" + input.chapterNumber;
-    const { content, ...reference } = input;
+    const { content, context, ...reference } = input;
     const { result, usage } = await this.submitStructured([
       { role: "system", content: "Reconcile the remaining story stage after this chapter. Accepted prose is the factual boundary. Identify consequential events now complete, including those pulled forward from future assignments, and cite numbered lines from the chapter. Supply the actual in-story time when it is known. Work from the accepted stage and original outline seeds. Carry forward pending consequences and explicit timing, locked rules and story direction. Revise any part of the unwritten stage that depends on changed facts, add useful new consequences, and remove completed events from future work. Record the dramatic turn as it happened, including the pressure, choice, consequence and any question genuinely left alive. Build the next chapter around a consequence or another character’s objective that can produce a new choice. If a similar activity recurs, change what drives the scene. A new skill can alter an ongoing action without requiring a scene arranged to test it. Update the planned payoff of existing pending hooks when the new story makes its old event or chapter assignment stale. Preserve their established facts and explicitly locked anchors. Mark projected developments as plans; never give characters knowledge, resources or abilities they have not earned." },
-      { role: "user", content: JSON.stringify({ ...reference, pendingHooks: openHooks, numberedChapter: numberReviewSource(content) }) },
+      { role: "user", content: JSON.stringify({ ...reference, context: reconciliationContext(context), pendingHooks: openHooks, numberedChapter: numberReviewSource(content) }) },
     ], {
       name: "submit_production_plan", label: "Reconcile the unwritten story",
       description: "Submit what happened on the page and the updated plan for the remaining stage.",
       parameters: Type.Object({
         completed: Type.Array(Type.Object({ event: Type.String({ minLength: 1, maxLength: 300 }), startLine: Type.Integer({ minimum: 1 }), endLine: Type.Integer({ minimum: 1 }),
-          storyTime: Type.Optional(Type.String({ minLength: 1, maxLength: 150 })) }, { additionalProperties: false }), { minItems: 1, maxItems: 12 }),
+          storyTime: Type.Optional(Type.String({ minLength: 1, maxLength: 150 })) }, { additionalProperties: false }), {
+          minItems: 1, maxItems: 12,
+          description: `Cite the shortest numbered passage proving each result, usually one to three lines. Each range may contain at most ${EVENT_QUOTE_LIMIT} non-whitespace characters. Omit the setup.`,
+        }),
         dramaticTurn: Type.Object({ pressure: Type.String({ maxLength: 250 }), choice: Type.String({ maxLength: 250 }),
           consequence: Type.String({ minLength: 1, maxLength: 250 }), nextQuestion: Type.String({ maxLength: 250 }) }, { additionalProperties: false }),
         nextChapter: Type.String({ maxLength: 1600 }),
@@ -276,10 +271,20 @@ export class PlannerAgent extends BaseAgent {
           code: "completed-event", summary: event, evidence: [], sourceRefs: [{ sourceId: source, startLine, endLine }],
         }));
         const excerpts = resolveObservationSources(evidence, new Map([[source, content]]));
-        if (excerpts.some(item => item.sourceRefs[0]!.quote.length > 600)) throw new Error("Cite the shortest passage supporting each completed event.");
+        // Count prose independently of paragraph spacing, but persist the exact source.
+        const oversized = excerpts.flatMap((item, index) => {
+          const size = item.sourceRefs[0]!.quote.replace(/\s+/gu, "").length;
+          const { startLine, endLine } = plan.completed[index]!;
+          return size > EVENT_QUOTE_LIMIT ? [`completed[${index}] lines ${startLine}-${endLine}: ${size}`] : [];
+        });
+        if (oversized.length) throw new Error(
+          `${oversized.join(", ")} non-whitespace characters (maximum ${EVENT_QUOTE_LIMIT} per event). Narrow those startLine/endLine ranges to the lines proving the result. Resubmit the complete plan with all other fields unchanged.`,
+        );
         return plan;
       },
-    }, { professionalGuidance: false, maxTokens: 4600 });
+    // A reasoning model spends part of this budget before it writes the tool call, and a full
+    // remaining stage alone may approach 5000 characters; recover a truncated call with a larger budget.
+    }, { professionalGuidance: false, maxTokens: Math.min(16_384, this.ctx.client.defaults.maxTokens), recoverOutputLimit: true });
     const sources = new Map([[source, content]]);
     const completed = result.completed.map(({ startLine, endLine, ...event }) => {
       const [excerpt] = resolveObservationSources([{ code: "completed-event", summary: event.event, evidence: [],
@@ -298,8 +303,8 @@ export class PlannerAgent extends BaseAgent {
       book: input.book,
       contextPackage: input.contextPackage,
       currentInstruction: input.currentInstruction,
-      textureSample: input.textureSample,
       readerRevision: input.readerRevision,
+      readerFeedback: input.readerFeedback,
       replanningFeedback: input.replanningFeedback,
       lengthBudget: {
         target: input.lengthSpec.target,

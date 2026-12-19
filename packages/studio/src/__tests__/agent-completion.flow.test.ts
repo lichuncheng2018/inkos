@@ -11,9 +11,12 @@ it("keeps answered and blocked outcomes distinct through API delivery and sessio
   const root = await mkdtemp(join(tmpdir(), "inkos-api-completion-"));
   const outcomes = [{ status: "answered", message: "A concise answer." }, { status: "blocked", message: "The requested source is unavailable." }];
   let calls = 0;
+  const efforts: unknown[] = [];
   let sessionId: string | undefined;
   const upstream = createServer(async (request, response) => {
-    for await (const _chunk of request) {}
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    efforts.push(JSON.parse(body).reasoning_effort);
     const turn = calls++;
     const fn = turn === 1
       ? { name: "workspace__read", arguments: JSON.stringify({ workId: "source", artifactId: "absent" }) }
@@ -35,10 +38,13 @@ it("keeps answered and blocked outcomes distinct through API delivery and sessio
     const post = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const { session } = await (await app.request("/api/v1/sessions", post({ sessionKind: "chat" }))).json();
     sessionId = session.sessionId;
-    const first = await app.request("/api/v1/agent", post({ sessionId: session.sessionId, instruction: "Explain a scene.", model: "fixture-model", service: "custom:fixture" }));
+    const invalid = await app.request("/api/v1/agent", post({ sessionId, instruction: "Invalid effort", reasoningEffort: "maximum" }));
+    expect(invalid.status).toBe(400);
+    expect(calls).toBe(0);
+    const first = await app.request("/api/v1/agent", post({ sessionId: session.sessionId, instruction: "Explain a scene.", model: "fixture-model", service: "custom:fixture", reasoningEffort: "high" }));
     expect(first.status).toBe(200);
     expect(await first.json()).toMatchObject({ completionStatus: "answered", response: outcomes[0].message });
-    const second = await app.request("/api/v1/agent", post({ sessionId: session.sessionId, instruction: "Use the missing source.", model: "fixture-model", service: "custom:fixture" }));
+    const second = await app.request("/api/v1/agent", post({ sessionId: session.sessionId, instruction: "Use the missing source.", model: "fixture-model", service: "custom:fixture", reasoningEffort: "xhigh" }));
     expect(second.status).toBe(422);
     const blocked = await second.json();
     expect(blocked).toMatchObject({ completionStatus: "blocked", error: { code: "AGENT_TASK_INCOMPLETE" },
@@ -50,10 +56,12 @@ it("keeps answered and blocked outcomes distinct through API delivery and sessio
     expect(detail.chatRequest).toMatchObject({ status: "failed", completionStatus: "blocked", error: { code: "AGENT_TASK_INCOMPLETE" }, retry: { text: "Use the missing source." } });
     expect(detail.session.messages.filter((m: { role: string }) => m.role === "assistant").map((m: { content: string }) => m.content)).toEqual(outcomes.map(x => x.message));
     expect(detail.chatRequest.blockedEpisode).toEqual(blocked.blockedEpisode);
+    expect(detail.chatRequest.retry.options.reasoningEffort).toBe("xhigh");
     const next = await app.request("/api/v1/agent", post({ sessionId, instruction: "Explain another scene.", model: "fixture-model", service: "custom:fixture" }));
     expect(next.status).toBe(200);
     expect((await (await reloaded.request(`/api/v1/sessions/${sessionId}`)).json()).chatRequest).not.toHaveProperty("blockedEpisode");
     expect(calls).toBe(4);
+    expect(efforts).toEqual(["high", "xhigh", "xhigh", undefined]);
   } finally {
     if (sessionId) evictAgentCache(sessionId);
     upstream.closeAllConnections(); await new Promise<void>((resolve, reject) => upstream.close(error => error ? reject(error) : resolve()));

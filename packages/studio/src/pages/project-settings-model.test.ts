@@ -13,10 +13,11 @@ describe("project settings form model", () => {
   it("round-trips both automatic and explicitly configured agent routes", () => {
     const overrides = {
       "reader-simulator": "legacy-model",
+      "chapter-polisher": { service: "custom:精修", model: "editor", reasoningEffort: "high" },
       "chapter-plan-reviewer": { service: "custom:办公账号", model: "same-id", apiKeyEnv: "READER_KEY", stream: false },
     };
     const drafts = Object.entries(overrides).map(([agent, value]) => overrideDraftFromConfig(agent, value));
-    expect(drafts.map((row) => row.service)).toEqual(["", "custom:办公账号"]);
+    expect(drafts.map((row) => row.service)).toEqual(["", "custom:精修", "custom:办公账号"]);
     expect(buildModelOverrides(drafts)).toEqual(overrides);
   });
 
@@ -29,6 +30,12 @@ describe("project settings form model", () => {
     const row = overrideDraftFromConfig(agent, { model: "agent-model", reasoningEffort: "high" });
     expect(row.reasoningEffort).toBe("high");
     expect(buildModelOverrides([{ ...row, reasoningEffort: undefined }])).toEqual({ [agent]: "agent-model" });
+  });
+
+  it("saves a reasoning effort for an agent without a model override", () => {
+    expect(buildModelOverrides([{ agent: "auditor", service: "", model: "", reasoningEffort: "high" }]))
+      .toEqual({ auditor: { reasoningEffort: "high" } });
+    expect(overrideDraftFromConfig("planner", { model: "m", reasoningEffort: "low" }).reasoningEffort).toBe("low");
   });
 
   it("drops the old endpoint and credentials when an agent switches configured service", () => {

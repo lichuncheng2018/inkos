@@ -15,6 +15,7 @@ import type { Static, TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import {
   chatCompletion,
+  withResponsesPrefix,
   withLLMModel,
   piPromptTokens,
   createStreamMonitor,
@@ -186,6 +187,7 @@ function providerWorkerStream(
   context: Context,
   streamOptions: SimpleStreamOptions | undefined,
   options: WorkerAgentOptions,
+  promptCacheKey: string | undefined,
   onFailure: (error: unknown) => void,
 ) {
   const stream = createAssistantMessageEventStream();
@@ -210,6 +212,7 @@ function providerWorkerStream(
       try {
         const signal = combineSignals(streamOptions?.signal, options.signal);
         const response = await chatCompletion(client, model.id, contextMessages(context), {
+          promptCacheKey,
           ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
           ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
           ...(options.webSearch !== undefined ? { webSearch: options.webSearch } : {}),
@@ -282,6 +285,7 @@ export async function runWorkerAgent(
       context,
       streamOptions,
       options,
+      messages.find(message => message.role === "user")?.promptCacheKey,
       (error) => { streamFailure = error; },
     ),
   });
@@ -335,9 +339,14 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
   }
   client = withLLMModel(client, modelId);
   const model = workerModel(client, modelId, options.maxTokens);
+  const promptCacheKey = messages.find(message => message.role === "user")?.promptCacheKey;
+  const { validate, supportingTools = [], pendingInputs, finalParameters, maxTurns: _maxTurns, normalize, ...toolDefinition } = resultTool;
   const systemPrompt = [
     ...messages.filter((message) => message.role === "system").map((message) => message.content),
     `Finish by calling ${resultTool.name} exactly once. Do not print the result as prose or JSON.`,
+    ...(supportingTools.length ? [
+      "Complete the task within the latest workerBudget. Only requiredInputs in that same message are current. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.",
+    ] : []),
   ].join("\n\n");
   const promptMessages = toAgentMessages(messages, model);
   if (promptMessages.length === 0) {
@@ -359,7 +368,8 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
   let lastValidationError: (Error & {code?:string;issues?:ReturnType<typeof toolArgumentIssues>}) | undefined;
   const maxResultTurns = resultTool.maxTurns ?? 3;
   const temperature = options.temperature ?? client.defaults.temperature;
-  const { validate, supportingTools = [], pendingInputs, finalParameters, maxTurns: _maxTurns, normalize, ...toolDefinition } = resultTool;
+  let requestMessages: Message[] = [];
+  let historyLength = 0;
   let finalTurn = false;
   const prepareArguments = (schema: TSchema, toolName: string, params: unknown, normalizeValue?: (value: unknown) => unknown) => {
       const decodedPaths:string[]=[];
@@ -433,16 +443,26 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
       // Reserve one response per missing input, a final selection and its correction.
       const collect = modelTurns > 1 && remaining > 0 && pending && pending.keys.length > 0 && remaining <= pending.keys.length + 1;
       finalTurn = remaining === 0 || (!collect && finalParameters !== undefined && modelTurns > 1 && remaining === 1);
-      const boundedContext=supportingTools.length?{
-        ...context,
-        ...(finalTurn ? {tools:[{...toolDefinition, parameters:finalParameters ? finalParameters() : toolDefinition.parameters}]}
-          : collect ? {tools:supportingTools.filter(tool=>tool.name===pending.toolName)} : {}),
-        systemPrompt:[context.systemPrompt,
-          'Complete the task within the response budget below. Batch independent supporting calls and leave a later response to read their results and submit the final tool. Do not claim incomplete work is complete.',
-          ...(collect ? [JSON.stringify({requiredInputs:pending, instruction:'Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence.'})] : []),
-          JSON.stringify({workerBudget:{response:modelTurns,maxResponses:maxResultTurns,remainingResponses:maxResultTurns-modelTurns,finalTool:resultTool.name}}),
-        ].join('\n\n'),
-      }:context;
+      let boundedContext = context;
+      if (supportingTools.length) {
+        // Pi stores only the conversation. Keep each budget at its original message
+        // boundary so the next request can reuse the entire previous prompt.
+        requestMessages = [...requestMessages, ...context.messages.slice(historyLength), {
+          role: "user",
+          content: JSON.stringify({
+            workerBudget: { response: modelTurns, maxResponses: maxResultTurns, remainingResponses: remaining, finalTool: resultTool.name },
+            ...(collect ? { requiredInputs: pending, instruction: "Record the missing inputs using the supplied evidence. You may submit independent calls together. Do not invent evidence." } : {}),
+          }),
+          timestamp: Date.now(),
+        }];
+        historyLength = context.messages.length;
+        boundedContext = {
+          ...context,
+          messages: requestMessages,
+          ...(finalTurn ? {tools:[{...toolDefinition, parameters:finalParameters ? finalParameters() : toolDefinition.parameters}]}
+            : collect ? {tools:supportingTools.filter(tool=>tool.name===pending.toolName)} : {}),
+        };
+      }
       const resultOptions = {
           ...streamOptions,
           ...(temperature !== undefined ? { temperature } : {}),
@@ -454,7 +474,7 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
           toolChoice: "required" as const,
           onPayload: (payload: unknown) => {
             const body = payload && typeof payload === "object" ? { ...client.defaults.extra, ...payload } : payload;
-            return applyReasoningEffort(body, client.apiFormat, model.id, client.reasoningEffort);
+            return applyReasoningEffort(withResponsesPrefix(body, promptCacheKey), client.apiFormat, model.id, client.reasoningEffort);
           },
           requireToolAfterTruncation:options.requireToolAfterTruncation,
           recoverOutputLimit:options.recoverOutputLimit,

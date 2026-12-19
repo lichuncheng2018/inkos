@@ -66,11 +66,13 @@ describe("ChapterProductionSummary", () => {
     const batch = renderToStaticMarkup(React.createElement(ChapterProductionProgress, {
       execution:{...exec(details),status:"error"}, isZh:true,
       progress:{startChapterNumber:1, requestedCount:2, completedCount:1, chapters:[{
-        chapterNumber:1, stages:{review:"completed",save:"completed"},
+        chapterNumber:1, stages:{review:"completed",polish:"completed","polish-check":"completed",save:"completed"},
         completion:{qualityStatus:"checks_passed",stateProjection:"pending"},
       }]},
     }));
     expect(batch).toContain("已保存 1/2 章");
+    expect(batch).toContain("整章精修 · 已完成");
+    expect(batch).toContain("精修复核 · 已完成");
     expect(batch).toContain("正文检查通过");
     expect(batch).toContain("状态投影待同步");
     expect(batch).not.toContain("可续写");

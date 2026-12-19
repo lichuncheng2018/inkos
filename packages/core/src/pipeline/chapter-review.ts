@@ -127,6 +127,7 @@ export async function reviewChapterDraft(params: {
   readonly bookDir: string;
   readonly chapterNumber: number;
   readonly output: Pick<WriteChapterOutput, "content">;
+  readonly approvedOpening?: string;
   readonly controlInput: ChapterReviewControlInput;
   readonly chapterMemo?: ChapterMemo;
   readonly planOnly?: boolean;
@@ -202,6 +203,7 @@ export async function reviewChapterDraft(params: {
       ...modelReview.observations.filter((item) => !item.code.startsWith(PROSE_LINT_ISSUE_PREFIX)),
       ...proseLintIssues(content, {
         language: "zh", sourceId: `chapter-${params.chapterNumber}`,
+        approvedOpening: params.approvedOpening,
         targetHash: chapterReviewContentHash(content, params.chapterNumber), notes,
       }),
     ] };

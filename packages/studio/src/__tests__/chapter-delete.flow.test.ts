@@ -44,7 +44,6 @@ it("deletes the latest chapter's workspace and restores the Work's current story
     await writeFile(join(bookDir, "story/outline/story_frame.md"), "故事从雨夜开始。");
     await writeFile(join(bookDir, "story/outline/volume_map.md"), "第一卷：雨夜");
     await writeFile(join(bookDir, "story/book_rules.md"), "保留第一章设定。");
-    await writeFile(join(bookDir, "story/texture_bank.md"), "窗台上有雨水。");
     const initialState = await createInitialRuntimeState({ bookDir, language: "zh" });
     const chapterFiles = ["chapters/0001_开头.md", "chapters/0002_旧剧情.md"];
     const index: ChapterMeta[] = [];

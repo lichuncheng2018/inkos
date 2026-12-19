@@ -189,6 +189,25 @@ describe("writer context view", () => {
     ]);
   });
 
+  it("keeps a cast member named by nickname or an explicit alias alongside a full name", () => {
+    const cards = [
+      entry("story/roles/主要角色/李自在.md", "# 李自在｜主角，坊市化名陈九"),
+      entry("story/roles/主要角色/石大力.md", "# 石大力｜石头\n常帮李自在挑水。"),
+      entry("story/roles/主要角色/柳承阳.md", "# 柳承阳｜收苗使\n认识石头。"),
+      entry("story/roles/主要角色/葛九斤.md", "# 葛九斤｜老葛"),
+    ];
+    const cast = (goal: string) => selectWriterContext(cards, {
+      chapterNumber: 1, memo: { goal, body: "", threadRefs: [] },
+    }).roles;
+    expect(cast("李自在和石头谈起下矿。")).toEqual(cards.slice(0, 2));
+    expect(cast("柳承阳替李自在复测。石头催他去看玉简。")).toEqual(cards.slice(0, 3));
+    expect(cast("李自在想起了石头。")).toEqual(cards.slice(0, 2));
+    expect(cast("陈九向葛九斤问路。")).toEqual([cards[0], cards[3]]);
+    expect(cast("李自在捡起一块石头，想起收苗使的规矩。")).toEqual([cards[0]]);
+    expect(cast("李自在找老葛。")).toEqual([cards[0], cards[3]]);
+    expect(cast("独自赶路。")).toEqual(cards);
+  });
+
   it("narrows roles to the people the memo names and the outline to this chapter's stretch", () => {
     expect(view.roles.map((item) => item.source)).toEqual(["story/roles/周茂.md"]);
     expect(view.outline.map((item) => item.source)).toEqual(["story/outline/volume_map.md#b"]);

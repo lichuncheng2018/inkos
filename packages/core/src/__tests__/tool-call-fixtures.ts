@@ -1,3 +1,13 @@
+/** Read the task payload, skipping per-turn worker budget messages. */
+export function workerTaskInput(messages: Array<{role:string;content:string}>) {
+  for (const message of [...messages].reverse()) {
+    if (message.role !== 'user') continue;
+    const input = JSON.parse(message.content);
+    if (!input.workerBudget) return input;
+  }
+  throw new Error('Missing worker task input');
+}
+
 /** HTTP fixture for a worker response; review records use the actual tool contract. */
 export function isReviewReadback(messages: Array<{role:string;content?:string}> = []) {
   const last=messages.filter(message=>message.role==='tool').at(-1);

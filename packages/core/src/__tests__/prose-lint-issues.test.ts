@@ -35,9 +35,35 @@ describe("plan and narrator leaks the prose lint measures", () => {
     expect(lintNoteEcho(content, notes)?.quotes).toEqual(["这是一批青芽苗，跟前天扶正的两株凝露草不是一回事。"]);
     expect(lintNoteEcho("他把青芽苗一棵棵栽回新土。", notes)).toBeUndefined();
   });
+
+  it("keeps the deadline in dialogue when a later clause in the same note rules out an event", () => {
+    const notes = "- 木牌写初四遣返；初四卯时验气，炼气三层方可留下，本章尚未达到条件。";
+    expect(lintNoteEcho("“初四卯时验气，到了炼气三层，留下，没到，遣返。”", notes)).toBeUndefined();
+    expect(lintNoteEcho("他尚未达到条件。", notes)?.quotes).toEqual(["他尚未达到条件。"]);
+  });
 });
 
 describe("measured prose issues in the repair loop", () => {
+  it("routes even one mid-paragraph stop to repair and rechecks the revised text", () => {
+    const line = "上辈子值夜处理故障，熬到猝死。这辈子才十六岁，又要熬夜。";
+    const draft = "# 第1章 值夜\n\n" + line;
+    const options = { language: "zh", sourceId: "chapter-1" };
+    const issues = proseLintIssues(draft, options);
+    expect(issues).toMatchObject([{ code: PROSE_LINT_ISSUE_PREFIX + "mid-paragraph-stop", assessment: "issue" }]);
+    expect(issues[0]!.summary).toContain("另起一段");
+    expect(selectProseCleanupTargets(draft, 1, { summary: "", observations: issues }).targetLines)
+      .toEqual([{ startLine: 3, endLine: 3 }]);
+    expect(proseLintIssues(draft.replace("。这", "，这"), options)).toEqual([]);
+    expect(proseLintIssues(draft.replace("。这", "。\n\n这"), options)).toEqual([]);
+  });
+
+  it("cites every affected line for repair, including dialogue past the first five excerpts", () => {
+    const lines = Array.from({ length: 6 }, (_, i) => `第${i + 1}晚了。他还得去喂鱼。`);
+    lines.push("“到了三层就留下。没到就走人。”");
+    const issues = proseLintIssues(lines.join("\n"), { language: "zh", sourceId: "chapter-1" });
+    expect(issues[0]?.sourceRefs?.map(ref => ref.quote)).toEqual(lines);
+  });
+
   const content = "# 第2章 小院\n\n五块灵石到手，加上原本攒的六块，他怀里一共十一块。\n\n他吹灯躺下，心里踏实得很。";
 
   it("become local quality issues bound to unique quotes of the current draft", () => {

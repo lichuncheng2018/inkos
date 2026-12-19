@@ -11,6 +11,7 @@ import type { LengthSpec } from "../models/length-governance.js";
 import type { ContextPackage } from "../models/input-governance.js";
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import { buildLengthSpec } from "../utils/length-metrics.js";
+import { renderWriterContext, selectWriterContext } from "../utils/writer-context.js";
 
 const client = createLLMClient({
   service: "custom", provider: "openai", configSource: "studio", model: "fixture", apiKey: "fixture",
@@ -44,6 +45,27 @@ describe("planning context", () => {
     roots.push(root);
     return { root, bookDir: join(root, "works/story/source") };
   }
+
+  it("retains the named friend through role collection and writer projection", async () => {
+    const { root, bookDir } = await tempBook();
+    await createInitialRuntimeState({ bookDir, language: "zh" });
+    await writeStory(bookDir, {
+      "roles/主要角色/李自在.md": "# 李自在｜主角",
+      "roles/主要角色/石大力.md": "# 石大力｜石头\n答应给朋友留饭。",
+      "roles/主要角色/柳承阳.md": "# 柳承阳｜收苗使",
+    });
+    const goal = "李自在答应替石头挑水。";
+    const selected = await new ComposerAgent({ client, model: "fixture", projectRoot: root }).selectTaskContext({
+      bookDir, chapterNumber: 1, goal, language: "zh",
+      contextBudget: { contextWindowTokens: 100000, reservedOutputTokens: 1000 },
+    });
+    const view = selectWriterContext(selected.selectedContext, {
+      chapterNumber: 1, memo: { goal, body: "", threadRefs: [] },
+    });
+    const rendered = renderWriterContext(view, "zh");
+    expect(rendered).toContain("答应给朋友留饭");
+    expect(rendered).not.toContain("柳承阳");
+  });
 
   it("sends the task goal to each selector and the memo entry exactly once", async () => {
     const { root, bookDir } = await tempBook();
@@ -83,6 +105,13 @@ describe("planning context", () => {
     expect(selectorGoals).toEqual([goal, goal, goal, goal]);
     expect(memoryQueries).toEqual([goal]);
     expect(selected.selectedContext.find((entry) => entry.source === "runtime/chapter_memo")?.excerpt).toBe(`goal=${goal}`);
+  });
+
+  it("budgets for the main change without postponing promised results", () => {
+    const prompt = getPlannerMemoSystemPrompt("zh", true);
+    expect(prompt).toContain("哪件事最值得读者等");
+    expect(prompt).toContain("先合并例行过程");
+    expect(prompt).toContain("只把未指定当章兑现的次要事件留到后面");
   });
 
   it("keeps chapter length constraints without assigning scene counts or per-scene quotas", () => {

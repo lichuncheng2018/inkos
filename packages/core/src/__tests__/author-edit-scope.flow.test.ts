@@ -1,4 +1,5 @@
 import {resolveAuthorTextPermission} from '../harness/author-text-permission.js';
+import {workerTaskInput} from './tool-call-fixtures.js';
 import {createServer} from 'node:http';import {once} from 'node:events';import {mkdtemp,mkdir,rm,readFile,readdir} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {it,expect} from 'vitest';
 import {createWorkManifest,saveWorkManifest} from '../harness/work-store.js';import {syncWorkSourceArtifacts} from '../harness/source-sync.js';import {createLLMClient} from '../llm/provider.js';import {PipelineRunner} from '../pipeline/runner.js';import {createArtifactMethodTools} from '../harness/tools/artifact-methods.js';import {executeExplicitCapabilityTool} from '../harness/explicit-action.js';
 import {scriptDialogueScopeRequest,scriptSubjectRequest,locateScriptExchange,scriptDialogueIndex,scriptDialogueEditContract} from '../agents/script-edit-scope.js';
@@ -282,7 +283,7 @@ it('retains the original final paragraph permission after committed prose expand
   const first=await revise(original);
   await syncWorkSourceArtifacts({projectRoot:root,workId:'gallery',accept:true,writes:[{relativePath:'works/gallery/source/chapters/0001_Close.md',content:first.revisedContent}]});
   const second=await revise(first.revisedContent);
-  expect(JSON.parse(requests.at(-1).messages.findLast((m:any)=>m.role==='user').content).editableRanges[0].content).toBe('She locks the door.\n\nThen pockets the key.');
+  expect(workerTaskInput(requests.at(-1).messages).editableRanges[0].content).toBe('She locks the door.\n\nThen pockets the key.');
   expect(second.editPermission?.selectedOriginalText).toEqual(['Maybe she should wait.']);
   expect(second.revisedContent).toBe(original.replace('Maybe she should wait.','She pockets the key and leaves.'));
   expect(requests.filter(r=>r.tools[0].function.name==='submit_edit_location')).toHaveLength(2);
@@ -337,7 +338,7 @@ it.each([
   for(const request of writes){
     const task=JSON.parse(request.messages.find((message:any)=>message.role==='user').content);
     expect(task).toMatchObject({instruction:authorRequest,references:[reference],lengthContract:{minChapterLength:fixture.minimum,maxChapterLength:fixture.maximum,unit:fixture.unit}});
-    const selection=JSON.parse(request.messages.findLast((message:any)=>message.role==='user').content);
+    const selection=workerTaskInput(request.messages);
     expect(selection.editableRanges[0].singleLine).toBe(true);
     expect(selection.replacementBudget.unit).toBe(fixture.unit);
   }
@@ -476,7 +477,7 @@ it('selects a bounded chapter operation inside whole-chapter permission before w
    authorSource:{workId:'gallery',artifactId:'chapter',revisionId:'before',content:source,request:'Improve chapter 1 through clearer action while preserving its established facts.'},
   });
   expect(requests.map(r=>r.tools[0].function.name)).toEqual(['submit_edit_location','submit_chapter_edit_ranges','submit_chapter_range_replacements']);
-  const writing=JSON.parse(requests[2].messages.findLast((m:any)=>m.role==='user').content);
+  const writing=workerTaskInput(requests[2].messages);
   expect(writing).toMatchObject({editableRanges:[{startLine:5,endLine:5}],replacementBudget:{fixedContentLength:9,maximum:6}});
   expect(revised.revisedContent).toBe(source.replace('She considers leaving.','She locks the door.'));
   expect(revised.wordCount).toBe(13);

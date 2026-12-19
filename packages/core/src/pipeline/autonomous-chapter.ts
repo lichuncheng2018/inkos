@@ -1,10 +1,10 @@
-import { CHAPTER_CANON, CHAPTER_LENGTH_FIT, CHAPTER_OUTCOME, CHAPTER_PLAN_DEVIATION, CHAPTER_TIMELINE, OPENING_QUALITY, type AuditResult, type PublicationReview } from "../agents/continuity.js";
+import { CHAPTER_CANON, CHAPTER_LENGTH_FIT, CHAPTER_OUTCOME, CHAPTER_PLAN_DEVIATION, CHAPTER_TIMELINE, DIALOGUE_REPLY, OPENING_QUALITY, type AuditResult, type PublicationReview } from "../agents/continuity.js";
 import type { ChapterDraft, TokenUsage } from "../agents/writer.js";
 import type { LengthSpec } from "../models/length-governance.js";
 import type { Observation } from "../models/observation.js";
 import { countChapterLength, chapterLengthDelivery } from "../utils/length-metrics.js";
 import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
-import { routeChapterReviewFinding } from "./chapter-review.js";
+import { routeChapterReviewFinding, selectProseCleanupTargets } from "./chapter-review.js";
 import type { TextEditRange } from "../utils/text-range-edits.js";
 
 export function autonomousChapterRange(length: LengthSpec) {
@@ -13,13 +13,39 @@ export function autonomousChapterRange(length: LengthSpec) {
 }
 
 const ZERO_USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+export const FOCUSED_REPAIR_SHARE = 0.5;
+
+/** Use the same cost for a finding before and after editorial polish. */
+export function publicationIssueRank(issues: readonly Observation[], required: readonly string[], hardFailure = false) {
+  const blockingIssues = issues.filter(item => item.code === CHAPTER_PLAN_DEVIATION
+    || (required.includes(item.code) && item.code !== CHAPTER_LENGTH_FIT));
+  const rank = blockingIssues.length * 100 + (issues.length - blockingIssues.length) + (hardFailure ? 10 : 0);
+  return { blockingIssues, rank };
+}
+
+export function publicationChecks(chapter: number, length: LengthSpec, content: string, previousChapter?: string) {
+  const { maximum } = autonomousChapterRange(length);
+  const actual = countChapterLength(content, length.countingMode);
+  const publication = { previousChapter, ...(actual > maximum ? { excess: { actual, maximum } } : {}) };
+  const hash = chapterReviewContentHash(content, chapter);
+  const required = [CHAPTER_CANON, CHAPTER_OUTCOME, ...(chapter === 1 ? [OPENING_QUALITY] : []),
+    ...(previousChapter ? [CHAPTER_TIMELINE] : []), ...(publication.excess ? [CHAPTER_LENGTH_FIT] : [])];
+  const missingChecks = (review: AuditResult) => required.filter(code => !review.observations.some(item =>
+    item.code === code && (item.assessment === "resolved" || item.assessment === "issue") && item.targetHash === hash));
+  // Version 10 checks the listener's reply independently of the plot outcome.
+  const publicationReviewKey = JSON.stringify([10,
+    previousChapter ? chapterReviewContentHash(previousChapter, chapter - 1) : null,
+    publication.excess ?? null,
+  ]);
+  return { publication, publicationReviewKey, hash, required, missingChecks, actual };
+}
 
 export async function produceAutonomousChapter(input: {
   chapter: number;
   length: LengthSpec;
   initial: () => Promise<ChapterDraft>;
   extend: (draft: ChapterDraft, minimum: number, maximum: number) => Promise<{ content?: string; reason?: string; tokenUsage: TokenUsage }>;
-  review: (content: string, publication: PublicationReview, prior?: readonly Observation[]) => Promise<AuditResult>;
+  review: (content: string, publication: PublicationReview, prior?: readonly Observation[], title?: string) => Promise<AuditResult>;
   previousChapter?: string;
   approvedOpening?: string;
   revise: (draft: ChapterDraft, issues: readonly Observation[], targetText: string | undefined, targetLines: readonly TextEditRange[] | undefined) => Promise<{
@@ -55,29 +81,16 @@ export async function produceAutonomousChapter(input: {
   let beforeLocalCleanup: { draft: ChapterDraft; audit: AuditResult } | undefined;
   let previousRank: number | undefined;
   let previousBlockingCount: number | undefined;
-  for (let attempt = 0; attempt <= 2; attempt++) {
+  for (let attempt = 0; attempt <= 3; attempt++) {
     input.signal?.throwIfAborted();
-    const hash = chapterReviewContentHash(draft.content, input.chapter);
-    const currentCount = count(draft.content);
-    const publication = { previousChapter: input.previousChapter,
-      ...(currentCount > maximum ? { excess: { actual: currentCount, maximum } } : {}) };
-    // Reuse a published-quality review only under the same review method and inputs.
-    // 7: reviews now carry the measured prose issues, so an older review is not reused.
-    const publicationReviewKey = JSON.stringify([
-      7,
-      publication.previousChapter ? chapterReviewContentHash(publication.previousChapter, input.chapter - 1) : null,
-      publication.excess ?? null,
-    ]);
-    const required = [CHAPTER_CANON, CHAPTER_OUTCOME, ...(input.chapter === 1 ? [OPENING_QUALITY] : []),
-      ...(publication.previousChapter ? [CHAPTER_TIMELINE] : []), ...(publication.excess ? [CHAPTER_LENGTH_FIT] : [])];
-    const missingChecks = (review: AuditResult) => required.filter(code => !review.observations.some(item =>
-      item.code === code && (item.assessment === "resolved" || item.assessment === "issue") && item.targetHash === hash));
+    const { publication, publicationReviewKey, hash, required, missingChecks, actual: currentCount } =
+      publicationChecks(input.chapter, input.length, draft.content, input.previousChapter);
     const complete = (review: AuditResult) => !review.unavailable && review.reviewedContentHash === hash
       && missingChecks(review).length === 0
       && !review.observations.some(item => item.assessment === "unavailable");
     let audit = attempt === 0 && input.resumedReview && complete(input.resumedReview)
       && input.resumedReview.publicationReviewKey === publicationReviewKey
-      ? input.resumedReview : await input.review(draft.content, publication, prior);
+      ? input.resumedReview : await input.review(draft.content, publication, prior, draft.title);
     usage = input.addUsage(usage, audit.tokenUsage);
     // A review that answered some required checks but dropped others is a model
     // slip, not a verdict on the chapter. Ask once more before pausing production.
@@ -94,14 +107,22 @@ export async function produceAutonomousChapter(input: {
         code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE", pauseProduction: true,
       });
     }
+    // A missing or ambiguous quote must never authorize a wider dialogue edit.
+    const pinned = Boolean(input.approvedOpening) && draft.content.startsWith(input.approvedOpening!);
+    const lockedOpening = pinned ? input.approvedOpening : undefined;
+    const replies = audit.observations.filter(item => item.assessment === "issue" && item.code === DIALOGUE_REPLY
+      && routeChapterReviewFinding(item) === "local");
+    const unfocused = new Set(replies.filter(item => (item.targetHash && item.targetHash !== hash)
+      || !editorialRepairRanges(draft.content, [item], input.chapter, lockedOpening)));
+    if (unfocused.size) {
+      audit = { ...audit, observations: audit.observations.map(item =>
+        unfocused.has(item) ? { ...item, assessment: "observation" } : item) };
+    }
     const issues = audit.observations.filter(item => item.assessment === "issue");
     const hardFailure = chapterLengthDelivery(currentCount, input.length)?.status === "needs_revision";
-    const blockingIssues = issues.filter(item => item.code === CHAPTER_PLAN_DEVIATION
-      || (required.includes(item.code) && item.code !== CHAPTER_LENGTH_FIT));
+    const { blockingIssues, rank } = publicationIssueRank(issues, required, hardFailure);
     const blockingCount = blockingIssues.length + (hardFailure ? 1 : 0);
     const blocking = blockingCount > 0;
-    const rank = issues.reduce((total, item) => total + (item.code === CHAPTER_PLAN_DEVIATION
-      || (required.includes(item.code) && item.code !== CHAPTER_LENGTH_FIT) ? 100 : 1), hardFailure ? 10 : 0);
     await input.record(draft, rank, { ...audit, publicationReviewKey });
     if (!issues.length && !hardFailure) {
       const lengthFinding = audit.observations.find(item => item.code === CHAPTER_LENGTH_FIT);
@@ -128,36 +149,59 @@ export async function produceAutonomousChapter(input: {
       }] }, writerCount, usage };
     }
 
-    // The reviser reads the whole numbered chapter and selects the ranges the
-    // findings actually need, so the host no longer pins a repair to the cited
-    // lines. An author-approved opening is the one thing it must not touch, so
-    // that case keeps the host-computed scope that protects it.
-    const pinned = Boolean(input.approvedOpening) && draft.content.startsWith(input.approvedOpening!);
-    const targetLines = pinned ? revisionRanges(draft.content, issues, input.chapter, input.length, input.approvedOpening) : undefined;
-    const targetText = pinned && !targetLines ? revisionPassage(draft.content, issues, input.chapter, input.length, input.approvedOpening) : undefined;
+    // Pin the answer, leaving the question and surrounding exchanges as context.
+    const localOnly = !blocking && issues.every(item => routeChapterReviewFinding(item) === "local");
+    const dialogueCleanup = localOnly && issues.some(item => item.code === DIALOGUE_REPLY);
+    const readerCleanup = localOnly && issues.some(item => item.code === "prose-readability-reader");
+    let targetLines = dialogueCleanup ? editorialRepairRanges(draft.content, issues, input.chapter, lockedOpening)
+      : pinned ? revisionRanges(draft.content, issues, input.chapter, input.length, input.approvedOpening)
+      : readerCleanup ? selectProseCleanupTargets(draft.content, input.chapter, audit).targetLines : undefined;
+    const targetText = pinned && !dialogueCleanup && !targetLines ? revisionPassage(draft.content, issues, input.chapter, input.length, input.approvedOpening) : undefined;
     const detail = issues.map(item => item.summary).join("\n") || `Explicit length bounds were missed (${currentCount}).`;
-    if (attempt === 0) {
-      if (pinned && !targetText && !targetLines) {
-        throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
-      }
-    } else {
-      // One revision has already run. Every publication check now passes and only
-      // non-blocking polish remains, so the chapter is publishable.
+    let repairIssues = issues;
+    if (attempt > 0) {
+      // The editorial pass takes over any remaining prose issues before publication.
       if (!blocking) return { draft, audit, writerCount, usage };
       const improved = previousRank !== undefined
         && (rank < previousRank || blockingCount < (previousBlockingCount ?? Infinity));
-      if (attempt === 2 || !improved || (pinned && !targetText && !targetLines)) {
-        throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
+      if (attempt >= 2 || !improved) {
+        // A late edit can introduce a contradiction the reviser never saw.
+        // Give it one repair on verified blocking citations, then recheck the full chapter.
+        const newConflict = blockingIssues.some(item =>
+          [CHAPTER_CANON, CHAPTER_TIMELINE, CHAPTER_PLAN_DEVIATION].includes(item.code)
+          && !prior?.some(previous => previous.code === item.code));
+        const ranges = attempt === 2 && newConflict && !hardFailure && !pinned
+          ? focusedBlockingRanges(draft.content, blockingIssues, input.chapter, input.length) : undefined;
+        if (!ranges) throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
+        targetLines = ranges;
+        repairIssues = blockingIssues;
       }
     }
-    if (!blocking && issues.every(item => routeChapterReviewFinding(item) === "local")) {
+    if ((pinned || dialogueCleanup) && !targetText && !targetLines) {
+      if (localOnly) {
+        return { draft, writerCount, usage, audit: { ...audit, observations: audit.observations.map(item =>
+          issues.includes(item) ? { ...item, assessment: "observation" as const } : item) } };
+      }
+      throw Object.assign(new Error(detail), { code: "CHAPTER_QUALITY_REJECTED", pauseProduction: true });
+    }
+    if (localOnly) {
       beforeLocalCleanup = { draft, audit };
     }
     prior = issues;
     previousRank = rank;
     previousBlockingCount = blockingCount;
-    const revised = await input.revise(draft, issues, targetText, targetLines);
+    let revised = await input.revise(draft, repairIssues, targetText, targetLines);
     usage = input.addUsage(usage, revised.tokenUsage);
+    // If the selector exhausted its attempts, retry only verifiable blocking citations.
+    // Keep the same scope limit and send the changed draft back through review.
+    if (revised.unavailable && !pinned && !targetLines && blockingIssues.length && !hardFailure
+      && (revised.unavailableCause as { code?: string } | undefined)?.code === "CHAPTER_EDIT_SCOPE_TOO_WIDE") {
+      const ranges = focusedBlockingRanges(draft.content, blockingIssues, input.chapter, input.length);
+      if (ranges) {
+        revised = await input.revise(draft, blockingIssues, undefined, ranges);
+        usage = input.addUsage(usage, revised.tokenUsage);
+      }
+    }
     if (revised.unavailable) {
       // A revision that could not run is not a reason to lose a draft that passed every publication check.
       // A canon, outcome, opening, timeline or length failure still stops production.
@@ -179,6 +223,19 @@ export async function produceAutonomousChapter(input: {
     endingReason = undefined;
   }
   throw new Error("Chapter review attempts exhausted.");
+}
+
+function focusedBlockingRanges(content: string, issues: readonly Observation[], chapter: number, length: LengthSpec) {
+  return boundedRanges(content, revisionRanges(content, issues, chapter, length));
+}
+
+function boundedRanges(content: string, ranges?: readonly TextEditRange[]) {
+  if (!ranges) return undefined;
+  const lines = content.split("\n");
+  const filled = (line: string) => line.trim().length > 0;
+  const selected = ranges.reduce((sum, range) =>
+    sum + lines.slice(range.startLine - 1, range.endLine).filter(filled).length, 0);
+  return selected > 0 && selected <= lines.filter(filled).length * FOCUSED_REPAIR_SHARE ? ranges : undefined;
 }
 
 /** Line range of the reviewed opening that a focused repair must leave untouched. */
@@ -204,7 +261,7 @@ function protectedOpeningEndLine(content: string, issues: readonly Observation[]
  * Returns undefined when any finding cannot be bound; the caller then falls
  * back to the wider passage.
  */
-function revisionRanges(content: string, issues: readonly Observation[], chapter: number, length: LengthSpec, approvedOpening?: string): readonly TextEditRange[] | undefined {
+function citedRanges(content: string, issues: readonly Observation[], chapter: number): TextEditRange[] | undefined {
   const source = `chapter-${chapter}`;
   const lines = content.split(/\r?\n/u);
   const lineCount = (offset: number) => content.slice(0, offset).split(/\r?\n/u).length;
@@ -232,22 +289,37 @@ function revisionRanges(content: string, issues: readonly Observation[], chapter
     }
   }
   if (!cited.length) return undefined;
-  // A length miss needs room the cited passages may not have. Keep the wider
-  // passage for it rather than failing on an impossible replacement budget.
-  const { minimum, maximum } = autonomousChapterRange(length);
-  const currentLength = countChapterLength(content, length.countingMode);
-  if (currentLength < minimum || currentLength > maximum) return undefined;
-
   const merged: TextEditRange[] = [];
   for (const range of [...cited].sort((a, b) => a.startLine - b.startLine)) {
     const previous = merged.at(-1);
     if (previous && range.startLine <= previous.endLine) previous.endLine = Math.max(previous.endLine, range.endLine);
     else merged.push({ ...range });
   }
+  return merged;
+}
+
+/** After the whole-chapter edit, never expand a citation to the tail or guess
+ * which occurrence of a repeated passage the reviewer intended. */
+export function editorialRepairRanges(content: string, issues: readonly Observation[], chapter: number, approvedOpening?: string) {
+  const ranges = citedRanges(content, issues, chapter);
+  const locked = approvedOpening ? approvedOpening.split(/\r?\n/u).length : 0;
+  if (ranges?.some(range => range.startLine <= locked)) return undefined;
+  return boundedRanges(content, ranges);
+}
+
+function revisionRanges(content: string, issues: readonly Observation[], chapter: number, length: LengthSpec, approvedOpening?: string): readonly TextEditRange[] | undefined {
+  const merged = citedRanges(content, issues, chapter);
+  if (!merged) return undefined;
+  // A length miss needs room the cited passages may not have. Keep the wider
+  // passage for it rather than failing on an impossible replacement budget.
+  const { minimum, maximum } = autonomousChapterRange(length);
+  const currentLength = countChapterLength(content, length.countingMode);
+  if (currentLength < minimum || currentLength > maximum) return undefined;
+
   if (issues.some(item => item.code === CHAPTER_OUTCOME || item.code === "story-structure")) {
     // An outcome or structure finding is about how the chapter lands, so the tail stays editable.
     const last = merged.at(-1)!;
-    last.endLine = lines.length;
+    last.endLine = content.split(/\r?\n/u).length;
   }
   const protectedEnd = protectedOpeningEndLine(content, issues, chapter, length, approvedOpening);
   if (protectedEnd > 0) {

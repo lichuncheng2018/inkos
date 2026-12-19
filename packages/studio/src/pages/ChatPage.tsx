@@ -1,4 +1,6 @@
 import { useRef, useEffect, useMemo, useState } from "react";
+import type { ReasoningEffort } from "@actalk/inkos-core";
+import { REASONING_EFFORTS } from "./project-settings-model";
 import type { Theme } from "../hooks/use-theme";
 import type { TFunction } from "../hooks/use-i18n";
 import type { SSEMessage } from "../hooks/use-sse";
@@ -316,9 +318,31 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
   const lastFailedSend = useChatStore(chatSelectors.activeSessionLastFailedSend);
   const selectedModel = useChatStore((s) => s.selectedModel);
   const selectedService = useChatStore((s) => s.selectedService);
+  const effortKey = "inkos:studio:chat-effort:" + JSON.stringify([selectedService, selectedModel]);
+  const [efforts, setEfforts] = useState<Record<string, ReasoningEffort | undefined>>({});
+  const reasoningEffort = useMemo(() => {
+    if (effortKey in efforts) return efforts[effortKey];
+    try {
+      const saved = window.localStorage.getItem(effortKey);
+      return REASONING_EFFORTS.find((level) => level === saved);
+    } catch {
+      return undefined;
+    }
+  }, [effortKey, efforts]);
+  const selectEffort = (level: ReasoningEffort | undefined) => {
+    setEfforts((prev) => ({ ...prev, [effortKey]: level }));
+    try {
+      if (level) window.localStorage.setItem(effortKey, level);
+      else window.localStorage.removeItem(effortKey);
+    } catch {
+      // Keep the in-memory preference when browser storage is unavailable.
+    }
+  };
   // -- Store actions --
   const setInput = useChatStore((s) => s.setInput);
-  const sendMessage = useChatStore((s) => s.sendMessage);
+  const sendChatMessage = useChatStore((s) => s.sendMessage);
+  const sendMessage: typeof sendChatMessage = (sessionId, text, options) =>
+    sendChatMessage(sessionId, text, { ...options, reasoningEffort });
   const retryLastSend = useChatStore((s) => s.retryLastSend);
   const abortSession = useChatStore((s) => s.abortSession);
   const setSelectedModel = useChatStore((s) => s.setSelectedModel);
@@ -1119,7 +1143,7 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
       <div className={`shrink-0 border-t border-border/40 px-4 py-3 transition-[padding] duration-200 ${worldPanelInsetClass}`}>
         <div className="max-w-3xl mx-auto">
           <div className="flex items-start gap-2">
-            <div className="relative flex-1 rounded-xl bg-secondary/30 transition-all">
+            <div className="@container relative min-w-0 flex-1 rounded-xl bg-secondary/30 transition-all">
               {skillPanelOpen ? (
                 <SkillPickerPanel
                   isZh={isZh}
@@ -1194,7 +1218,7 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
                   ) : null}
                 </div>
               ) : null}
-              <div className="flex items-center gap-2 px-3 py-2">
+              <div className="flex items-center gap-2 px-3 py-2 @max-[16rem]:flex-wrap">
                 <button
                   type="button"
                   onClick={() => setSkillPanelOpen((value) => !value)}
@@ -1223,7 +1247,7 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
                   placeholder={isZh ? "输入指令..." : "Enter command..."}
                   disabled={!activeSessionId || !sessionMatchesRoute || creatingWorkSession}
                   rows={1}
-                  className="flex-1 bg-transparent text-base leading-7 placeholder:text-muted-foreground/50 outline-none! border-none! ring-0! shadow-none focus:outline-none! focus:ring-0! focus:border-none! resize-none disabled:opacity-50 max-h-[200px] overflow-y-auto"
+                  className="min-w-0 flex-1 @max-[16rem]:order-first @max-[16rem]:basis-full bg-transparent text-base leading-7 placeholder:text-muted-foreground/50 outline-none! border-none! ring-0! shadow-none focus:outline-none! focus:ring-0! focus:border-none! resize-none disabled:opacity-50 max-h-[200px] overflow-y-auto"
                 />
                 <button
                   type="button"
@@ -1237,12 +1261,12 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
                     : <ArrowUp size={14} strokeWidth={2.5} />}
                 </button>
               </div>
-              <div className="flex items-center gap-2 px-3 pb-2 border-t border-border/20 pt-1.5">
+              <div className="flex flex-wrap items-center gap-2 px-3 pb-2 border-t border-border/20 pt-1.5">
                 {modelPickerStatus === "loading" ? (
                   <span className="text-[15px] text-muted-foreground/40 animate-pulse">{isZh ? "加载模型..." : "Loading models..."}</span>
                 ) : modelPickerStatus === "ready" ? (
                   <DropdownMenu>
-                    <DropdownMenuTrigger className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-muted text-[16px] transition-colors cursor-pointer">
+                    <DropdownMenuTrigger className="flex min-w-0 max-w-full items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-muted text-[16px] transition-colors cursor-pointer">
                       <span className="font-medium truncate max-w-[260px]">
                         {selectedModelLabel}
                       </span>
@@ -1263,6 +1287,23 @@ export function ChatPage({ activeBookId, activeWorkId, workProfileId, requestedS
                   >
                     {isZh ? "配置模型 →" : "Set up models →"}
                   </button>
+                )}
+                {modelPickerStatus === "ready" && selectedModel && (
+                  <label className="flex max-w-full items-center gap-1 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted @max-[16rem]:flex-col @max-[16rem]:px-0">
+                    {t("settings.reasoningEffort")}
+                    <select
+                      aria-label={t("settings.reasoningEffort")}
+                      className="max-w-full cursor-pointer rounded bg-background text-foreground"
+                      value={reasoningEffort ?? ""}
+                      onChange={(event) => selectEffort(REASONING_EFFORTS.find((level) => level === event.target.value))}
+                    >
+                      <option value="">{t("settings.reasoningEffortDefault")}</option>
+                      <option value="low">{t("settings.reasoningEffortLow")}</option>
+                      <option value="medium">{t("settings.reasoningEffortMedium")}</option>
+                      <option value="high">{t("settings.reasoningEffortHigh")}</option>
+                      <option value="xhigh">{t("settings.reasoningEffortXhigh")}</option>
+                    </select>
+                  </label>
                 )}
                 {isPlaySurface && (
                   <button

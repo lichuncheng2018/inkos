@@ -60,6 +60,35 @@ const context = { chapter: 1, selectedContext: [] };
 describe("reviser plain-text prose channel", () => {
   beforeEach(() => { fetchWithProxyMock.mockReset(); });
 
+  it("edits the full reviewed chapter in the work's own voice, protecting the opening and rejecting invalid drafts", async () => {
+    const opening = "他推开铺门。";
+    const original = opening + "\n\n他一进门就把账结了。这说明他已经把钱还清了。";
+    const polished = opening + "\n\n他数出三枚铜钱，等掌柜把欠条撕了才走。";
+    const requests = serve([text("门早就开了。"), text(opening + "\n\n" + "钱".repeat(100)), text("# 第1章 新标题\n\n" + polished)]);
+    const polish = () => reviser().polishChapter({
+      language: "zh", chapterNumber: 1, title: "还钱", content: original, approvedOpening: opening,
+      lengthSpec: buildLengthSpec(35, "zh", { maxChapterLength: 60 }), chapterMemo: "本章结清赊账。",
+      contextPackage: { chapter: 1, selectedContext: [
+        { source: "story/author_intent.md", excerpt: "市井口吻，保留小动作。", protection: "protected", reason: "author" },
+      ] },
+      findings: [{ code: "redundant", assessment: "issue", summary: "结账后又解释一遍。", evidence: [],
+        sourceRefs: [{ sourceId: "chapter-1", quote: "这说明他已经把钱还清了。" }] }],
+    });
+    await expect(polish()).rejects.toMatchObject({ code: "CHAPTER_APPROVED_OPENING_CHANGED" });
+    expect(requests).toHaveLength(1);
+    await expect(polish()).rejects.toMatchObject({ code: "CHAPTER_LENGTH_OUT_OF_RANGE" });
+    expect(requests).toHaveLength(2);
+    const result = await polish();
+    expect(result.revisedContent).toBe(polished);
+    expect(requests).toHaveLength(3);
+    const prompt = requests[0]!.messages.map(m => m.content).join("\n");
+    for (const phrase of ["网文精修编辑", "付费读者", "市井口吻，保留小动作。", "本章结清赊账。", "结账后又解释一遍。", original]) {
+      expect(prompt).toContain(phrase);
+    }
+    expect(prompt).not.toContain("张椿承");
+    expect(userText(requests[1]!)).not.toContain("门早就开了。");
+  });
+
   it("resolves the previous review against its chapter and retries a formerly empty scope with those findings", async () => {
     const root = await mkdtemp(join(tmpdir(), "inkos-review-reference-"));
     const original = "门外有人敲门。\n\n他把四笔收入逐项复算，又把余额重新算了一遍。\n\n木子一口气念完了整套设备规划。\n\n他起身去开门。\n";

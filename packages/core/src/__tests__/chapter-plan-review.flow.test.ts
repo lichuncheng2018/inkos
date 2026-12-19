@@ -85,7 +85,7 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
       "book_rules.md": "# Rules\nOnly Mara can recognize the signature.",
       "book_rules.json": JSON.stringify({ version: "2", prohibitions: [], enableFullCastTracking: false, allowedDeviations: [] }),
       "author_intent.md": "# Author Intent\nPRIVATE_AUTHOR_DIRECTION",
-      "texture_bank.md": "# Texture bank\n",
+      ...(scenario === "reorder" ? { "texture_bank.md": "## Prices\n- LEGACY_PRICE_DETAIL\n" } : {}),
     };
     await Promise.all(Object.entries(files).map(([file, body]) => writeFile(join(bookDir, "story", file), body, "utf8")));
     await createInitialRuntimeState({ bookDir, language: "en" });
@@ -122,6 +122,9 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
 
     const observed = calls.filter((call) => call.tool === "submit_chapter_plan_review");
     const planned = calls.filter((call) => call.tool === "submit_chapter_memo");
+    for (const call of calls) {
+      expect(call.messages).not.toMatch(/texture bank|LEGACY_PRICE_DETAIL/i);
+    }
     expect(observed).toHaveLength(scenario === "reorder" || openingChoice ? 2 : 1);
     expect(observed[0]).toMatchObject({ model: cached ? "reader-flash-fixture" : "plan-reader-fixture" });
     expect(observed[0]!.messages).toContain("shelves");
@@ -144,6 +147,7 @@ it.each(["reorder", "opening-choice", "legacy-cache", "review-fails", "replan-fa
     expect(writer).toHaveBeenCalledOnce();
     expect(writer.mock.calls[0]?.[0].chapterMemo?.body).toBe(expected.body);
     expect(stored?.memo.body).toBe(expected.body);
+    expect(stored?.plannerInputs).not.toContain("story/texture_bank.md");
     expect(stored?.intentMarkdown).toContain(expected.goal === draft.goal && cached ? "Mara sorts the shelves." : expected.goal);
     expect(stored?.readerReviewed).toBe(true);
     if (scenario === "reorder" || openingChoice || cached) {

@@ -137,6 +137,30 @@ test("does not carry a pending suggestion into another chapter", async ({ page }
   }
 });
 
+test("disables agents selected in other routes until they are changed or removed", async ({ page }) => {
+  await mockBook(page);
+  await page.route("**/api/v1/project/model-overrides", route =>
+    route.fulfill({ json: { overrides: { reviser: "repair-model" } } }));
+  await page.goto("/#/settings");
+  const routing = page.locator("section").filter({ has: page.getByRole("heading", { name: "Agent 模型路由" }) });
+  const agents = routing.getByRole("combobox", { name: "选择 Agent" });
+  await expect(agents).toHaveCount(1);
+  await routing.getByRole("button", { name: "添加路由" }).click();
+  const saved = agents.first();
+  const added = agents.nth(1);
+  await expect(saved.locator('option[value="reviser"]')).toBeEnabled();
+  await expect(added.locator('option[value="reviser"]')).toBeDisabled();
+  await added.selectOption("chapter-polisher");
+  await expect(added.locator('option[value="chapter-polisher"]')).toBeEnabled();
+  await expect(saved.locator('option[value="chapter-polisher"]')).toBeDisabled();
+  await added.selectOption("writer");
+  await expect(saved.locator('option[value="chapter-polisher"]')).toBeEnabled();
+  await expect(saved.locator('option[value="writer"]')).toBeDisabled();
+  await routing.getByRole("button", { name: "删除路由" }).last().click();
+  await expect(saved.locator('option[value="writer"]')).toBeEnabled();
+  await expect(saved).toHaveValue("reviser");
+});
+
 test("saves and removes the local-writing route in project settings", async ({ page }) => {
   await mockBook(page);
   await page.addInitScript(() => localStorage.setItem("inkos:studio:theme", "dark"));

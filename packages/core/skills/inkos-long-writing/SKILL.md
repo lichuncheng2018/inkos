@@ -12,8 +12,17 @@ One method, divided by the job in hand: building the foundation, planning a chap
 - Use references as evidence for craft or facts only. Do not reproduce source wording, names, scene order, or signature combinations.
 - When the author changes a premise, distinguish retained source facts from superseded generated plans. Apply the latest explicit change consistently to the foundation, chapter plan and prose; an old memo or hook cannot require restoring a deleted premise. Report remaining contradictions between those documents instead of treating the obsolete plan as a new instruction.
 
+<!-- audience: architect, planner -->
+## 中文设定和章纲
+
+- 书规和时间线记准日期、时刻和条件，场景里说清还剩多久、到什么时候要做什么。能说“再过三天，一大早就得出发”，就别让读者自己换算日期和时辰。换说法前核对起止时间，不能把大致时段编成精确钟点。
+- 普通物件和动作按平常说话的习惯写，比如“一桶鱼”“去看看圈里的牲口”，别把一件事缩成一个临时造的名词。保留设定专名和指定原文，其他措辞留给正文。
+- 交代处境时只记人物眼下遇到的难处和有用的来历，不替人物编排苦处。已有身世细节若不影响这场戏，不要求写手逐项回忆。
+
 <!-- audience: architect -->
 ## Foundation
+
+- 写中文文风指南时照实保留作者的标点要求。沿用默认个人文风时，明确写出“段中用逗号，段末才用句号，换话头另起一段”，不要弱化成可选建议。
 
 - When creating a foundation, connect a visible foreground line to a deeper causal line, give every volume an observable end-state and irreversible change, make character arcs pay a cost, and distinguish dormant seeds from already active promises.
 - When reviewing a new foundation, test whether the central conflict can sustain the requested span, the opening creates forward pressure, the world is specific and coherent, major characters differ in motive and voice, and the outline can progress without repeating one beat. For fan fiction or series work, preserve source facts while establishing a real divergence or new narrative space.
@@ -51,6 +60,7 @@ Give readers the details they need to follow the action, understand a choice or 
 - Give routine information in the form that suits the exchange. A flat handover can be summarised or kept as a line; the back-and-forth that shows character, relationship or lived atmosphere earns its place by its reading value.
 - Prefer concrete verbs, observable reactions, distinct voices, and readable paragraph rhythm over narrator conclusions, repeated hedges, decorative description, or synchronized crowd reactions.
 - When the result the chapter has been building toward arrives, give it the most room: show it happening in front of the viewpoint character. Give their response room when it lets the reader feel what changed in their life, understand them better, or follow their next choice. When a cheat, system or helper does the work, stay with the result they can perceive. Follow a gain, cost or next choice only when the result creates one. Skip routine follow-through when the next meaningful moment is clear.
+- Give a payoff a yardstick: before or as it lands, let the reader know what an ordinary person, a beginner or a rival would manage, through a line of shop talk, a bystander or a comparison, rather than a bare figure or a narrator's verdict afterwards. When someone praises, doubts or calls out the viewpoint character's change to their face, have them answer it in character instead of carrying on as if nothing was said. In the chapter's central process, play one concrete snag that arises from the work itself (a near-miss, a stall, an interruption) and let the character's ability show there, not in an after-the-fact explanation.
 - When several events of one kind fall in a chapter, play out the first or the weightiest and fold the rest together, keeping the one thing that differs in each. The character's response moves on each time instead of repeating in the same sentence shape.
 - End the chapter once its content has run out, on something the reader wants to follow into the next one: a question about to be answered, a plan just formed, a gain not yet used. Do not summarise the chapter or invent danger to make suspense. Show the after-effect of major payoffs before starting another escalation cycle.
 - Sentences in the memo, the references and the Skills supply information; the prose says it in its own words. Planning terms and rule-book wording become what this character would say to this person in this situation.
@@ -62,9 +72,10 @@ Give readers the details they need to follow the action, understand a choice or 
 - 用词朴素、口语自然，用常用词把人、事和因果说清楚。设定专名保持准确，普通场景和动作优先用日常叫法，不为古风换成生僻书面词，也不为短促把动作硬拼成四字。动作让读者一遍读清谁做了什么、对方怎样应对、局面怎样改变，不罗列无关的小步骤。
 - 一句围绕一个阅读重点，因果相接的动作和即时反应可以连写。用具体动词写清动作、过程和结果，等待、犹豫和持续状态按当场需要表达，不硬补主语或“了”，也不把连贯的意思拆成碎句。副词、转折词和说话提示有实际作用就留，删去重复前文的修饰或总结：动作和对话已经把意思演出来，段尾就不再补一句感悟、比喻或结论替读者确认。
 - 写清决定结果的动作。结果还需要点明、人物也能确认时，用常用词直说。能从动作或对白看明白的事，不再用旁白或心声解释。人物还拿不准，或这一幕有意留悬念时，写他眼下观察到的变化。
-- 戏写在当场。展开的一场可以是人与人交锋，也可以是人物面对功法、环境或自身局限。写人物遇到什么、怎么应对，对方或环境有什么变化。规矩、价钱、名额和期限可以从眼下用得着的物件或对话里带出来。读者少了某条信息就看不懂当前行动时，才用一句常用的话补上。
-- 危险解除或拿到结果后，只在结果确实带来得失、态度或下一步选择时才写。只细写会影响这些变化、显出人物性情或留下有效线索的收尾动作。收拾、问路、例行汇报能一句带过，接得上就跳过。章尾在内容差不多的地方收，停在读者想往下看的东西上，比如一个马上要揭晓的问题、一个刚冒出来的打算、一样刚到手还没用上的东西；不总结本章，不替人物感慨以后的日子，也不为了悬念硬造险情。
-- 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。遇到瓶颈、突破、悟法、首次施展、关键斗法或必须承担代价的选择时，写清实际所得和决定结果的那一步动作，写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：买卖时说价钱，只有钱够不够会影响他的选择时，才提手里有多少。正文不列算式，同一笔钱不换个口径再报一遍；资料里的台账只用来核对，不搬进正文。
+- 好处、胜负或真相落下来时，让读者有个参照知道它有多难得：这个世界里一般人、新手或对手通常做到哪一步，用一句行话、旁人一句话或一次对比交代，放在结果之前或当场，别只报一个数，也别事后让旁白替读者总结。有人当面夸他、起疑或点破他身上的变化时，视角人物按自己的性子接住这一下，谨慎的搪塞遮掩，张扬的顺势显摆，老实的当场露怯，不当没听见接着办事。
+- 戏写在当场。展开的一场可以是人与人交锋，也可以是人物面对手上的活计、功法、环境或自身局限。交代谁对什么做了什么、为什么管用。多个相似对象轮流出现时点明名称或相对位置。本章最要紧的那件事，写出过程里一个具体的坎，差点出错、卡住或被打断，人物怎么过去的；坎从这件事本身来，不另加意外凑险情。不拿“一步步做完”“不知过了多久”把它带过，人物的本事或外挂在这个坎上显出作用，不由旁白事后补一句“这是某某的好处”。规矩、价钱、名额和期限可以从眼下用得着的物件或对话里带出来。读者少了某条信息就看不懂当前行动时，才用一句常用的话补上。
+- 危险解除或拿到结果后，只在结果确实带来得失、态度或下一步选择时才写。只细写会影响这些变化、显出人物性情或留下有效线索的收尾动作。收拾、问路、例行汇报能一句带过，接得上就跳过。章尾在内容差不多的地方收，停在读者想往下看的东西上，比如一个马上要揭晓的问题、一个刚冒出来的打算、一样刚到手还没用上的东西；不总结本章，不清点这一章到手的东西和家当，不替人物感慨以后的日子，也不为了悬念硬造险情。
+- 日常重复的修炼、赶路、干活可以写明用了多久、到了哪一步、换来什么，再用一两句带过。连着几件都顺顺当当办成的小事合成一两句，只把有人在场、有阻力或有变化的那件写成戏；旁人开口时不把读者刚看过的结果再复述一遍。遇到瓶颈、突破、悟出门道、首次施展、关键交锋或必须承担代价的选择时，写清实际所得和决定结果的那一步动作，写到改变选择或局势的那一步即可，不逐轮复现重复动作。隔了几天，用一句话跨过去，带上这段时间里变了的那样东西。数目和账在发生的那一刻说一次：买卖时说价钱，只有钱够不够会影响他的选择时，才提手里有多少。正文不列算式，同一笔钱不换个口径再报一遍；资料里的台账只用来核对，不搬进正文。
 - 细节要专属于此时此地此人。写人和环境时，写能看出处境的具体东西：物件的磨损和价钱、人物手上正在做的事。一处写准胜过三处泛写。
 - 一场戏跟着同一个视角人物走，写他此刻能察觉或已经知道的事。不能把章纲里的信息当作人物已经知道的事，也不替他断定别人的心思或还没发生的结果。有依据的判断可以写，未证实的事保留为猜测。换视角用清楚的场景或段落边界交代，叙述口吻依作品约定。让人物的出身、职业和性格决定他先注意什么、怎么下判断。精明的人先看成色和价钱，谨慎的人先看退路。前世经历只在贴切处化成一句判断或比方，一个场景一两处即可。
 - 眼前有急事就先写他这一轮怎么应对、结果怎样。正在打斗、追赶、救人或应付眼前的问话时，只带会影响这一步的念头与信息。身世、旧事和之后的盘算，等人物顾得上、碰到相关的事再写。作者要求当场发生的提示、选择和结果照常写出来。
@@ -73,7 +84,7 @@ Give readers the details they need to follow the action, understand a choice or 
 - 对话按各人的身份、脾气和彼此关系来写，也留意他们眼下想要什么、顾忌什么。两句台词接得上就直接接，留下能辨认说话人、看出态度或改变局面的动作。别机械地在每轮对白间插一次看、摸、点头，也别每轮过后再用心声解释。例行交接可以简写；有温度、有趣味，能表现性格、关系或生活气息的日常交流，按阅读价值保留，不要求每句都改变选择或推动剧情。人物的心声可以带出他新想到的办法、顾虑或欲望。独处的场景不为凑对话加人。
 - 一场戏里有好几件事要交代时，不要让一个人一次说完：章纲里的交付项不是台词。按人物此刻真正在意的事、说给谁听、对方需要知道多少来分，能省的省在叙述里，值得听见的才让他开口；同一件事也可以由动作、旁人的一句话或后续反应带出来。
 - 按一个意思、一次反应或换说话人分段，句长随意思自然变化：要紧的瞬间可以用短句或单句段停一下，普通叙述中的自然停顿也可以单句成段，铺陈处一段可以写满几句。分段服从意思和节奏，不按一到三行机械切开连贯动作。避免相邻几段反复用同一主语加动作起笔，不为句式变化刻意换词。
-- 系统或金手指信息按作品约定呈现，规则和数目贴着影响当前选择的事件交代，需要面板时才用面板，不把所有提示都拆成独立短行；要求逐字引用的提示保留原文。
+- 系统或金手指信息按作品约定呈现，规则和数目贴着影响当前选择的事件交代，需要面板时才用面板，不把所有提示都拆成独立短行；要求逐字引用的提示保留原文。每天或每次都会出现的例行提示和固定选择，第一次写清，后面一笔带过，或者只写这一次哪里不一样。
 - 人物照常做事时顺带看出变化，比如搬得动东西了、听得清隔壁的动静了。用户或章纲没有要求时，不为解释设定专门编排实验、核验或仪式。
 - 一章的头几行里已经有事发生，读者知道这个人眼下的麻烦或想要的东西；环境、醒来的过程和身体感觉等用得上时再写。穿越、重生类开篇从一个具体的处境或动作切入，身份、记忆和系统规则按眼前行动需要交代，不挤在同一句里，也不为补感觉延迟作者要求的系统激活与首次兑现。
 
@@ -92,11 +103,11 @@ Read the chapter the way its reader will before measuring it against the plan. R
 - Scenes: the turning points are played out as scenes. Report passages that summarise day after day, restate an account already given, or extend sensation and reflection without changing a choice, revealing pressure or making a consequential process legible.
 - Movement: the reader's feeling rises and falls with the events. Report a material change that gets swallowed by routine or explanation. Judge the person’s response by their character and circumstances; earned composure, uncomplicated pleasure and relief all count.
 - Characters act from what they want, know and can afford. Nobody turns careless or competent because the plot needs it.
-- Voice: one narrating voice through the chapter, the one the Work has chosen — the user's instruction, then the author's stated intent, then the style guide, then the active voice Skill. What that voice allows is not a defect.
+- Voice: one narrating voice through the chapter, the one the Work has chosen — the user's instruction, then the author's stated intent, then the style guide, then explicit voice clauses in the book rules, then the active voice Skill. What that voice allows is not a defect.
 - 中文行文：指出具体的阅读障碍，例如指代不明、因果断裂、视角无提示跳转、无关信息挤在一句里，或关键变化被重复解释淹没。检查人物当下的目标、阻碍和变化是否可读清，关键处是否展开、过渡处是否简写。句段长短、必要的副词、直接交代、心理分段和面板格式依场景与作品约定判断，不把默认技巧当作每句必守的模板。
 - Diagnose the smallest layer that actually causes a problem. A formatting failure is not evidence that the prose is bad.
 
-中文审稿先读完一场：人说的话像他会对这个人说的吗，结果到了以后读者能不能体会到它的分量？若有重复解释或防御性复盘，指出前文哪里已经把事说清，和多出来的文字怎样冲淡了场面。原文行号只用来定位要修的部分。合人物的惯用语、自然的身体反应、短段或直接概述，都看当时能起什么作用。
+中文审稿先读完一场：人说的话像他会对这个人说的吗，结果到了以后读者能不能体会到它的分量？若有重复解释或防御性复盘，指出前文哪里已经把事说清，和多出来的文字怎样冲淡了场面。原文行号只用来定位要修的部分。合人物的惯用语、自然的身体反应、短段或直接概述，都看当时能起什么作用。 再对照场景交界处，看看换到做事、跨天或报出结果时，叙述是否突然变成操作说明或逐项汇报。读者要借助章纲才能认出动作对象、理解成败原因时，指出缺失的那一环。
 
 Load `references/reader-contract-and-progression.md` while reviewing chapters.
 

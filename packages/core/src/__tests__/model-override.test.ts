@@ -37,6 +37,19 @@ const llm: LLMConfig = {
 };
 
 describe("resolveAgentModelOverride", () => {
+  it("routes chapter polish independently and inherits the reviser only when unset", () => {
+    const base = { client: createLLMClient(llm), model: llm.model, projectRoot: "/tmp" };
+    const reviser = { model: "repair", reasoningEffort: "low" as const };
+    const inherited = new PipelineRunner({ ...base, modelOverrides: { reviser } });
+    expect(inherited.createAgentContext("chapter-polisher")).toMatchObject({ model: "repair", client: { reasoningEffort: "low" } });
+    const explicit = new PipelineRunner({ ...base, modelOverrides: {
+      reviser, "chapter-polisher": { model: "editor", reasoningEffort: "high" },
+    } });
+    expect(explicit.createAgentContext("chapter-polisher")).toMatchObject({ model: "editor", client: { reasoningEffort: "high" } });
+    expect(explicit.createAgentContext("reviser").model).toBe("repair");
+    expect(new PipelineRunner(base).createAgentContext("chapter-polisher").model).toBe(llm.model);
+  });
+
   it("applies xhigh reasoning to the writer while inheriting the active model and endpoint", () => {
     const activeModel = "gpt-6.2-sol";
     const defaultClient = createLLMClient({ ...llm, model: activeModel, baseUrl: "https://active.example.com/v1" });

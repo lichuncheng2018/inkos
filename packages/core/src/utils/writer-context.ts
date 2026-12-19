@@ -4,8 +4,28 @@ import { join } from "node:path";
 import { z } from "zod";
 import { workDirectory } from "../harness/work-store.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
+import type { LLMClient, LLMMessage } from "../llm/provider.js";
 
 type ContextEntry = ContextPackage["selectedContext"][number];
+
+/** Use only the brief already selected for this task, including any chapter filtering. */
+export function splitAuthorIntent(
+  context: { client: LLMClient; projectRoot: string; bookId?: string },
+  entries: readonly ContextEntry[],
+  language: "zh" | "en",
+): { prefix: (LLMMessage & { role: "user" })[]; entries: readonly ContextEntry[] } {
+  const intent = entries.find(entry => entry.source === "story/author_intent.md" && entry.excerpt?.trim());
+  if (!intent || context.client.apiFormat !== "responses") return { prefix: [], entries };
+  const text = intent.excerpt!.trim().replace(/\r\n/g, "\n");
+  const heading = language === "en"
+    ? "## User direction (overrides model defaults — must follow)\n### Author intent (long-term)"
+    : "## 用户方向（优先于模型默认，必须遵循）\n### 作者意图（长期）";
+  const key = createHash("sha256").update(JSON.stringify([context.projectRoot, context.bookId ?? text.slice(0, 1024)])).digest("hex");
+  return {
+    prefix: [{ role: "user", content: `${heading}\n${text}`, promptCacheKey: key }],
+    entries: entries.filter(entry => entry !== intent),
+  };
+}
 
 /**
  * The governed context package is shared by the planner, settler and auditor,
@@ -67,7 +87,7 @@ export function selectWriterContext(
       if (threadIds.has(hookId) && !entries.some((other) => other.source === `runtime/referenced_hook#${hookId}`)) view.threads.push(entry);
     } else view.other.push(entry);
   }
-  const namedRoles = view.roles.filter((entry) => memoText.includes(roleName(entry.source)));
+  const namedRoles = view.roles.filter((entry) => mentionsRole(memoText, entry));
   return {
     ...view,
     roles: namedRoles.length > 0 ? namedRoles : view.roles,
@@ -306,8 +326,25 @@ function flatten(text: string | undefined): string {
   return (text ?? "").replace(/\s*\n\s*/g, " ").trim();
 }
 
-function roleName(source: string): string {
-  return source.slice(source.lastIndexOf("/") + 1).replace(/\.md$/u, "");
+function mentionsRole(memo: string, { source, excerpt }: ContextEntry): boolean {
+  const name = source.slice(source.lastIndexOf("/") + 1).replace(/\.md$/u, "");
+  if (memo.includes(name)) return true;
+
+  // Only the card's own heading identifies aliases. The body can name many other people.
+  const heading = excerpt?.trimStart().split(/\r?\n/u, 1)[0]?.replace(/^#+\s*/u, "");
+  const [owner, ...fields] = heading?.split(/\s*[｜|，,、]\s*/u) ?? [];
+  if (owner !== name) return false;
+  return fields.some((field, index) => {
+    const alias = field.match(/(?:别名|化名|小名|绰号|昵称|又名|外号)\s*[:：]?\s*(\p{Script=Han}{1,8})$/u)?.[1];
+    // The first unlabelled field can be a job. Prefer familiar names that
+    // echo the owner's name or have a nickname prefix, regardless of the verb.
+    const nickname = index === 0 && /^\p{Script=Han}{2,4}$/u.test(field)
+      && (field.startsWith(name.charAt(0)) || /^[阿老小大]/u.test(field));
+    const candidate = alias ?? (nickname ? field : undefined);
+    if (!candidate || !memo.includes(candidate)) return false;
+    // A measured object ("一块…") is not evidence that its namesake is present.
+    return memo.split(candidate).slice(0, -1).some(before => !/[零一二三四五六七八九十百两几数\d][块颗枚把张根只条片堆袋]$/u.test(before));
+  });
 }
 
 /** Keep the outline sections whose heading range covers this chapter; an outline without chapter ranges is kept whole. */

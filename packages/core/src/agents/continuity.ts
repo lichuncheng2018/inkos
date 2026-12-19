@@ -13,6 +13,10 @@ import {chapterReviewContentHash} from '../utils/chapter-review-hash.js';
 
 export const PROCEDURE_DISPLACES_SCENE = "procedure-displaces-scene";
 export const PROSE_READABILITY = "prose-readability";
+export const DIALOGUE_REPLY = `${PROSE_READABILITY}-dialogue-reply`;
+const DIALOGUE_ENDING = `${PROSE_READABILITY}-dialogue-ending`;
+// Standalone quotes are candidates. Only the reviewer has the context to distinguish speech from a quoted label.
+const UNPUNCTUATED_QUOTE = /^(?:“[^“”]*[\p{L}\p{N}]\s*”|「[^「」]*[\p{L}\p{N}]\s*」)$/u;
 export const CHAPTER_PLAN_DEVIATION = "chapter-plan-deviation";
 export const CHAPTER_STRUCTURE_ISSUE = "chapter-structure-issue";
 export const SCENE_STRUCTURE_ISSUE = "scene-structure-issue";
@@ -41,6 +45,7 @@ const TimelineReview = Type.Object({
 }, { additionalProperties: false });
 
 export interface PublicationReview {
+  readonly polishFollowUp?: boolean;
   readonly previousChapter?: string;
   readonly excess?: { readonly actual: number; readonly maximum: number };
 }
@@ -101,10 +106,10 @@ export class ContinuityAuditor extends BaseAgent {
     const precedingSourceId = "chapter-" + (chapterNumber - 1);
     const autonomousChecks = new Map<string, string>();
     if (options.autonomous) {
-      autonomousChecks.set(CHAPTER_CANON, "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference. Also check that a stated total is reachable from the stated parts, that a time or speed comparison names a comparable basis, that a capability claim does not exceed what this chapter actually tested, that the character only knows what they could have learned, and that the narration stays inside the established viewpoint. A figure that matches the ledger but is worded so the reader cannot follow it is still an issue. Before calling a figure inconsistent with a ledger, recompute each ledger row from the items that row lists: its net change is the sum of its own income and spending, and the running balance follows from the row above. If the ledger's ending balance and the total stated in the prose agree, the figures are consistent, even when the prose names an intermediate total the ledger does not. Report a contradiction only after that recomputation still disagrees, and quote the row and the arithmetic that disagree.");
+      autonomousChecks.set(CHAPTER_CANON, "Check locked rules, anchors, chronology, prerequisites, prior events, character knowledge and the long arc. A chapter number in a planning document alone does not lock an event. Valid new events and earlier payoffs are allowed. Cite the current prose and, for contradictions, the controlling reference. Also check that a stated total is reachable from the stated parts, that a time or speed comparison names a comparable basis, that a capability claim does not exceed what this chapter actually tested, that the character only knows what they could have learned, and that the narration stays inside the established viewpoint. If established facts agree and only the wording, a hypothetical or dialogue is ambiguous, resolve chapter-canon and report the local ambiguity separately as prose-readability-clarity. Keep actual contradictions as chapter-canon issues. Before calling a figure inconsistent with a ledger, recompute each ledger row from the items that row lists: its net change is the sum of its own income and spending, and the running balance follows from the row above. If the ledger's ending balance and the total stated in the prose agree, the figures are consistent, even when the prose names an intermediate total the ledger does not. Report a contradiction only after that recomputation still disagrees, and quote the row and the arithmetic that disagree.");
       autonomousChecks.set(CHAPTER_OUTCOME, isEnglish
         ? "Identify an actual, perceptible gain or useful change for the protagonist, with exact prose evidence. A mere plan, promised reward or completed routine does not count. The gain has to reach the character: they notice it themselves, or it changes something concrete in their life. If only the narration sums up its meaning or hands the reader an abstract appraisal, report issue and cite those lines. An abstract statement that the character feels settled, relieved or hopeful is the narration appraising them, not their own reaction; it does not settle this check. Also ask whether the reader can feel what the result means to this person. If only a figure, a count or a balance changes and the character has no reaction of their own, report issue. A reaction also needs a basis: if what they react to was never shown to matter to them, say what is missing. Once the chapter's main gain clearly lands in the protagonist's concrete situation and own reaction, mark resolved; a secondary beat or bonus milestone not separately demonstrated is at most an observation, not an issue blocking the chapter."
-        : "以确切正文证据判断主角的力量、处境、掌握的本领或能做的事有无实质变化，以实际结果为准。明确写出突破，或该能力已经用上并成立，即无须另外补表情、心声、比喻或心理。只在缺少重要收益，或没有交代它如何影响要紧的动作时按 issue 报；如果数字本身没有说明所得或当下有什么用，再核对是否漏掉关键结果。人物确实需要解释动机时，仍要指出反应所依据的前文。同一章若有次要收益尚未单独展开，仍按 observation 记，不因此卡住整章。");
+        : "用正文证据核对本章最重要的结果有没有发生，主角的处境、力量或能做的事有了什么实质变化。缺少关键结果，或只有数字改变、看不出实际所得，报 issue。主结果已经发生且实际所得明确，本项用 resolved。读者能否感到它的分量另按下文审读。次要收益未单独展开，至多记 observation。");
       autonomousChecks.set(CHAPTER_MOMENTUM, isEnglish
         ? "Read only the last three paragraphs. Judge whether the chapter reaches a natural endpoint: a concrete open question, an intention or live danger, a landed result, or a reflection that genuinely belongs to the character and adds something. Report issue only for an empty formulaic summary, forced outlook, or repetition that merely ties up what the reader already knows; cite the closing passage. A quiet ending or a meaningful reflection can pass without a new cliffhanger."
         : "只读最后三段。判断全章是否自然收住：可以留下具体的未决问题、人物将要做的事或危险，也可以落在已经兑现的结果或真正属于人物、另有内容的感受上。只有空泛套话式总结、强行展望，或把读者已知内容再收拢复述一遍时才按 issue 报，并引用收尾那几句。安静收尾和有分量的感慨不必另造悬念，可以通过。");
@@ -114,19 +119,31 @@ export class ContinuityAuditor extends BaseAgent {
       }
       if (chapterNumber === 1) autonomousChecks.set(OPENING_QUALITY, "Judge the complete first chapter on whether a first-time reader would read the next one. Evaluate how it opens, how naturally it moves, whether the central premise appears in action, how the characters behave, whether the events hold together, and whether the chapter leaves a reason to continue. Check that people talk like people: an exchange that delivers several separate items in one breath reads as a notice. Check that what a character thinks or feels has a basis the chapter itself established. Use the chapter's own evidence. Do not reward or punish it for how much happens in its first paragraphs; a slow build that earns its turn is as valid as an immediate hook, and a forced hook that crowds the opening is a defect.");
     }
+    const reviewChineseProse = !isEnglish && !options.planOnly;
+    const dialogueLines = reviewChineseProse ? sourceLineBodies(chapterContent).flatMap((text, index) =>
+      UNPUNCTUATED_QUOTE.test(text.trim()) ? [index + 1] : []) : [];
     const systemPrompt = [
       reviewProtocol,
+      options.publication?.polishFollowUp && (isEnglish
+        ? "Focus on previousFindings and the surrounding edits. Complete all mandatory checks and flag new factual, plot or structural contradictions. Treat unrelated wording suggestions as observations only."
+        : "本轮只补修了上一轮的问题。重点复核 previousFindings 和改动前后文，完成全部必答核对，仍要报告新出现的事实、剧情或结构矛盾。不要另找润色点，其他措辞建议仅记 observation。"),
       !options.planOnly && !options.autonomous && structuralReview,
-      !options.planOnly && sceneReview,
-      !options.planOnly && readabilityReview,
+      !options.planOnly && !options.publication?.polishFollowUp && sceneReview,
+      !options.planOnly && !options.publication?.polishFollowUp && readabilityReview,
+      !options.planOnly && !options.publication?.polishFollowUp && (isEnglish
+        ? `Check pivotal replies separately from the plot outcome. What did the listener actually hear, already know and want from this person? When a reply needs an unstated premise or inaccessible knowledge and breaks the exchange, report ${DIALOGUE_REPLY} as a local issue if the facts can stay. Explain the preceding cue and missing link in the summary. Cite only the reply to change. Leave plausible evasions, misunderstandings, jokes, short answers and minor preferences alone.`
+        : `剧情结果成立也要单看关键对白。站在听者这边读上一句，他听到了什么，本来知道什么，此刻想从对方那里得到什么？答话非得补一个没说过的条件、知道别人的私密念头，或只为交代设定而违背自己的处境，读者因此接不上且不改事实就能修时，用 ${DIALOGUE_REPLY} 报局部 issue。上句的意思、缺的前提和要保留的用意写在说明里，只引用需要改的答话。有意回避、听岔、打趣能从语境看懂就保留。普通短答、口气稍平、仅仅有别的说法都不报。`),
+      reviewChineseProse && `只凭正文读一遍，不拿章纲替读者补空。若说话人、动作对象、位置或关键因果不清，用 ${PROSE_READABILITY}-clarity 指出哪一步接不上、读者可能误解成什么。对照本书约定和前后场景，若叙述突然换成操作说明、逐日结算或旁观者汇报，用 ${PROSE_READABILITY}-voice 指出从哪句开始变调、丢了人物眼下的什么打算。按实际阅读影响报局部 issue，保留关键事实和必要数字。人物各有声口、紧张时节奏变化、独立面板和简明过渡本身都不算变调。`,
+      reviewChineseProse && `逐处核对日常用词和回忆。时间要读者自己换算才知道还剩多久、物件和动作被硬缩成生造简称、动词和物件搭不上时，用 ${PROSE_READABILITY}-wording 报局部 issue。回忆只为渲染苦处，堆完身世又替人物总结，冲淡了他眼下的顾虑时，用 ${PROSE_READABILITY}-backstory 报局部 issue。引用具体原文，说清哪里费解或多余、哪些事实要留。尊重作品特意保留的时代口吻、专名和逐字引文，能解释人物选择的生活细节照留。`,
+      dialogueLines.length > 0 && `当前正文疑似漏标点的行有 ${dialogueLines.join("、")}。按上下文逐行核对。`,
       // The plan is already a source in every mode, so the reviewer can always
       // check the draft against it. Autonomous production skipped the instruction
       // and had no channel for a plan deviation: a draft that contradicts a locked
       // chapter card passed unchallenged.
       options.chapterMemo && planReview,
-      options.autonomous && (isEnglish
+      options.autonomous && !options.publication?.polishFollowUp && (isEnglish
         ? "This is a publication gate. Report issue for material reading friction, padding, broken character logic, weak outcome, or a hard contradiction. Also report when the ending breaks the chapter's causal progression, or when routine sequences displace the meaningful choices and consequences even though the planned outcomes are present. Report issue when the protagonist only analyses, decides, executes and balances accounts through the whole chapter, so the reader watches a task get finished instead of a person living through it; cite where a real reaction is most missing. Short sentences, direct narration, complete events and a consistent voice are not by themselves evidence of good prose. Do not judge by emotion-word counts, emotion density, interior-monologue share or exclamation marks, and do not ask for more of them. A previously flagged sentence being gone is not evidence that the problem was repaired: if the reader still lacks the person, the feeling or the basis, report issue again and say what the passage needs. When the reader is missing a person, compression is not the fix; say so instead of prescribing a shorter line. Use story-structure for an incoherent premise, sequence or chapter boundary that needs scene replanning. Cite the smallest complete passage a revision should address. A stylistic preference with no material impact is an observation. Use resolved for each required check that passes, unavailable when evidence cannot settle it. Let the story determine a natural endpoint. A length exception alone is never a quality issue."
-        : "这是一道发布关口。出现影响阅读的阻力、注水、人物逻辑断裂、收获薄弱或硬性矛盾时，报 issue。章末因果脱节，或章纲该有的结果虽然都在、却有多个例行场面挤占了有分量的选择和后果时，同样报 issue。人物如果整章只在分析、决策、执行和收账，读者看不到一个人在经历这件事，按 issue 报，并核对人物的判断和行动是否看得懂。明确自然的直接表达可以充分交代人物，不要求补写额外的体感或情绪。句子短、交代直接、事件齐全、人物声口统一，本身不构成质量良好的证据。不要按情绪词数量、情绪密度、心理描写比例或感叹号数量判断，也不要要求增加这些。上一次被指出的句子消失了，不等于问题修好了：读者如果仍然看不懂人物的判断和行动，照样报 issue，并说明这段需要补的是什么。前提、顺序或章界本身不成立、需要重排场次的，用 story-structure。引用修订需要处理的最小完整段落。违背作者或本书已经明确的文风时，按最小具体原文报 issue；一般措辞取舍、没有实际阅读影响的，记 observation。必答核对通过用 resolved，证据不足以判断用 unavailable。让故事自己决定自然收尾。单纯篇幅超限不算质量问题。"),
+        : "这是一道发布关口。先当追更读者通读，想想最期待哪一刻、最想跳过哪里、读完还惦记什么。出现注水、人物逻辑断裂、章末因果脱节或硬性矛盾时，报 issue。例行过程挤掉重要选择或后果时，指出哪段可以让出篇幅。\n\n对照前面铺垫的难处和事后真正改变的事。若最值得等的结果只报了一声就转场，读者看不出它对这个人的分量，用 prose-readability-payoff 报局部 issue，引用转场前后需要修的最小段落，说明能接住哪处已有铺垫。急事未了要读到脱险后再判。人物的选择、用法、一句实在话或旁人的反应已让人感到差别，就不要求补心理戏。若一段对白换谁说都一样，人物只顾替读者介绍信息，指出哪句违背了双方的交情或目的。正常问价、作者惯用的梗和明确约定的标点照留。没有实际问题不必找补。\n\n句子短、交代直接、事件齐全、人物声口统一，本身不构成质量良好的证据。不要按情绪词数量、情绪密度、心理描写比例或感叹号数量判断，也不要要求增加这些。上一次被指出的句子消失了，不等于问题修好了：复核时再读修改处前后，原来的阅读障碍还在就照样报 issue，说明哪里仍然脱节。前提、顺序或章界本身不成立、需要重排场次的，用 story-structure。引用修订需要处理的最小完整段落。违背作者或本书已经明确的文风时，按最小具体原文报 issue；一般措辞取舍、没有实际阅读影响的，记 observation。必答核对通过用 resolved，证据不足以判断用 unavailable。让故事自己决定自然收尾。单纯篇幅超限不算质量问题。"),
       options.planOnly && (isEnglish ? "Check only chapter plan compliance." : "此轮只核对正文是否符合章纲。"),
     ].filter(Boolean).join("\n\n");
     const previousChapter = options.autonomous ? options.publication?.previousChapter : undefined;
@@ -174,6 +191,9 @@ export class ContinuityAuditor extends BaseAgent {
       ...prior.map(finding => [finding.code, finding.reviewQuestion ?? finding.summary] as const),
       ...autonomousChecks,
     ]);
+    if (dialogueLines.length) {
+      requiredChecks.set(DIALOGUE_ENDING, "当前正文中独立成段的完整对白是否在引号内按语气收句？缺句末标点报 issue，逐处只引用确实漏标点的当前行，修订只补标点。排除引用的词条、面板、话被打断和作者或作品明确约定的特殊写法。旧稿曾漏标点不算约定。已修好或无误报 resolved，无法判断报 unavailable。");
+    }
     if (!options.publication?.excess && prior.some(finding => finding.code === CHAPTER_LENGTH_FIT)) {
       requiredChecks.set(CHAPTER_LENGTH_FIT, "Recheck the specific passages previously found compressible. Use this chapter as evidence for whether the compression preserved the necessary story and removed the cited repetition.");
     }

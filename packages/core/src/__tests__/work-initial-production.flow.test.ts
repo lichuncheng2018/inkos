@@ -1,4 +1,4 @@
-import {fixtureToolCalls} from './tool-call-fixtures.js';
+import {fixtureToolCalls,workerTaskInput} from './tool-call-fixtures.js';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -31,7 +31,7 @@ it('produces and edits a composed Work by its capabilities while protecting exis
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')); bodies.push(body);
     requests++;
     const toolName = body.tools[0].function.name;
-    const reviewInput=toolName==='submit_artifact_review'?JSON.parse(body.messages.findLast((message:{role:string})=>message.role==='user').content):undefined;
+    const reviewInput=toolName==='submit_artifact_review'?workerTaskInput(body.messages):undefined;
     if (failReview) {response.writeHead(403, {'Content-Type':'application/json'});response.end(JSON.stringify({error:{message:'Fixture provider unavailable'}}));return;}
     const args = toolName==='submit_storyboard_package' ? {storyboard: manuscript, imagePrompts: ['A museum volunteer returning a blue flashlight.']}
       : {summary:'Scoped review',observations:[scopeFinding
@@ -100,7 +100,8 @@ it('produces and edits a composed Work by its capabilities while protecting exis
     const finish = createTurnCompletionTool({state:()=>({activeActions:0,hasDelivery:true,deliveryFailed:false}),
       validateDelivery:()=>deliveries.validate(root),complete:()=>{}});
     await finish.execute('finish', {status:'delivered',message:'Reviewed and exported.'});
-    const reviewInput = JSON.parse([...bodies[1]!.messages].reverse().find(message=>message.role==='user')!.content);
+    const reviewInput = workerTaskInput(bodies[1]!.messages);
+    expect(bodies[2]!.messages.slice(0,bodies[1]!.messages.length)).toEqual(bodies[1]!.messages);
     expect(new Set(reviewInput.sources.map((source:{path:string})=>source.path))).toEqual(new Set(['source/storyboard.md','source/storyboard-spec.md','source/source-material.md','source/image-prompts.md']));
     expect(reviewed.data).toMatchObject({kind:'artifact_delivered',reviewedReferences:expect.any(Array),observations:[{assessment:'unavailable',sourceRefs:[]}],delivery:{status:'unverified',review:{status:'completed',revisionId:artifact.currentRevisionId},export:{status:'completed',revisionId:artifact.currentRevisionId}}});
     const exportPath=join(root,'works/derived',(reviewed.data as {path:string}).path);
@@ -149,7 +150,7 @@ it('produces and edits a composed Work by its capabilities while protecting exis
     const revisedId=revised.artifacts.find(item=>item.id===artifact.id)!.currentRevisionId!;
     expect(facts.comparison).toMatchObject({scope:'episode_start',before:{revisionId:artifact.currentRevisionId},after:{revisionId:revisedId}});
     const comparisonRequest=[...bodies].reverse().find(body=>body.tools[0]!.function.name==='submit_artifact_review')!;
-    const comparisonInput=JSON.parse([...comparisonRequest.messages].reverse().find(message=>message.role==='user')!.content);
+    const comparisonInput=workerTaskInput(comparisonRequest.messages);
     expect(comparisonInput.comparison).toEqual(facts.comparison);
     const priorSource=comparisonInput.sources.find((source:{role:string})=>source.role==='comparison');
     expect(priorSource.sourceId).toBe(`${artifact.id}@${artifact.currentRevisionId}`);

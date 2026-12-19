@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -107,6 +107,40 @@ it("answers a question, rejects an unevidenced delivery, creates a Work and rest
     await rm(root, { recursive: true, force: true });
   }
 }, 20000);
+
+it("refreshes only the project's communication preferences in an existing conversation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "inkos-communication-"));
+  const file = join(root, "AGENTS.md");
+  const prompts: string[] = [];
+  const upstream = createServer(async (request, response) => {
+    const chunks = []; for await (const chunk of request) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    prompts.push(body.messages[0].content);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: "已了解。" } }] }));
+  });
+  upstream.listen(0, "127.0.0.1"); await once(upstream, "listening");
+  const config = { projectRoot: root, sessionId: "communication", bookId: null, language: "en", apiKey: "fixture", stream: false, pipeline: {} as never,
+    model: { id: "fixture", name: "Fixture", provider: "openai", api: "openai-completions", baseUrl: `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`, reasoning: false,
+      input: ["text"], contextWindow: 128000, maxTokens: 8192, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } as Model<"openai-completions"> };
+  try {
+    await writeFile(file, "# 项目规则\r\n## Git 开发分支\r\n仅供开发\r\n## 沟通方式\r\n- 默认用简体中文，先说结论。\r\n## 其他\r\n不要传给模型", "utf8");
+    await runAgentSession(config, "介绍一下。");
+    await writeFile(file, "## 沟通方式\n- 用两句话概括。", "utf8");
+    await runAgentSession(config, "然后呢？");
+    await rm(file);
+    await runAgentSession(config, "继续。");
+    expect(prompts[0]).toContain("默认用简体中文，先说结论。");
+    expect(prompts[0]).not.toMatch(/仅供开发|不要传给模型/);
+    expect(prompts[1]).toContain("用两句话概括。");
+    expect(prompts[1]).not.toContain("默认用简体中文，先说结论。");
+    expect(prompts[2]).not.toContain("用两句话概括。");
+  } finally {
+    evictAgentCache(config.sessionId);
+    upstream.closeAllConnections(); upstream.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it("keeps a complete prose answer as the turn result without a finish_turn call", async () => {
   const root = await mkdtemp(join(tmpdir(), "inkos-prose-completion-"));

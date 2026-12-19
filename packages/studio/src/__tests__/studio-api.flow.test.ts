@@ -641,6 +641,7 @@ describe("Studio API mini-flows", () => {
     await writeFile(join(root, "inkos.json"), JSON.stringify({
       name: "quick-next-flow", version: "0.1.0", language: "zh",
       llm: { service: "openai", defaultModel: "test-model", services: [{ service: "openai", models: ["test-model"] }] },
+      modelOverrides: { writer: { reasoningEffort: "low" } },
     }));
     const initial = createInitialWorkManifestWrite({
       workId: bookId, title: "Quick next", profileId: "longform-novel", language: "zh", writes: [],
@@ -664,7 +665,7 @@ describe("Studio API mini-flows", () => {
     const response = await app.request("/api/v1/agent", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, activeBookId: bookId, instruction: "写下一章", actionSource: "quick-action", requestedIntent: "write_next", model: "test-model", service: "openai" }),
+      body: JSON.stringify({ sessionId, activeBookId: bookId, instruction: "写下一章", actionSource: "quick-action", requestedIntent: "write_next", model: "test-model", service: "openai", reasoningEffort: "medium" }),
     });
     const body = await response.json() as { completionStatus?: string; details?: { toolExecutions?: Array<{ tool: string }> } };
 
@@ -672,6 +673,9 @@ describe("Studio API mini-flows", () => {
     // 快捷动作完成后不再进入模型继续环节：不会出现第二次 write_chapters。
     expect(writeChapters).toHaveBeenCalledTimes(1);
     expect(writeChapters.mock.calls[0]![1]).toBe(1);
+    const pipeline = writeChapters.mock.contexts[0] as PipelineRunner;
+    expect(pipeline.createAgentContext("planner", bookId).client.reasoningEffort).toBe("medium");
+    expect(pipeline.createAgentContext("writer", bookId).client.reasoningEffort).toBe("low");
     expect(body.details?.toolExecutions).toHaveLength(1);
   });
 

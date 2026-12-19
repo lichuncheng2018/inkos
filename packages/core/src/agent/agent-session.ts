@@ -2,6 +2,7 @@ import {resolveCoverDrawingMethod} from '../pipeline/short-cover-description.js'
 import {createSourceBindingCheck,type CheckCreationSources} from './creation-source-binding.js';
 import { authorStructuredEditReviewer, withStructuredEditReviewer } from "../harness/structured-edit-permission.js";
 import { createHash, randomUUID } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { actionFailureFacts } from "../harness/action-observation.js";
 import { Agent } from "@mariozechner/pi-agent-core";
@@ -22,6 +23,8 @@ import type {
   ToolResultMessage,
 } from "@mariozechner/pi-ai";
 import type { PipelineRunner } from "../pipeline/runner.js";
+import type { ReasoningEffort } from "../models/project.js";
+import { applyReasoningEffort, impliedApiFormat } from "../llm/api-format.js";
 import {inspectMatchingShortRevision} from "../pipeline/short-fiction-runner.js";
 import { chapterProductionFromDetails, type ChapterProductionProgress } from "../pipeline/chapter-production-progress.js";
 import {
@@ -132,6 +135,8 @@ export interface AgentSessionConfig {
   apiKey?: string;
   /** Use SSE when true; adapt a complete response into Pi events when false. */
   stream?: boolean;
+  /** Per-turn chat preference. Delegated workers retain their own model overrides. */
+  reasoningEffort?: ReasoningEffort;
   /** Optional HTTP proxy shared with the project LLM client. */
   proxyUrl?: string;
   /** Cancellation of a containing workflow also stops its continuation turn. */
@@ -943,6 +948,19 @@ function canCompletePlayScene(cached:CachedAgent|undefined|null):cached is Cache
   return !!cached&&cached.completedPlayScene!==undefined&&cached.requestDelivery.declared&&!cached.requestDelivery.hasRequirements;
 }
 
+async function projectCommunicationGuidance(projectRoot: string): Promise<string> {
+  const path = join(projectRoot, "AGENTS.md");
+  if (!(await lstat(path).catch(() => null))?.isFile()) return "";
+  const text = await readFile(path, "utf8").catch(() => "");
+  const section = text.split(/^##[ \t]+沟通方式[ \t]*$/m)[1]?.split(/^#{1,2}[ \t]+/m, 1)[0]?.trim();
+  if (!section) return "";
+  return [
+    "## 项目沟通方式",
+    "以下偏好只用于给用户的进度说明、直接回复和 finish_turn.message。优先遵循用户当次指定的语言和格式。保留重要问题和未完成事项，不改变作品语言、正文风格、工具参数或操作权限。",
+    section,
+  ].join("\n");
+}
+
 async function runAgentSessionUnlocked(
   config: AgentSessionConfig,
   userMessage: string,
@@ -974,7 +992,7 @@ async function runAgentSessionUnlocked(
     ...resolvedModel,
     ...applyModelTokenLimits(resolvedModel.maxTokens ?? 0, resolvedModel.contextWindow ?? 0),
   };
-  const requestedModelIdentity = `${agentModelIdentity(model)}|stream:${config.stream ?? true}|proxy:${config.proxyUrl ?? ""}`;
+  const requestedModelIdentity = `${agentModelIdentity(model)}|stream:${config.stream ?? true}|proxy:${config.proxyUrl ?? ""}|effort:${config.reasoningEffort ?? ""}`;
   const allowSystemFileRead = config.allowSystemFileRead ?? envFlagEnabled(process.env.INKOS_AGENT_ALLOW_SYSTEM_READ, false);
   const suppressProductionTools = config.suppressProductionTools ?? false;
   const profiles = createBuiltInWorkProfileRegistry(projectRoot);
@@ -1306,6 +1324,13 @@ async function runAgentSessionUnlocked(
         if (cached?.turnCompletion) return stopForWorkTransition(streamModel);
         const streamOptions = {
           ...options,
+          ...(config.reasoningEffort && {
+            reasoning: config.reasoningEffort,
+            onPayload: async (payload: unknown, active: Model<Api>) => {
+              const body = await options?.onPayload?.(payload, active) ?? payload;
+              return applyReasoningEffort(body, impliedApiFormat(active.api), active.id, config.reasoningEffort);
+            },
+          }),
           maxTokens: agentOutputBudget(streamModel),
           recoverCoordinatorLimit:true,
         };
@@ -1466,7 +1491,8 @@ async function runAgentSessionUnlocked(
   };
   const requestClient = {
     provider: model.api === 'anthropic-messages' ? 'anthropic' as const : 'openai' as const,
-    apiFormat: model.api === 'anthropic-messages' ? 'anthropic' as const : model.api === 'openai-responses' ? 'responses' as const : 'chat' as const,
+    apiFormat: impliedApiFormat(model.api),
+    reasoningEffort: config.reasoningEffort,
     stream: config.stream ?? true, proxyUrl: config.proxyUrl, _piModel: model, _apiKey: config.apiKey ?? getEnvApiKey(model.provider),
     defaults: { maxTokens: model.maxTokens, thinkingBudget: 0, extra: {} },
   };
@@ -1605,6 +1631,9 @@ async function runAgentSessionUnlocked(
 
   try {
     config.signal?.throwIfAborted();
+    // A cached session may span edits to the project's reply preferences.
+    const communication = await projectCommunicationGuidance(projectRoot);
+    if (communication) agent.state.systemPrompt = [originalSystemPrompt, communication].join("\n\n");
     await withExecutionEvidence((type, payload) => cached!.harnessRuntime.episodes.append({
       episodeId: episodeHandle.episode.id, workId: episodeHandle.episode.workId, type, payload,
     }), () => runWithAgentTrajectory({
@@ -1624,7 +1653,7 @@ async function runAgentSessionUnlocked(
             : "A saved operation cannot currently be resumed directly. Use its status to decide how to continue.";
           const observation={kind:"pending_work_operation",...pending};
           recordExecutionEvidence("work-operation-observed",observation);
-          agent.state.systemPrompt=[originalSystemPrompt,guidance,JSON.stringify(observation)].join("\n\n");
+          agent.state.systemPrompt=[agent.state.systemPrompt,guidance,JSON.stringify(observation)].join("\n\n");
         }
       }
       if (config.resumeAction) {

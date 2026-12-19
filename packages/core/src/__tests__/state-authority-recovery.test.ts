@@ -232,3 +232,37 @@ it('checks an unchanged projection against new chapter facts and requires a conc
     expect(JSON.parse(requests[1].messages.find(m=>m.role==='tool')!.content)).toMatchObject({code:'STATE_RECONCILIATION_REASON_REQUIRED'});
   }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 },15000);
+
+it('tells settlement that planned totals in the chapter intent are not ledger facts',async()=>{
+  const bookDir=join(tmpdir(),`inkos-planned-totals-${Date.now()}`);
+  await mkdir(join(bookDir,'story'),{recursive:true});
+  await writeFile(join(bookDir,'story/book_rules.md'),'rules','utf8');
+  await writeFile(join(bookDir,'story/book_rules.json'),JSON.stringify({version:'2',prohibitions:[],enableFullCastTracking:false,allowedDeviations:[]}),'utf8');
+  const baseline:RuntimeStateSnapshot={manifest:{schemaVersion:2,language:'zh',lastAppliedChapter:1,projectionVersion:1},
+    currentState:{chapter:1,facts:[{subject:'张椿承',predicate:'本章灵石流水',object:'章内净增十块',validFromChapter:1,validUntilChapter:null,sourceChapter:1}]},
+    hooks:{hooks:[]},chapterSummaries:{rows:[]}};
+  const delta={chapter:2,factOps:{upsert:[],expire:[]},hookOps:{upsert:[],mention:[],resolve:[],defer:[]},newHookCandidates:[],
+    chapterSummary:{chapter:2,title:'救苗',characters:'张椿承',events:'-',stateChanges:'-',hookActivity:'-',mood:'-',chapterType:'-'}};
+  const requests:any[]=[];
+  const server=createServer(async(req,res)=>{
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:[{id:`call-${requests.length}`,type:'function',function:{
+      name:'submit_runtime_state_delta',arguments:JSON.stringify({postSettlement:'ok',...delta,chapterSummary:{...delta.chapterSummary,chapter:undefined}})}}]}}]}));
+  });server.listen(0,'127.0.0.1');await once(server,'listening');
+  try{
+    const client=createLLMClient({service:'custom',provider:'openai',configSource:'studio',model:'fixture',apiKey:'fixture',baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,apiFormat:'chat',stream:false,thinkingBudget:0});
+    const writer=new WriterAgent({client,model:'fixture',projectRoot:'/tmp'});
+    const intent='- 钱财：D2结束时共13块。D3下品灵石奖励10块，共23块；D4救苗赏钱4块，共37块。';
+    await writer.settleChapterState({
+      book:{language:'zh'} as never,bookDir,chapterNumber:2,title:'救苗',content:'宋青禾数了四块灵石给他。',
+      baselineSnapshot:baseline,chapterIntent:intent,contextPackage:{chapter:2,selectedContext:[]} as never,
+    });
+    const prompt:string=requests[0].messages.find((m:any)=>m.role==='user').content;
+    const rule=prompt.indexOf('预先写好的数量、累计和余额');
+    expect(rule).toBeGreaterThan(prompt.indexOf('## 本章控制输入'));
+    expect(rule).toBeLessThan(prompt.indexOf(intent));
+    expect(prompt).toContain('基线没有期初数时，不要用计划里的总数补上');
+  }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+},15000);

@@ -415,7 +415,7 @@ export function createReviseChapterTool(
   return {
     name: "revise_chapter",
     label: "Revise chapter",
-    description: "Revise one persisted chapter using source-bound edits by default. Default mode is spot-fix. For AIGC/Zhuque yellow or suspected excerpts, set mode=spot-fix and bind targetText to each flagged source excerpt so surrounding prose stays unchanged; several spans may be separate calls. Use mode=regenerate only when the author explicitly asks to generate that existing chapter again from its plan and canon; do not pass targetText. Use rewrite for an author-authorized rewrite of the existing prose. Check changedRegion for the actual edit and editPermission for the author's allowed original selections. A wider delegated instruction cannot change protected passages; do not keep retrying edits outside those selections. Use polish, rework or anti-detect only when the user asked for that kind of change, never to clear a fresh chapter's review observations.",
+    description: "Revise one saved chapter or, when explicitly requested, the pending next chapter candidate. Specify its chapterNumber. Candidate edits remain unpublished and must pass review on resume. Use source-bound edits by default. Default mode is spot-fix. For AIGC/Zhuque yellow or suspected excerpts, set mode=spot-fix and bind targetText to each flagged source excerpt so surrounding prose stays unchanged; several spans may be separate calls. Use mode=regenerate only when the author explicitly asks to generate that existing chapter again from its plan and canon; do not pass targetText. Use rewrite for an author-authorized rewrite of the existing prose. Check changedRegion for the actual edit and editPermission for the author's allowed original selections. A wider delegated instruction cannot change protected passages; do not keep retrying edits outside those selections. Use polish, rework or anti-detect only when the user asked for that kind of change, never to clear a fresh chapter's review observations.",
     parameters: ReviseChapterParams,
     async execute(_toolCallId, params: Static<typeof ReviseChapterParams>, signal) {
         const bookId = resolveBookId("revise_chapter", params.bookId, activeBookId);
@@ -459,6 +459,12 @@ export function createReviseChapterTool(
             ? pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction, { targetText: params.targetText }, params.selection, { enabled: true })
             : pipeline.reviseDraft(bookId, params.chapterNumber, mode, params.instruction, { targetText: params.targetText }, params.selection),
         );
+        if (result.candidateOnly) {
+          return textResult(options.language === "zh"
+            ? `第${result.chapterNumber}章候选稿${result.changed ? "已修订" : "未改动"}，尚未正式保存。继续写本章时会重新核对。`
+            : `Chapter ${result.chapterNumber} candidate ${result.changed ? "revised" : "unchanged"}. Still unpublished and subject to review on resume.`,
+            { kind: "chapter_revision", workId: bookId, bookId, mode, ...result, reviewedChapters: [] });
+        }
         const readerSummary = result.readerSummary?.trim();
         return textResult(
           [

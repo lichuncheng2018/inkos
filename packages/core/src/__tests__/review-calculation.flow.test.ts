@@ -127,8 +127,18 @@ it('returns computed quantities to a sourced reviewer before recording its findi
     }
     const review=await new Reviewer({client,model:'fixture',projectRoot:'/tmp'}).review();
     expect(requests).toHaveLength(3);
-    const budgets=requests.map(request=>request.messages.flatMap((message:any)=>String(message.content??'').split('\n')).flatMap((line:string)=>{try{const value=JSON.parse(line);return value.workerBudget?[value.workerBudget]:[];}catch{return[];}}));
-    expect(budgets).toEqual([1,2,3].map(response=>[{response,maxResponses:16,remainingResponses:16-response,finalTool:'submit_calculated_review'}]));
+    expect(requests[0].messages).toContainEqual({role:'user',content:source});
+    for(const [index,{messages,tools}] of requests.entries()){
+      if(index>0){
+        const previous=requests[index-1];
+        expect(tools).toEqual(previous.tools);
+        expect(messages.slice(0,previous.messages.length)).toEqual(previous.messages);
+      }
+      expect(messages.at(-1)).toMatchObject({role:'user'});
+      expect(JSON.parse(messages.at(-1).content)).toEqual({
+        workerBudget:{response:index+1,maxResponses:16,remainingResponses:15-index,finalTool:'submit_calculated_review'},
+      });
+    }
     expect(review.result.observations).toMatchObject([{code:'BALANCE',assessment:'issue',sourceRefs:[{sourceId:'ledger',quote:source}]}]);
     const quoted=createReviewQuoteTool(new Map([['mark','e\u0301 ©️ ©']]));
     await expect(quoted.execute('missing',{sourceId:'mark',quote:'é'})).rejects.toMatchObject({code:'REVIEW_SOURCE_MISMATCH'});
@@ -142,9 +152,10 @@ it('reserves time to record unanswered checks after repeated source lookups',asy
   const source='The east gallery opens in May. The west gallery opens in June.';
   const questions=['When does the east gallery open?','When does the west gallery open?'];
   const recorded:string[]=[];
+  const requests:any[]=[];
   const server=createServer(async(req,res)=>{
     const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));
-    const body=JSON.parse(Buffer.concat(chunks).toString());
+    const body=JSON.parse(Buffer.concat(chunks).toString());requests.push(body);
     const tools=body.tools.map((tool:{function:{name:string}})=>tool.function.name);
     let name:string,args:unknown;
     if(!recorded.length || tools.length===1 && tools[0]==='record_review_observation'){
@@ -170,6 +181,16 @@ it('reserves time to record unanswered checks after repeated source lookups',asy
         {name:'submit_catalog_reading',label:'Review catalog',description:'Return the recorded findings.'},{maxTokens:1024,requiredChecks:new Map(questions.map((question,i)=>[`check_${i+1}`,question]))});}
     }
     const {result}=await new Reader({client,model:'fixture',projectRoot:'/tmp'}).read();
+    const collect=requests.at(-2).messages;
+    const final=requests.at(-1).messages;
+    expect(collect[0]).toEqual(requests[0].messages[0]);
+    expect(final.slice(0,collect.length)).toEqual(collect);
+    expect(JSON.parse(collect.at(-1).content)).toMatchObject({
+      requiredInputs:{toolName:'record_review_observation',keys:['check_2']},workerBudget:{remainingResponses:2},
+    });
+    expect(JSON.parse(final.at(-1).content)).toEqual({
+      workerBudget:{response:15,maxResponses:16,remainingResponses:1,finalTool:'submit_catalog_reading'},
+    });
     expect(result.observations).toMatchObject(questions.map(reviewQuestion=>({reviewQuestion,sourceRefs:[{sourceId:'catalog',quote:source}]})));
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 },15000);

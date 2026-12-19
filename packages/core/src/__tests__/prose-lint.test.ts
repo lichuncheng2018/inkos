@@ -27,7 +27,7 @@ describe("Chinese prose lint", () => {
     ].join("\n\n"));
     const byRule = new Map(findings.map((finding) => [finding.rule, finding]));
     expect([...byRule.keys()]).toEqual([
-      "contrast-negation", "negation-run", "stock-reaction", "narrator-verdict", "empty-transition", "closing-formula",
+      "contrast-negation", "negation-run", "stock-reaction", "narrator-verdict", "empty-transition", "closing-formula", "mid-paragraph-stop",
     ]);
     expect(byRule.get("stock-reaction")!.quotes).toEqual(["他深吸一口气，心跳加速。"]);
     expect(byRule.get("contrast-negation")!.quotes).toEqual(["这不是恐惧，而是兴奋。", "他要的不是银子，而是一句准话。"]);
@@ -49,7 +49,7 @@ describe("Chinese prose lint", () => {
     expect(finding).toMatchObject({ rule: "split-contrast" });
     expect(finding.quotes).toHaveLength(2);
     // A plain denial followed by something else, and an answer to a question, are ordinary sentences.
-    expect(rules("这不是他的包。周茂把包抢了回去。")).toEqual([]);
+    expect(rules("这不是他的包。周茂把包抢了回去。")).not.toContain("split-contrast");
     expect(rules("“是你拿的？”\n\n“不是我。”\n\n“是他。”")).toEqual([]);
   });
 
@@ -101,17 +101,28 @@ describe("Chinese prose lint", () => {
     expect(proseLintObservations(chapter(lively), "zh")).toEqual([]);
   });
 
-  it("hears 【】 as dialogue and 『』 as a system prompt", () => {
-    const bracketed = lively.map((paragraph) => paragraph.replace(/^“(.*)”$/u, "【$1】"));
-    expect(lintChineseProse(chapter(bracketed))).toEqual([]);
-    const panels = lively.map((paragraph) => paragraph.replace(/^“(.*)”$/u, "『$1』"));
+  it("hears “” as dialogue and 【】 as a system prompt", () => {
+    const panels = lively.map((paragraph) => paragraph.replace(/^“(.*)”$/u, "【$1】"));
     expect(rules(chapter(panels))).toContain("sparse-dialogue");
+    expect(rules(chapter(panels))).not.toContain("panel-marks");
   });
 
-  it("reports dialogue marked two ways in one chapter", () => {
-    const [finding, ...rest] = lintChineseProse("【走吧】\n\n老周看了他一眼。\n\n“去哪？”");
+  it("reports system prompts still in the old 『』 marks", () => {
+    const [finding, ...rest] = lintChineseProse("『系统已激活』\n\n老周看了他一眼。\n\n“他说『走』就走？”");
     expect(rest).toEqual([]);
-    expect(finding).toMatchObject({ rule: "mixed-dialogue-marks", quotes: ["“去哪？”", "【走吧】"] });
+    expect(finding).toMatchObject({ rule: "panel-marks", quotes: ["『系统已激活』"] });
+  });
+
+  it("keeps panel text, dialogue endings and real paragraph breaks intact", () => {
+    const clean = [
+      "【每日一次。可积攒。】他又看了一遍。",
+      "“还早呢。”他指了指窗外。",
+      "怎么又是我？他看了眼木牌，没看错。",
+      "他把桶放下。",
+      "天亮了。",
+    ];
+    expect(rules(clean.join("\r\n"))).not.toContain("mid-paragraph-stop");
+    expect(rules("【今日一次。可积攒。】他想了想。  还是算了。")).toContain("mid-paragraph-stop");
   });
 
   it("reports paragraphs broken by a full stop in the middle", () => {

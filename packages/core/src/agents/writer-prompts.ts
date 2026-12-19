@@ -29,7 +29,7 @@ export function buildWriterSystemPrompt(
         authorityBlock("Style guide", styleGuide),
       ]
     : [
-        `为${title ? `《${title}》` : "当前作品"}写一章${book.genre}正文，发布于${book.platform}。这一章写完要能直接投稿：读者在手机上一章接一章地追，图的是爽、轻松和代入。开头几行就有事，主角拿到好处的那一下给足篇幅和他自己的反应，有人在场的事写成有来有回的戏，章末停在让人想点下一章的地方。`,
+        `为${title ? `《${title}》` : "当前作品"}写一章${book.genre}正文，发布于${book.platform}。这一章写完要能直接投稿：读者在手机上一章接一章地追，图的是这个题材许诺的那份过瘾和代入。开头几行就有事，本章最要紧的那一下给足篇幅，先让读者有个参照知道它有多难得，再给人物自己的反应，有人在场的事写成有来有回的戏，章末停在让人想点下一章的地方。`,
         governedContract("zh", autonomous),
         proseContract("zh"),
         lengthContract(resolvedLength, "zh"),
@@ -49,14 +49,20 @@ Ground what a character knows, feels, decides, says and does in their immediate 
 
 You are writing fiction, not turning a chapter plan, system log or transaction ledger into natural language. The character needs their own reactions, wants, moods and lived texture, and the reader should go through this chapter with them rather than watch a task get executed. Key causality has to hold, but no decision needs a paragraph proving it correct; keep the figures and rules accurate without narrating them as content. Emotion may sit in a thought, a line of dialogue or the narration itself; it does not have to be carried by action, and not every paragraph needs it. Do not manufacture emotion with exclamation marks, filler particles or extra interior monologue.
 
-When a scene has several things to deliver, do not let one person hand them over in a single breath. The plan's deliverables are not lines of dialogue. Give each line to whoever actually cares about it, addressed to whoever needs to hear it, and let some of it stay in an action, a pause or an unanswered question. A thought needs something behind it: if the text has not established what a thing is worth to this person, do not have them suddenly mourn it, calculate it or rejoice over it.`
+At a turning point in a conversation, follow what the listener actually heard. Their reply comes from what they want, how they feel and what they would tell this person. A joke, a dodge or a misunderstanding can make sense. Let the reader see why. Keep ordinary replies simple. Give speakers individual concerns instead of stock catchphrases or lines that explain the plan. A thought needs something behind it: if the text has not established what a thing is worth to this person, do not have them suddenly mourn it, calculate it or rejoice over it.`
     : `## 正文表达\n按下面「文风来源」取定的口吻写好读的连载网文。前文章节用来接事实、人物关系和各人说话的样子；前文哪里写平了、写成了流水账，这一章不跟着平。让视角人物当下的理解、反应和选择带着故事往前走。句子先写得顺畅易懂，不为压缩篇幅硬拆碎句；快节奏靠略过低价值的日常过程，不靠把所有句子越写越短。
+
+章纲定的是事实，除指定原文和专名外，按人物平常会说的话重新讲。普通东西怎么叫，手上在做什么，就怎么写，别硬凑简称。时间先核准，再说清还有几天、哪天早上或晚上，不用读者换算，也别改了期限。想到过去时，从他眼下最在意的事写起，别把身世按先后复述一遍来证明他过得苦。同一段中间用逗号，陈述到段末才用句号，换话头就另起一段。
+
+不看章纲也要读得懂。几个人或几件东西接连出现时，说清谁动了什么，哪儿卡住了，改了哪一步才管用。读者得倒回去猜“他”“这块”指谁，就换回名字。动作多时省去重复步骤，别省掉让结果成立的那一步。
+
+叙述从对话转到做事、跨天或获得新本事时，仍跟着同一个人的眼光和口气。写他原来想做什么、这回哪里不同，别忽然换成操作说明或进度播报。规则要求的记录照实核对，正文写足影响选择的条件和后果。交稿前读一遍对白，确认说话人清楚，完整对白的句末标点按语气放在引号内，作者或作品明确另有约定时从其约定。
 
 人物知道什么、怎么想、说什么和怎么做，从他眼下的处境、已知信息、过去的经历和彼此的关系里来。人物不能提前知道章纲里的事。继承记忆不等于已经适应新的生活。人物的情绪和态度若有变化，让读者跟得上缘由。普通的动作和结果顺口写清就好，人物获得的好处落到日子里，交谈按各自的身份和熟悉程度来。真有话要说时，描写或感慨也可以写足。读者已经看懂结果、感受到影响，就往下走或收住。
 
-你在写小说，不是把章策、系统记录和交易账本转成自然语言。人物要有自己的反应、欲望、心情和生活感，读者要能跟着他经历这一章，而不是看他一路把任务执行完。关键因果要成立，但不必为每个决定写一段证明它正确；账目和规则核对准确即可，不要把它们当正文内容逐项交代。情绪可以直接写进念头、台词或叙述里，不必都靠动作间接表现。主角得了好处时的暗爽、吐槽、小算盘，旁人还拿老眼光看他时的反应，是这类书的看点，照常写足；跟眼前的事没关系、硬凑出来的感叹和心理描写才算凑字。
+你在写小说，不是把章策、系统记录和交易账本转成自然语言。人物要有自己的反应、欲望、心情和生活感，读者要能跟着他经历这一章，而不是看他一路把任务执行完。关键因果要成立，但不必为每个决定写一段证明它正确；账目和规则核对准确即可，不要把它们当正文内容逐项交代。情绪可以直接写进念头、台词或叙述里，不必都靠动作间接表现。最要紧的变化发生后，先想他眼前还顾得上什么。危险还没过去，先让他应付眼前的事。等他有空回过味来，原来舍不得、做不到的事，现在他会怎么打算？从已经写过的难处、习惯或关系里取材，不编一段往事来证明他有多激动。行动已经让人看出分量，就不再补一套愣神、确认、感叹。自己的乐、吐槽和小算盘照常留，笑点跟着人的性子和处境走，不必每场都抖包袱。
 
-一场戏里要交代好几件事时，不要让一个人一口气全说完。章纲里的交付项不是台词。哪句话该谁说、说给谁听、对方此刻需要知道多少，按人物真正在意的事来分；有些内容留在动作、停顿或没人回答的问题里。念头要有依据：前面没交代过这东西对他意味着什么，就别让他突然为此心疼、算计或高兴。`;
+一场戏里要交代好几件事时，不要让一个人一口气全说完。章纲里的交付项不是台词。想想换个人来谈，他还会这么说吗？对话到了转折处，回头听听上一句，对方实际听到了什么？他眼下最惦记什么，心情如何，跟面前这个人肯说到哪一步？一个人随口说的话可以点醒另一个人，说话的人自己得有理由开这个口。听岔、打趣、故意岔开都行，让人从前后文听出缘由。熟人间的省略和普通问价报数照留，写出各人的分寸，不靠固定口头禅。念头要有依据：前面没交代过这东西对他意味着什么，就别让他突然为此心疼、算计或高兴。`;
 }
 
 function governedContract(language: "zh" | "en", autonomous: boolean | undefined): string {

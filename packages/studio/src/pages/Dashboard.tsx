@@ -8,6 +8,7 @@ import { useColors } from "../hooks/use-colors";
 import { deriveActiveBookIds, shouldRefetchBookCollections } from "../hooks/use-book-activity";
 import { tr } from "../lib/app-language";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { SigningEditorReviewDialog } from "../components/SigningEditorReviewDialog";
 import {
   Plus,
   BookOpen,
@@ -23,6 +24,7 @@ import {
   Settings,
   Download,
   FileInput,
+  BookOpenCheck,
 } from "lucide-react";
 
 interface BookSummary {
@@ -137,6 +139,7 @@ function BookMenu({ bookId, bookTitle, nav, t, onDeleteBook, onDeleted, onOpenCh
 export function Dashboard({ nav, sse, theme, t, onDeleteBook }: { nav: Nav; sse: { messages: ReadonlyArray<SSEMessage> }; theme: Theme; t: TFunction; onDeleteBook: (id: string, title: string) => Promise<boolean> }) {
   const c = useColors(theme);
   const [menuOpenBookId, setMenuOpenBookId] = useState<string | null>(null);
+  const [editorReviewBook, setEditorReviewBook] = useState<{ readonly id: string; readonly title: string } | null>(null);
   const { data, loading, error, refetch } = useApi<{ books: ReadonlyArray<BookSummary> }>("/books");
   const worksQuery = useApi<{ works: ReadonlyArray<{
     readonly id: string;
@@ -237,7 +240,7 @@ export function Dashboard({ nav, sse, theme, t, onDeleteBook }: { nav: Nav; sse:
               key={book.id}
               className={`paper-sheet group relative rounded-2xl fade-in ${staggerClass} ${menuOpenBookId === book.id ? "z-50" : ""}`}
             >
-              <div className="p-8 flex items-start justify-between">
+              <div className="p-6 sm:p-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-3">
                     <div className="p-2 rounded-lg bg-primary/5 text-primary">
@@ -286,7 +289,7 @@ export function Dashboard({ nav, sse, theme, t, onDeleteBook }: { nav: Nav; sse:
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0 ml-6">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 sm:justify-end sm:shrink-0 sm:ml-6">
                   <button
                     onClick={async () => {
                       try { await postApi(`/books/${book.id}/write-next`); }
@@ -311,6 +314,16 @@ export function Dashboard({ nav, sse, theme, t, onDeleteBook }: { nav: Nav; sse:
                       </>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditorReviewBook({ id: book.id, title: book.title })}
+                    className="flex items-center gap-2 rounded-xl bg-secondary px-4 py-3 text-sm font-bold text-foreground shadow-sm transition-all hover:bg-primary hover:text-primary-foreground hover:shadow-lg hover:shadow-primary/20 active:scale-95 border border-border/50"
+                    title={t("dash.editorReviewHint")}
+                  >
+                    <BookOpenCheck size={16} />
+                    {t("dash.editorReview")}
+                  </button>
+
                   <button
                     onClick={() => nav.toAnalytics(book.id)}
                     className="p-3 rounded-xl bg-secondary text-muted-foreground hover:text-primary hover:bg-primary/10 hover:border-primary/30 hover:shadow-md hover:scale-105 active:scale-95 transition-all border border-border/50 shadow-sm"
@@ -340,6 +353,13 @@ export function Dashboard({ nav, sse, theme, t, onDeleteBook }: { nav: Nav; sse:
           );
         })}
       </div>
+
+      <SigningEditorReviewDialog
+        bookId={editorReviewBook?.id ?? ""}
+        t={t}
+        open={editorReviewBook !== null}
+        onOpenChange={(nextOpen) => { if (!nextOpen) setEditorReviewBook(null); }}
+      />
 
       {otherWorks.length > 0 && (
         <section className="space-y-4">

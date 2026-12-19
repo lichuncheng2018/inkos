@@ -1,4 +1,4 @@
-export type ChapterProductionStage = "prepare" | "replan" | "draft" | "draft-revision" | "review" | "cleanup" | "final-check" | "save";
+export type ChapterProductionStage = "prepare" | "replan" | "draft" | "draft-revision" | "review" | "cleanup" | "final-check" | "polish" | "polish-check" | "save";
 
 export type ChapterProductionStageStatus = "running" | "completed" | "unavailable" | "unchanged" | "reverted" | "skipped";
 
