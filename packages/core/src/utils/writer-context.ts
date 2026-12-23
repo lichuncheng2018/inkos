@@ -5,6 +5,7 @@ import { z } from "zod";
 import { workDirectory } from "../harness/work-store.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
 import type { LLMClient, LLMMessage } from "../llm/provider.js";
+import { distinctLongformReferences } from "./longform-context.js";
 
 type ContextEntry = ContextPackage["selectedContext"][number];
 
@@ -14,6 +15,7 @@ export function splitAuthorIntent(
   entries: readonly ContextEntry[],
   language: "zh" | "en",
 ): { prefix: (LLMMessage & { role: "user" })[]; entries: readonly ContextEntry[] } {
+  entries = entries.map(distinctLongformReferences());
   const intent = entries.find(entry => entry.source === "story/author_intent.md" && entry.excerpt?.trim());
   if (!intent || context.client.apiFormat !== "responses") return { prefix: [], entries };
   const text = intent.excerpt!.trim().replace(/\r\n/g, "\n");
@@ -88,10 +90,14 @@ export function selectWriterContext(
     } else view.other.push(entry);
   }
   const namedRoles = view.roles.filter((entry) => mentionsRole(memoText, entry));
+  const distinct = distinctLongformReferences();
   return {
     ...view,
+    direction: view.direction.map(distinct),
     roles: namedRoles.length > 0 ? namedRoles : view.roles,
-    outline: outlineSectionsForChapter(view.outline, task.chapterNumber),
+    world: view.world.map(distinct),
+    outline: outlineSectionsForChapter(view.outline, task.chapterNumber).map(distinct),
+    other: view.other.map(distinct),
   };
 }
 

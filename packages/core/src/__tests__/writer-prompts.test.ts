@@ -28,7 +28,11 @@ describe("writer system prompt scope", () => {
     expect(prompt).toContain("按下面「文风来源」取定的口吻写好读的连载网文");
     expect(prompt).toContain("这一章不跟着平");
     expect(prompt).toContain("章末停在让人想点下一章的地方");
-    expect(prompt).toContain("先让读者有个参照知道它有多难得");
+    expect(prompt).not.toContain("一个有画面的出生记忆");
+    expect(prompt).toContain("不要为了笑点临时发明旧交情或交易");
+    expect(prompt).toContain("重要结果讲清一次就往下走");
+    expect(prompt).toContain("不要让人物揉眼睛、反复确认眼前提示是否还在");
+    expect(prompt).toContain("从人物自己的反应和熟悉的日常里看出这事有多难得");
     // The base prompt serves every genre: no wording tied to one book or one kind of story.
     expect(prompt).not.toMatch(/图的是爽|这类书|灵石|修仙|苟/u);
     expect(prompt).not.toContain("不要靠加感叹号、语气词或心理描写字数来制造情绪");
@@ -45,6 +49,8 @@ describe("writer system prompt scope", () => {
     expect(prompt).toContain("继承记忆不等于已经适应新的生活");
     expect(prompt).toContain("人物的情绪和态度若有变化，让读者跟得上缘由");
     expect(prompt).toContain("真有话要说时，描写或感慨也可以写足");
+    expect(prompt).toContain("生活场景、人物心里话、普通动作和买卖往来，优先用今天仍会自然说出口的词");
+    expect(prompt).toContain("不要把所有玄幻词都强行改成现代口语");
     expect(prompt).toContain("## 章名");
   });
 

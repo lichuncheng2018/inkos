@@ -22,6 +22,8 @@ interface UpstreamRequest {
 
 type UpstreamMode =
   | "review"
+  | "timeout-once"
+  | "timeout-always"
   | "fail"
   | "malformed"
   | "fabricated-quote"
@@ -83,6 +85,20 @@ beforeEach(async () => {
     const body = JSON.parse(raw) as UpstreamRequest["body"];
     requests.push({ url: req.url ?? "", authorization: req.headers.authorization, body });
     if (gate) await gate;
+    if (req.url === "/v1/responses") {
+      const timeout = mode === "timeout-always" || (mode === "timeout-once" && requests.length === 1);
+      const events = [
+        { type: "response.output_item.added", item: { type: "message", content: [] } },
+        { type: "response.content_part.added", part: { type: "output_text", text: "" } },
+        { type: "response.output_text.delta", delta: timeout ? "{" : reviewJson() },
+        timeout
+          ? { type: "error", code: "stream_timeout", message: "Upstream response stream timed out" }
+          : { type: "response.completed", response: { status: "completed" } },
+      ];
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+      return;
+    }
     if (mode === "fail") {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: { message: "fixture model unavailable" } }));
@@ -155,11 +171,14 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function writeProjectConfig(language: "zh" | "en" = "zh", stream = true) {
+async function writeProjectConfig(language: "zh" | "en" = "zh", stream = true, apiFormat: "chat" | "responses" = "chat") {
   await writeFile(join(root, "inkos.json"), JSON.stringify({
     name: "editor-review-test",
     version: "0.1.0",
     language,
+    modelOverrides: apiFormat === "responses"
+      ? { [AGENT_ID]: { service: "custom:Fixture", model: "editor-review-model", reasoningEffort: "medium" } }
+      : undefined,
     llm: {
       defaultModel: "default-review-model",
       stream,
@@ -168,7 +187,7 @@ async function writeProjectConfig(language: "zh" | "en" = "zh", stream = true) {
           service: "custom",
           name: "Fixture",
           baseUrl: `${upstreamBase}/v1`,
-          apiFormat: "chat",
+          apiFormat,
           stream,
           models: ["default-review-model", "editor-review-model"],
         },
@@ -270,6 +289,47 @@ function latestPrompt(): string {
 }
 
 describe("signing editor review API", () => {
+  it("restarts a timed-out Responses stream and returns only the complete review", async () => {
+    await writeProjectConfig("zh", true, "responses");
+    await seedBook(BOOK_ID, [{ number: 1, title: "第一章", content: chapterContent(1) }]);
+    const app = createStudioServer({} as never, root);
+    mode = "timeout-once";
+    const response = await app.request(`/api/v1/books/${BOOK_ID}/editor-review`, { method: "POST" });
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.review.dimensions).toHaveLength(6);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.body).toEqual(requests[0]!.body);
+  });
+
+  it("stops after one retry and explains a persistent upstream timeout", async () => {
+    await writeProjectConfig("zh", true, "responses");
+    await seedBook(BOOK_ID, [{ number: 1, title: "第一章", content: chapterContent(1) }]);
+    const app = createStudioServer({} as never, root);
+    mode = "timeout-always";
+    const response = await app.request(`/api/v1/books/${BOOK_ID}/editor-review`, { method: "POST" });
+    const body = await response.json();
+    expect(response.status).toBe(502);
+    expect(body.error.message).toContain("超时");
+    expect(body.error.message).not.toContain("检查模型配置");
+    expect(requests).toHaveLength(2);
+  });
+
+  it("does not send a second review request after cancellation", async () => {
+    await writeProjectConfig("zh", true, "responses");
+    await seedBook(BOOK_ID, [{ number: 1, title: "第一章", content: chapterContent(1) }]);
+    const app = createStudioServer({} as never, root);
+    mode = "timeout-once";
+    const controller = new AbortController();
+    const pending = app.request(`/api/v1/books/${BOOK_ID}/editor-review`, { method: "POST", signal: controller.signal });
+    await expect.poll(() => requests.length).toBe(1);
+    controller.abort();
+    const response = await pending;
+    expect(response.status).toBe(499);
+    expect((await response.json()).error.code).toBe("EDITOR_REVIEW_ABORTED");
+    expect(requests).toHaveLength(1);
+  });
+
   it("reads saved chapters through the default model, reports exact scope and leaves every file untouched", async () => {
     await writeProjectConfig("zh", true);
     await seedBook(BOOK_ID, [1, 2, 3, 4, 5].map((number) => ({
@@ -392,6 +452,7 @@ describe("signing editor review API", () => {
     const failed = await app.request(`/api/v1/books/${BOOK_ID}/editor-review`, { method: "POST" });
     expect(failed.status).toBe(502);
     expect((await failed.json()).error.message).toContain("审稿");
+    expect(requests).toHaveLength(2);
 
     mode = "malformed";
     const malformed = await app.request(`/api/v1/books/${BOOK_ID}/editor-review`, { method: "POST" });

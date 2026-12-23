@@ -1,3 +1,4 @@
+import { chapterStep, retryChapterModel } from "../pipeline/chapter-steps.js";
 import { compileContext, ContextSourceRegistry } from "../harness/context-compiler.js";
 import { createBuiltInWorkProfileRegistry } from "../harness/builtin-profiles.js";
 import { createHash } from "node:crypto";
@@ -50,11 +51,15 @@ export abstract class BaseAgent {
     messages: ReadonlyArray<LLMMessage>,
     options?: { readonly temperature?: number; readonly maxTokens?: number; readonly professionalGuidance?: WorkerGuidance; readonly authorVoice?: boolean },
   ): Promise<LLMResponse> {
-    return withWorkerAgent(this.name, async () => runWorkerAgent(this.ctx.client, this.ctx.model, await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, undefined, true, options?.authorVoice), {
-      temperature:options?.temperature,maxTokens:options?.maxTokens,
-      onStreamProgress: this.ctx.onStreamProgress,
-      signal: this.ctx.signal,
-    }));
+    return withWorkerAgent(this.name, async () => {
+      const prepared = await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, undefined, true, options?.authorVoice);
+      const submit = () => runWorkerAgent(this.ctx.client, this.ctx.model, prepared, {
+        temperature:options?.temperature,maxTokens:options?.maxTokens,
+        onStreamProgress: this.ctx.onStreamProgress,
+        signal: this.ctx.signal,
+      });
+      return chapterStep([this.name, "chat", prepared, options], () => retryChapterModel(this.ctx.signal, submit));
+    });
   }
 
   protected async submitStructured<TParameters extends TSchema>(
@@ -70,20 +75,32 @@ export abstract class BaseAgent {
   ): Promise<{ readonly result: Static<TParameters>; readonly usage: LLMResponse["usage"] }> {
     let usage: LLMResponse["usage"] = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     const { skillAudience, includeAuthorRequest, authorVoice, ...generationOptions } = options ?? {};
-    const result = await withWorkerAgent(this.name, async () => runWorkerAgentTool(
-      this.ctx.client,
-      this.ctx.model,
-      await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, skillAudience, includeAuthorRequest, authorVoice),
-      resultTool,
-      {
-        ...generationOptions,
-        signal: this.ctx.signal,
-        requireToolAfterTruncation:options?.requireToolAfterTruncation,
-        recoverOutputLimit:options?.recoverOutputLimit,
-        onStreamProgress: this.ctx.onStreamProgress,
-        onUsage: (value) => { usage = value; },
-      },
-    ));
+    const result = await withWorkerAgent(this.name, async () => {
+      const prepared = await this.appendTaskSkillGuidance(messages, options?.maxTokens, options?.professionalGuidance, skillAudience, includeAuthorRequest, authorVoice);
+      const client = this.ctx.client;
+      const submit = (retryInvalid = false) => runWorkerAgentTool(
+        retryInvalid && client._piModel?.api === "openai-completions" ? { ...client, stream: false } : client,
+        this.ctx.model,
+        retryInvalid ? [...prepared, {
+          role: "user" as const,
+          content: "The previous tool arguments were invalid JSON. Call the tool with one complete JSON object matching its schema. Escape embedded quotes and line breaks. Keep all required fields.",
+        }] : prepared,
+        resultTool,
+        {
+          ...generationOptions,
+          signal: this.ctx.signal,
+          requireToolAfterTruncation:options?.requireToolAfterTruncation,
+          recoverOutputLimit:options?.recoverOutputLimit,
+          onStreamProgress: this.ctx.onStreamProgress,
+          onUsage: (value) => { usage = value; },
+        },
+      );
+      // Supporting tools populate local maps. Never replay their final index in isolation.
+      if (resultTool.supportingTools?.length || resultTool.pendingInputs) return submit();
+      return chapterStep([this.name, resultTool.name, resultTool.parameters, prepared, generationOptions],
+        () => retryChapterModel(this.ctx.signal, submit, () => submit(true)),
+        async value => resultTool.validate ? resultTool.validate(value) : value);
+    });
     return { result, usage };
   }
 
@@ -104,12 +121,20 @@ export abstract class BaseAgent {
     messages: ReadonlyArray<LLMMessage>,
     sources: ReadonlyMap<string, string>,
     tool: { name: string; label: string; description: string; normalize?: (submission: unknown) => unknown },
-    options: { temperature?: number; retryWithoutTemperature?: boolean; maxTokens: number; requireToolAfterTruncation?:boolean; recoverOutputLimit?:boolean; professionalGuidance?: WorkerGuidance; categoryRequired?: boolean; allowSourceQuotes?: boolean; requiredChecks?: ReadonlyMap<string,string>; validateObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; validateFinalObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; includeAuthorRequest?: boolean; authorVoice?: boolean },
+    options: { temperature?: number; retryWithoutTemperature?: boolean; maxTokens: number; requireToolAfterTruncation?:boolean; recoverOutputLimit?:boolean; professionalGuidance?: WorkerGuidance; categoryRequired?: boolean; allowSourceQuotes?: boolean; chapterRepairRefs?: boolean; requiredChecks?: ReadonlyMap<string,string>; validateObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; validateFinalObservations?: (observations: ReturnType<typeof resolveObservationSources>) => void; includeAuthorRequest?: boolean; authorVoice?: boolean },
   ) {
-    const { categoryRequired, allowSourceQuotes, validateObservations, validateFinalObservations, requiredChecks, ...generationOptions } = options;
+    const { categoryRequired, allowSourceQuotes, chapterRepairRefs, validateObservations, validateFinalObservations, requiredChecks, ...generationOptions } = options;
     const questions = requiredChecks ?? new Map<string,string>();
     const indexed = (categoryRequired ? ArtifactReviewIndexToolSchema : SourcedReviewIndexToolSchema).properties.observations.items;
-    const observationSchema = allowSourceQuotes ? Type.Object({
+    const observationSchema = chapterRepairRefs ? Type.Object({
+      ...indexed.properties,
+      sourceRefs: Type.Array(Type.Object({
+        ...indexed.properties.sourceRefs.items.properties,
+        purpose: Type.Optional(Type.Union([Type.Literal("repair"), Type.Literal("context"), Type.Literal("conflict")], {
+          description: "For issues, mark only the lines needing edits as repair. Use context for background and conflict for the opposing fact that contradicts the passage.",
+        })),
+      }, { additionalProperties: false })),
+    }, { additionalProperties: false }) : allowSourceQuotes ? Type.Object({
       ...indexed.properties,
       sourceRefs: Type.Array(Type.Union([
         indexed.properties.sourceRefs.items,

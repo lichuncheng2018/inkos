@@ -1,4 +1,7 @@
+import { foundationFocus } from "./story-focus.js";
 import { BaseAgent } from "./base.js";
+import { ChapterCardsSchema, VolumeArcsSchema } from "./architect-tool.js";
+import { checkStandingRules, expandFoundationVolumes } from "./foundation-plan.js";
 import type { BookConfig, FanficMode } from "../models/book.js";
 import { join } from "node:path";
 import { readdir } from "node:fs/promises";
@@ -269,6 +272,7 @@ ${reviseFrom.userFeedback || "（无）"}
     readonly language: "zh" | "en";
     readonly onOutline?: (outline: { readonly storyFrame: string; readonly volumeMap: string }) => void | Promise<void>;
   }): Promise<ArchitectOutput> {
+    const systemPrompt = [input.systemPrompt, foundationFocus(input.language === "en")].join("\n\n");
     const volumePacing = input.language === "en"
       ? `## Volume map: default pacing
 - Use these pacing suggestions where the author has left the plot or pacing open. Preserve the supplied chapter boundaries, payoffs and prose facts. Reorder assigned events only when the author requests that change.
@@ -284,9 +288,16 @@ ${reviseFrom.userFeedback || "（无）"}
 - 第一章给出第一次看得见的兑现。让主角用一次能力、作一次选择、打一次交锋或证实一个发现，读者当场见到它改变了什么。亮出能力、接下任务、开始动手都只是起点。大事按作者要求留在后面时，本章先兑现一个主角能争取到的小结果。
 - 后续事件从已改变的局面接起。让一次收获、失败、证据、机会或代价改变下一步选择，完成开篇的小闭环，并留下下一轮要解决的事。
 - 后续按短剧情推进，每段接连兑现小目标，再推向卷末的变化。前史、日常流程和重复试错合并到用得上的事件里。每章都安排看得见的推进，避免为了凑章数把一次简单结果拆成几章铺垫。`;
+    const en = input.language === "en";
+    const direct = input.targetChapters <= 3;
+    const stage = direct
+      ? (en ? "Give one section per chapter with its action and distinct outcome." : "逐章单列，每章写清行动与独有成果。")
+      : (en ? "Stage 1. Give a compact overview per volume covering the full book, turning points, ongoing threads, fixed chapter numbers and outcomes. Name each recurring character here. Detailed arcs and chapter cards follow."
+        : "第一步只交全书框架和各卷概览。每卷简明写清章次、转折、主角收获、跨卷线索和固定章次，列明常驻人物。稍后另做分卷细化和逐章安排。");
+    const budget = {maxTokens: Math.min(8192, this.ctx.client.defaults.maxTokens), recoverOutputLimit:true};
     const { result: submitted } = await this.submitStructured(
       [
-        { role: "system", content: `${input.systemPrompt}\n\n${volumePacing}` },
+        { role: "system", content: `${systemPrompt}\n\n${volumePacing}\n${stage}` },
         { role: "user", content: input.userMessage },
       ],
       {
@@ -297,23 +308,50 @@ ${reviseFrom.userFeedback || "（无）"}
           : "提交可读的故事框架与卷纲。",
         parameters: FoundationOutlineToolSchema,
         validate: outline => {
-          validateFoundationSpan(outline.volumes,input.targetChapters);
+          validateFoundationSpan(outline.volumes,input.targetChapters,1,direct ? 1 : Infinity);
           return outline;
         },
       },
-{ maxTokens: Math.min(8192, this.ctx.client.defaults.maxTokens), recoverOutputLimit:true },
+      budget,
     );
-    const outline={storyFrame:submitted.storyFrame,volumeMap:renderFoundationVolumes(submitted.volumes,input.language)};
+    const overview = renderFoundationVolumes(submitted.volumes,input.language);
+    const planMessages = (task: string, window: unknown) => [
+      {role: "system" as const, content: [systemPrompt,volumePacing,task].join("\n\n")},
+      {role: "user" as const, content: [input.userMessage,submitted.storyFrame,overview,JSON.stringify(window)].join("\n\n")},
+    ];
+    const volumes = direct ? submitted.volumes : await expandFoundationVolumes({
+      volumes:submitted.volumes, target:input.targetChapters, language:input.language, maxTokens:budget.maxTokens,
+      arcs:async (window,validate) => {
+        const task = en
+          ? "Stage 2. Plan only the requested volume window, first through last inclusive. Each contiguous arc spans 1–5 chapters. Connect previous gains, character choices and visible changes to the next arc. Assign fixed beats and outstanding promises to specific chapters. Carry parallel threads, avoid stretching one event."
+          : "第二步只细化指定卷的 first 到 last 章，首尾都含。每段连续1至5章，接住上段成果，写主角如何选择、兑现、引出下一步。固定章次、未结的账和伏笔明确到章，穿插并行主线，不能把一个结果拖成多章。";
+        return (await this.submitStructured(planMessages(task,window),{
+          name:"submit_volume_arcs",label:en?"Plan volume arcs":"细化分卷剧情",
+          description:task,parameters:VolumeArcsSchema,validate,
+        },budget)).result;
+      },
+      cards:async (window,validate) => {
+        const task = en
+          ? "Stage 3. Return one card for every chapter from first through last inclusive, in order. Other arcs are context only. Use the supplied title if assigned, without numbering. Write action and outcome as separate complete sentences. Show a concrete new gain, discovery or changed situation, not preparation or a repeat. Respect fixed beats, continuity and character knowledge. No prose."
+          : "第三步仅提交 first 至 last 的逐章章纲，含首尾，按序每章一条。其余剧情仅供衔接。保留作者指定标题，不带章号。行动与结果各用完整句子，写清这章主角做了什么、多了什么，或局面发生的具体改变。拒绝空泛铺垫、重复成果和提前透支。遵守能力、知情范围和指定章次，不写正文。";
+        return (await this.submitStructured(planMessages(task,window),{
+          name:"submit_chapter_cards",label:en?"Plan chapters":"编排逐章成果",
+          description:task,parameters:ChapterCardsSchema,validate,
+        },budget)).result;
+      },
+    });
+    const outline={storyFrame:submitted.storyFrame,volumeMap:renderFoundationVolumes(volumes,input.language)};
     await input.onOutline?.({
       storyFrame: outline.storyFrame.trim(),
       volumeMap: outline.volumeMap.trim(),
     });
-    const detailsPrompt = input.language === "en"
-      ? `${input.userMessage}\n\n<story_frame>\n${outline.storyFrame}\n</story_frame>\n\n<volume_map>\n${outline.volumeMap}\n</volume_map>\n\nComplete the readable book rules, structured rule data, and initial unresolved hooks.`
-      : `${input.userMessage}\n\n<story_frame>\n${outline.storyFrame}\n</story_frame>\n\n<volume_map>\n${outline.volumeMap}\n</volume_map>\n\n继续完成可读本书规则、结构化规则数据和初始未解伏笔。`;
+    // Downstream book-level workers need the overview, not hundreds of full cards.
+    const detailsPrompt = [input.userMessage,outline.storyFrame,overview,en
+      ? "Complete book rules, structured rules and unresolved hooks. Keep only persistent creative constraints. Exclude task instructions such as initialization only or no chapters this turn."
+      : "继续完成可读书规、结构化规则和初始未解伏笔。只保留长期创作约束。仅初始化、本次不写新章等临时任务范围不得进入书规。"].join("\n\n");
     const { result: details } = await this.submitStructured(
       [
-        { role: "system", content: input.systemPrompt },
+        { role: "system", content: systemPrompt },
         { role: "user", content: detailsPrompt },
       ],
       {
@@ -323,6 +361,7 @@ ${reviseFrom.userFeedback || "（无）"}
           ? "Submit book rules and initial unresolved hooks. Arrays and objects must be native tool arguments, never JSON strings."
           : "提交本书规则与初始未解伏笔。数组和对象必须是工具参数的原生类型，不要放入字符串。",
         parameters: FoundationDetailsToolSchema,
+        validate: checkStandingRules,
       },
       {},
     );
@@ -338,7 +377,7 @@ ${reviseFrom.userFeedback || "（无）"}
     }));
     const pendingHooks = renderHooksProjection({ hooks: initialHooks }, input.language);
 
-    const castContext=`${input.userMessage}\n\n${outline.storyFrame}\n\n${outline.volumeMap}\n\n${details.bookRules}`;
+    const castContext=`${input.userMessage}\n\n${outline.storyFrame}\n\n${overview}\n\n${details.bookRules}`;
     const {result:cast} = await this.submitStructured([
       {role:"system",content:input.language==="en"
         ? "List the author's named cast with their major/minor roles, including characters with defined later arcs. Include named characters central to the opening or main plot. Do not invent names for unnamed groups."
@@ -349,7 +388,7 @@ ${reviseFrom.userFeedback || "（无）"}
     const {result:cards} = await this.submitStructured([
       // Character facts and author constraints may be absent from the generated
       // outline. Keep their original authority through this writing stage.
-      {role:"system",content:input.systemPrompt},
+      {role:"system",content:systemPrompt},
       {role:"system",content:input.language==="en"
         ? "Write concise book-level character cards using the supplied setting. Preserve personality, long-term goals, defining abilities and limits, relationships, knowledge, and any fixed entry or growth milestones. Distinguish the opening state from later developments. Do not reduce a card to duties in the opening scene."
         : "按设定写全书角色卡，简洁保留性格、长期目标、关键能力及边界、关系、知情范围和已定的登场或成长节点。区分开局状态和未来计划，不把角色卡写成首场戏的任务单。"},

@@ -1,5 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { chatCompletion, createLLMClient, PipelineRunner, type BookConfig, type LLMClient, type LLMMessage, type ProjectConfig } from "@actalk/inkos-core";
 
 import {
@@ -115,6 +116,10 @@ function modelFailedMessage(language: "zh" | "en"): string {
   return language === "en"
     ? "The review model did not return a usable report. Check the model configuration and try again."
     : "审稿模型没有返回可用的审稿报告。请检查模型配置后重试。";
+}
+
+function isReviewStreamTimeout(error: unknown): boolean {
+  return error instanceof Error && /\bstream_timeout\b|upstream response stream timed out/i.test(error.message);
 }
 
 function invalidOutputMessage(language: "zh" | "en"): string {
@@ -551,17 +556,28 @@ export async function runSigningEditorReview(input: {
   }
   const { prompt, scope } = buildPromptChapters(chapters);
   const messages = buildMessages({ language: input.language, book: input.book, promptChapters: prompt, scope });
+  const requestReview = () => chatCompletion(input.runtime.client, input.runtime.model, messages, {
+    maxTokens: Math.min(MAX_OUTPUT_TOKENS, input.runtime.client.defaults.maxTokens),
+    retry: false,
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
   let raw: string;
   try {
-    const response = await chatCompletion(input.runtime.client, input.runtime.model, messages, {
-      maxTokens: Math.min(MAX_OUTPUT_TOKENS, input.runtime.client.defaults.maxTokens),
-      retry: false,
-      ...(input.signal ? { signal: input.signal } : {}),
+    const response = await requestReview().catch(async (error: unknown) => {
+      if (input.signal?.aborted || !isReviewStreamTimeout(error)) throw error;
+      // Restart once with the original prompt. A partial JSON report cannot be resumed.
+      await delay(800, undefined, { signal: input.signal });
+      return requestReview();
     });
     raw = response.content;
   } catch (error) {
     if (input.signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
       throw new EditorReviewError(499, "EDITOR_REVIEW_ABORTED", input.language === "en" ? "Review cancelled." : "已取消审稿。");
+    }
+    if (isReviewStreamTimeout(error)) {
+      throw new EditorReviewError(502, "EDITOR_REVIEW_MODEL_FAILED", input.language === "en"
+        ? "The review service timed out again after one automatic retry. Please try again later."
+        : "审稿服务响应超时，自动重试一次后仍未收到完整报告。请稍后再试。");
     }
     const detail = error instanceof Error ? error.message : String(error);
     throw new EditorReviewError(502, "EDITOR_REVIEW_MODEL_FAILED", modelFailedMessage(input.language) + (detail ? " " + detail : ""));

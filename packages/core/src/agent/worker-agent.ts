@@ -472,6 +472,8 @@ export async function runWorkerAgentTool<TParameters extends TSchema>(
           // The host requires a typed result; transport uses default tool
           // selection and gives bounded feedback when that result is missing.
           toolChoice: "required" as const,
+          responsesToolChoice: ["submit_chapter_review", "submit_production_plan", "submit_event_citations"].includes(resultTool.name)
+            ? "on-missing" as const : undefined,
           onPayload: (payload: unknown) => {
             const body = payload && typeof payload === "object" ? { ...client.defaults.extra, ...payload } : payload;
             return applyReasoningEffort(withResponsesPrefix(body, promptCacheKey), client.apiFormat, model.id, client.reasoningEffort);

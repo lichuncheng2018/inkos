@@ -14,6 +14,7 @@ import { StateValidatorAgent } from "../agents/state-validator.js";
 import { WriterAgent, type WriteChapterOutput } from "../agents/writer.js";
 import { createLLMClient } from "../llm/provider.js";
 import { PipelineRunner } from "../pipeline/runner.js";
+import { chapterRevisionCandidate } from "../pipeline/chapter-revision-candidate.js";
 import { savePersistedPlan } from "../pipeline/persisted-governed-plan.js";
 import { createInitialRuntimeState } from "../state/runtime-state-store.js";
 import { StateManager } from "../state/manager.js";
@@ -29,9 +30,7 @@ vi.mock("../utils/proxy-fetch.js", () => ({ fetchWithProxy: vi.fn() }));
 const roots: string[] = [];
 
 beforeEach(() => {
-  vi.spyOn(ReviserAgent.prototype, "polishChapter").mockImplementation(async ({ content }) => ({
-    revisedContent: content, wordCount: content.length,
-  }));
+  vi.spyOn(ReviserAgent.prototype, "polishChapter").mockRejectedValue(new Error("Unexpected automatic whole-chapter polish"));
 });
 
 async function createRunnerWork(options: { readonly persistedPlan?: boolean; readonly target?: number } = {}) {
@@ -94,14 +93,8 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "cleanup-drif
   };
   const deslopContent = "Before checking the name, Mara signs the receipt.\n\nThe clerk seals it.";
   const laterChapter = "The clerk pays Mara the balance and licenses the receipt system to ten other shops.";
-  const needsPolish = ["failed", "empty", "cleanup-drift"].includes(deslopStatus);
-  const savedContent = deslopStatus === "completed" || needsPolish ? deslopContent : draft.content;
-  vi.mocked(ReviserAgent.prototype.polishChapter).mockImplementation(async ({ content, findings }) => {
-    order.push("polish");
-    expect(content).toBe(deslopStatus === "completed" ? deslopContent : draft.content);
-    expect(findings.some(item => item.assessment === "issue")).toBe(needsPolish);
-    return { revisedContent: savedContent, wordCount: 12 };
-  });
+  const needsRepair = ["failed", "empty", "cleanup-drift"].includes(deslopStatus);
+  const savedContent = deslopStatus === "completed" || needsRepair ? deslopContent : draft.content;
   const offPlan = {
     code: "chapter-plan-deviation", category: "quality" as const, assessment: "issue" as const,
     summary: "The receipt must be signed here. The balance and licenses belong to the following chapter.",
@@ -147,14 +140,18 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "cleanup-drif
   const reader = vi.spyOn(ReaderSimulatorAgent.prototype, "simulateChapter")
     .mockRejectedValue(new Error("optional reader offline"));
   const revise = vi.spyOn(ReviserAgent.prototype, "reviseChapter").mockImplementation(async function (this: ReviserAgent, ...args) {
-    if (!args[6]?.contextPackage.selectedContext.some((entry) => entry.source === "pipeline:semantic-prose-cleanup")) {
-      throw new Error("unexpected automatic revision outside the cleanup path");
-    }
-    order.push("deslop");
     expect(args[1]).toBe(draft.content);
     expect(args[2]).toBe(1);
     expect(args[5]).toBe("Mystery");
     expect(args[4]).toBe("spot-fix");
+    if (args[6]?.targetLines) {
+      order.push("repair");
+      expect(args[3]).toEqual([expect.objectContaining(sceneFinding)]);
+      expect(args[6].targetLines).toEqual([{ startLine: 1, endLine: 1 }]);
+      expect(args[6].maxRangeShare).toBe(0.5);
+      return { revisedContent: deslopContent, wordCount: 12 };
+    }
+    order.push("deslop");
     expect(args[3]).toEqual([{ ...sceneFinding, evidence: [citedSpan] }]);
     expect(args[6]?.revisionPlan?.targetLines).toEqual([{ startLine: 1, endLine: 1 }]);
     expect(args[6]).toMatchObject({ language: "en", chapterTitle: draft.title, proseChannel: "text" });
@@ -215,6 +212,7 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "cleanup-drif
   }
   const [result] = await writing;
   expect(result?.title).toBe(draft.title);
+  expect(ReviserAgent.prototype.polishChapter).not.toHaveBeenCalled();
   const cleanupChanged = deslopStatus === "completed" || deslopStatus === "cleanup-drift";
   expect(onStage.mock.calls).toEqual([
     [1, "prepare", "running"], [1, "prepare", "completed"],
@@ -223,9 +221,7 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "cleanup-drif
     ...(deslopStatus === "draft-drift" ? [[1, "draft-revision", "running"], [1, "draft-revision", "completed"]] as const : []),
     [1, "review", "completed"],
     [1, "cleanup", "running"], [1, "cleanup", cleanupChanged ? "completed" : hasSceneFinding ? "unavailable" : "unchanged"],
-    ...(cleanupChanged ? [[1, "final-check", "running"], [1, "final-check", deslopStatus === "cleanup-drift" ? "reverted" : "completed"]] as const : []),
-    [1, "polish", "running"], [1, "polish", needsPolish ? "completed" : "unchanged"],
-    [1, "polish-check", "running"], [1, "polish-check", "completed"],
+    [1, "final-check", "running"], [1, "final-check", deslopStatus === "cleanup-drift" ? "reverted" : "completed"],
     [1, "save", "running"], [1, "save", "completed"],
   ]);
   expect(onChapterComplete).toHaveBeenCalledWith(result, 1, 1);
@@ -235,18 +231,19 @@ it.each(["completed", "failed", "empty", "aborted", "draft-drift", "cleanup-drif
     ...(deslopStatus === "draft-drift" ? ["writer", "audit"] : []),
     "writer", "audit", ...(hasSceneFinding ? ["deslop"] : []),
     ...(cleanupChanged ? ["audit"] : []),
-    "polish", ...(needsPolish ? ["audit"] : []),
-    ...(deslopStatus === "completed" || needsPolish ? ["settle"] : []),
+    ...(needsRepair ? ["repair", "audit"] : []),
+    ...(deslopStatus === "completed" || needsRepair ? ["settle"] : []),
     "validator",
   ]);
-  expect(reader).toHaveBeenCalledOnce();
-  expect(revise).toHaveBeenCalledTimes(hasSceneFinding ? 1 : 0);
+  expect(reader).toHaveBeenCalledTimes(2);
+  expect(reader.mock.calls[1]![0].chapterContent).toBe(savedContent);
+  expect(revise).toHaveBeenCalledTimes(needsRepair ? 2 : hasSceneFinding ? 1 : 0);
   expect(validate).toHaveBeenCalledTimes(1);
   const cleanupUsageRecorded = hasSceneFinding && deslopStatus !== "failed";
   const usage = {
-    promptTokens: 5 + (cleanupUsageRecorded ? 2 : 0) + (cleanupChanged ? 4 : 0) + (needsPolish ? 4 : 0) + (deslopStatus === "draft-drift" ? 5 : 0),
-    completionTokens: 7 + (cleanupUsageRecorded ? 3 : 0) + (cleanupChanged ? 5 : 0) + (needsPolish ? 5 : 0) + (deslopStatus === "draft-drift" ? 7 : 0),
-    totalTokens: 12 + (cleanupUsageRecorded ? 5 : 0) + (cleanupChanged ? 9 : 0) + (needsPolish ? 9 : 0) + (deslopStatus === "draft-drift" ? 12 : 0),
+    promptTokens: 5 + (cleanupUsageRecorded ? 2 : 0) + (cleanupChanged ? 4 : 0) + (needsRepair ? 4 : 0) + (deslopStatus === "draft-drift" ? 5 : 0),
+    completionTokens: 7 + (cleanupUsageRecorded ? 3 : 0) + (cleanupChanged ? 5 : 0) + (needsRepair ? 5 : 0) + (deslopStatus === "draft-drift" ? 7 : 0),
+    totalTokens: 12 + (cleanupUsageRecorded ? 5 : 0) + (cleanupChanged ? 9 : 0) + (needsRepair ? 9 : 0) + (deslopStatus === "draft-drift" ? 12 : 0),
   };
   expect(result?.tokenUsage).toEqual(usage);
   expect(result?.review.observations).not.toContainEqual(expect.objectContaining({ code: "unclear-choice" }));
@@ -513,34 +510,68 @@ it.each([true, false])("replans a structural chapter once and gates persistence 
   expect(await readFile(join(bookDir, "story/runtime/chapter-0001.plan.json"), "utf8")).toContain("conceals the duplicate");
 });
 
-it("resumes an ordinary polished draft after review fails without invoking the writer again", async () => {
-  const { root, id } = await createRunnerWork({ persistedPlan: true });
+it("checks a length-corrected draft without running another edit or repeating the review", async () => {
+  const { root, id, state } = await createRunnerWork({ persistedPlan: true });
+  const draft = { ...chapterOutput(1), draftRepairApplied: true };
+  vi.spyOn(WriterAgent.prototype, "writeChapter").mockResolvedValue(draft);
+  const revise = vi.spyOn(ReviserAgent.prototype, "reviseChapter");
+  const audit = vi.spyOn(ContinuityAuditor.prototype, "auditChapter").mockImplementation(async (_, content) => ({
+    summary: "Reviewed.", reviewedContentHash: chapterReviewContentHash(content, 1), observations: [],
+  }));
+  quietReaderAndState();
+  const onStage = vi.fn();
+  const [result] = await fixturePipeline(root).writeChapters(id, 1, { onStage });
+  expect(onStage).toHaveBeenCalledWith(1, "cleanup", "unchanged");
+  expect(onStage).toHaveBeenCalledWith(1, "final-check", "completed");
+  expect(audit).toHaveBeenCalledOnce();
+  expect(ReaderSimulatorAgent.prototype.simulateChapter).toHaveBeenCalledOnce();
+  expect(revise).not.toHaveBeenCalled();
+  expect(ReviserAgent.prototype.polishChapter).not.toHaveBeenCalled();
+  expect(result?.revisionApplied).toBe(true);
+  expect(result?.review.reviewedContentHash).toBe(chapterReviewContentHash(draft.content, 1));
+  expect(await state.loadChapterIndex(id)).toHaveLength(1);
+});
+
+async function saveLegacyEditorialDraft(root: string, id: string, content: string) {
+  const draft = chapterOutput(1);
+  const candidate = await chapterRevisionCandidate({
+    projectRoot: root, bookId: id, chapterNumber: 1, source: "previous plan", authorRequest: "", writing: true,
+    lengthSpec: { target: 10, countingMode: "en_words", minChapterLength: 1, maxChapterLength: 30 },
+  });
+  await candidate.saveEditorial(content, draft.title, {
+    writerCount: draft.wordCount, revisionApplied: true, followUp: false, prior: [], polishComparison: draft.content,
+  });
+}
+
+it("retries a legacy editorial draft after review fails without writing or polishing it again", async () => {
+  const { root, id, state } = await createRunnerWork({ persistedPlan: true });
   const draft = chapterOutput(1);
   const edited = draft.content + " She pockets the key.";
-  const writer = vi.spyOn(WriterAgent.prototype, "writeChapter").mockResolvedValue(draft);
-  const editor = vi.mocked(ReviserAgent.prototype.polishChapter).mockResolvedValue({ revisedContent: edited, wordCount: 12 });
-  let offline = true;
-  vi.spyOn(ContinuityAuditor.prototype, "auditChapter").mockImplementation(async (_, content) => {
-    if (content === edited && offline) throw new Error("offline");
-    return { summary: "Reviewed.", reviewedContentHash: chapterReviewContentHash(content, 1), observations: [] };
-  });
+  await saveLegacyEditorialDraft(root, id, edited);
+  const writer = vi.spyOn(WriterAgent.prototype, "writeChapter");
+  const audit = vi.spyOn(ContinuityAuditor.prototype, "auditChapter")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ summary: "Reviewed.", reviewedContentHash: chapterReviewContentHash(edited, 1), observations: [] });
   quietReaderAndState();
   const settle = vi.spyOn(WriterAgent.prototype, "settleChapterState").mockResolvedValue({ ...draft, content: edited });
   await expect(fixturePipeline(root).writeChapters(id, 1)).rejects.toMatchObject({ code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE" });
-  offline = false;
-  const [result] = await fixturePipeline(root).writeChapters(id, 1);
-  expect(editor).toHaveBeenCalledOnce();
-  expect(writer).toHaveBeenCalledOnce();
+  expect(await state.loadChapterIndex(id)).toEqual([]);
+  const onStage = vi.fn();
+  const [result] = await fixturePipeline(root).writeChapters(id, 1, { onStage });
+  expect(onStage).toHaveBeenCalledWith(1, "final-check", "completed");
+  expect(audit.mock.calls.map(([, content]) => content)).toEqual([edited, edited]);
+  expect(ReviserAgent.prototype.polishChapter).not.toHaveBeenCalled();
+  expect(writer).not.toHaveBeenCalled();
   expect(settle.mock.calls[0]![0].content).toBe(edited);
   expect(result?.review.reviewedContentHash).toBe(chapterReviewContentHash(edited, 1));
 });
 
-it("does not save an ordinary chapter when editorial polish introduces a persistent plan deviation", async () => {
+it("does not publish a legacy editorial draft that still deviates from the plan", async () => {
   const { root, id, state } = await createRunnerWork({ persistedPlan: true });
   const draft = chapterOutput(1);
   const changed = draft.content + " The clerk pays her early.";
-  vi.spyOn(WriterAgent.prototype, "writeChapter").mockResolvedValue(draft);
-  vi.mocked(ReviserAgent.prototype.polishChapter).mockResolvedValue({ revisedContent: changed, wordCount: 9 });
+  await saveLegacyEditorialDraft(root, id, changed);
+  const writer = vi.spyOn(WriterAgent.prototype, "writeChapter");
   vi.spyOn(ContinuityAuditor.prototype, "auditChapter").mockImplementation(async (_dir, content) => ({
     summary: "Reviewed.", reviewedContentHash: chapterReviewContentHash(content, 1),
     observations: content === changed ? [structureFinding("chapter-plan-deviation", changed)] : [],
@@ -549,6 +580,8 @@ it("does not save an ordinary chapter when editorial polish introduces a persist
   await expect(fixturePipeline(root).writeChapters(id, 1)).rejects.toMatchObject({
     code: "CHAPTER_QUALITY_UNRESOLVED", candidatePreserved: true, pauseProduction: true,
   });
+  expect(writer).not.toHaveBeenCalled();
+  expect(ReviserAgent.prototype.polishChapter).not.toHaveBeenCalled();
   expect(await state.loadChapterIndex(id)).toEqual([]);
   expect(StateValidatorAgent.prototype.validate).not.toHaveBeenCalled();
 });
@@ -654,8 +687,7 @@ function quietReaderAndState() {
   vi.spyOn(StateValidatorAgent.prototype, "validate").mockResolvedValue({ consistent: true, reconciliationRequired: false, observations: [] });
 }
 
-it("cleans only cited paragraphs and keeps the xuanhuan voice through both revision paths", async () => {
-  vi.mocked(ReviserAgent.prototype.polishChapter).mockRestore();
+it.each(["anti-detect", "polish"] as const)("cleans only cited paragraphs and keeps the xuanhuan voice through manual %s", async (mode) => {
   const root = await mkdtemp(join(tmpdir(), "inkos-xuanhuan-cleanup-"));
   roots.push(root);
   const id = "cultivation";
@@ -730,11 +762,11 @@ it("cleans only cited paragraphs and keeps the xuanhuan voice through both revis
     { startLine: 3, endLine: 3 }, { startLine: 9, endLine: 9 },
   ]);
   expect(revise.mock.calls[0]?.[6]?.cleanupQuotes).toEqual([unclear, recap]);
-  await pipeline.reviseDraft(id, 1, "anti-detect");
+  expect(requests.map(request => request.model)).toEqual(["repair-fixture"]);
+  await pipeline.reviseDraft(id, 1, mode, mode === "polish" ? "润色本章，保留情节和人物口吻。" : undefined);
   expect(revise).toHaveBeenCalledTimes(2);
-  expect(requests).toHaveLength(3);
-  expect(requests.map(request => request.model)).toEqual(["repair-fixture", "editor-fixture", "repair-fixture"]);
-  expect(requests[1]!.messages.map(message => message.content).join("\n")).toContain("网文精修编辑");
+  expect(revise.mock.calls[1]?.[4]).toBe(mode);
+  expect(requests.map(request => request.model)).toEqual(["repair-fixture", "repair-fixture"]);
   for (const request of requests) {
     expect(request.tools ?? []).toHaveLength(0);
     const input = request.messages.map(message => message.content).join("\n");
@@ -786,6 +818,21 @@ it("skips composer, reviser and writes when a standalone reader pass finds nothi
   expect(auditor).not.toHaveBeenCalled();
   expect(await listChapterVersions(bookDir, 1)).toEqual([]);
   expect(await readFile(join(bookDir, "chapters", "0001_The_Receipt.md"), "utf8")).toContain(content);
+});
+
+it.each(["spot-fix","polish"] as const)("does not adopt a too-long %s over an existing chapter",async mode=>{
+  const {root,id,state,bookDir}=await createRunnerWork();
+  const title="The Receipt", now=new Date().toISOString();
+  const original=renderChapterDocument(1,title,"Mara finds the receipt.","en");
+  const path=join(bookDir,"chapters","0001_The Receipt.md");
+  await mkdir(join(bookDir,"chapters"),{recursive:true});
+  await writeFile(path,original);
+  await state.saveChapterIndex(id,[{number:1,title,wordCount:4,createdAt:now,updatedAt:now,observations:[],provenance:"generated"}]);
+  const revise=vi.spyOn(ReviserAgent.prototype,"reviseChapter").mockResolvedValue({revisedContent:"word ".repeat(31),wordCount:4});
+  await expect(fixturePipeline(root).reviseDraft(id,1,mode,"Clarify the receipt.")).rejects.toMatchObject({code:"CHAPTER_LENGTH_OUT_OF_RANGE"});
+  expect(revise.mock.calls[0]![6]?.keepNearestLength).toBe(false);
+  expect(await readFile(path,"utf8")).toBe(original);
+  expect(await listChapterVersions(bookDir,1)).toEqual([]);
 });
 
 it("repairs only the passage cited by a standalone reader pass", async () => {

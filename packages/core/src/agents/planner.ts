@@ -26,11 +26,45 @@ import {
 } from "./planner-prompts.js";
 import { ComposerAgent } from "./composer.js";
 import type { ChapterPlanCapacityGuidance, ChapterPlanReviewResult } from "./chapter-plan-reviewer.js";
+import { longformPromptContract } from "./longform-prompt-contract.js";
 
 /** Sources the reconciliation request already carries as its own fields: the memo, the locked rules,
  * the story frame and the structured open hooks. */
 const RECONCILE_SUPPLIED_SOURCES = /^(?:runtime\/chapter_memo$|story\/book_rules\.md(?:#|$)|story\/outline\/story_frame\.md(?:#|$)|story\/pending_hooks\.md#)/u;
 const EVENT_QUOTE_LIMIT = 600;
+const quoteSize = (quote: string) => quote.replace(/\s+/gu, "").length;
+
+// A broad citation may include the whole setup. Keep its ending only when
+// a concrete result uniquely anchors it and no shared phrase is lost.
+function narrowResultQuote(event: string, quote: string): string | undefined {
+  const lines = quote.split("\n");
+  let start = lines.length, size = 0;
+  while (start > 0) {
+    size += quoteSize(lines[start - 1]!);
+    if (size > EVENT_QUOTE_LIMIT) break;
+    start--;
+  }
+  while (start < lines.length && !lines[start]!.trim()) start++;
+  const suffix = lines.slice(start).join("\n");
+  if (!suffix.trim()) return undefined;
+
+  const outcome = event.split(/[，。；！？]/u).filter(Boolean).slice(-2).join("，");
+  const quantity = /(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)[张名位份枚块件笔台单本次人元股万亿]/gu;
+  const amounts = outcome.match(quantity);
+  const cited = quote.match(quantity) ?? [];
+  const kept = new Set(suffix.match(quantity) ?? []);
+  if (!amounts?.length || amounts.some(amount => !kept.has(amount) || cited.filter(item => item === amount).length !== 1)) return undefined;
+
+  // Check overlapping phrases as well as identifiers and numeric values.
+  const anchors = new Set<string>();
+  for (const match of event.matchAll(/(?=(\p{Script=Han}{3}))|([a-zA-Z0-9]+(?:\.\d+)?)/gu)) {
+    const term = match[1] ?? match[2]!;
+    if (!quote.includes(term)) continue;
+    if (!suffix.includes(term)) return undefined;
+    if (match[1]) anchors.add(term);
+  }
+  return anchors.size >= 2 ? suffix : undefined;
+}
 
 /** The governed context for production-plan reconciliation, without copies of its other inputs or selection metadata. */
 export function reconciliationContext(context: ContextPackage): ReadonlyArray<{ readonly source: string; readonly excerpt: string }> {
@@ -239,8 +273,14 @@ export class PlannerAgent extends BaseAgent {
     const knownHookIds = new Set(openHooks.map(hook => hook.hookId));
     const source = "chapter-" + input.chapterNumber;
     const { content, context, ...reference } = input;
+    const sources = new Map([[source, content]]);
+    const quotesFor = (events: readonly { startLine: number; endLine: number; event: string }[]) =>
+      resolveObservationSources(events.map(({ event, startLine, endLine }) => ({
+        code: "completed-event", summary: event, evidence: [], sourceRefs: [{ sourceId: source, startLine, endLine }],
+      })), sources).map(item => item.sourceRefs[0]!.quote);
+    let quotes: string[] = [];
     const { result, usage } = await this.submitStructured([
-      { role: "system", content: "Reconcile the remaining story stage after this chapter. Accepted prose is the factual boundary. Identify consequential events now complete, including those pulled forward from future assignments, and cite numbered lines from the chapter. Supply the actual in-story time when it is known. Work from the accepted stage and original outline seeds. Carry forward pending consequences and explicit timing, locked rules and story direction. Revise any part of the unwritten stage that depends on changed facts, add useful new consequences, and remove completed events from future work. Record the dramatic turn as it happened, including the pressure, choice, consequence and any question genuinely left alive. Build the next chapter around a consequence or another character’s objective that can produce a new choice. If a similar activity recurs, change what drives the scene. A new skill can alter an ongoing action without requiring a scene arranged to test it. Update the planned payoff of existing pending hooks when the new story makes its old event or chapter assignment stale. Preserve their established facts and explicitly locked anchors. Mark projected developments as plans; never give characters knowledge, resources or abilities they have not earned." },
+      { role: "system", content: `${longformPromptContract("planner", "zh")}\n\nCarry forward the consequences of the central choice. Avoid unrelated showcases and obsolete work that existing capabilities can already handle. Reconcile the remaining story stage after this chapter. Accepted prose is the factual boundary. Identify consequential events now complete, including those pulled forward from future assignments, and cite numbered lines from the chapter. Supply the actual in-story time when it is known. Work from the accepted stage and original outline seeds. Carry forward pending consequences and explicit timing, locked rules and story direction. Revise any part of the unwritten stage that depends on changed facts, add useful new consequences, and remove completed events from future work. Record the dramatic turn as it happened, including the pressure, choice, consequence and any question genuinely left alive. Build the next chapter around a consequence or another character’s objective that can produce a new choice. If a similar activity recurs, change what drives the scene. A new skill can alter an ongoing action without requiring a scene arranged to test it. Update the planned payoff of existing pending hooks when the new story makes its old event or chapter assignment stale. Preserve their established facts and explicitly locked anchors. Mark projected developments as plans; never give characters knowledge, resources or abilities they have not earned.` },
       { role: "user", content: JSON.stringify({ ...reference, context: reconciliationContext(context), pendingHooks: openHooks, numberedChapter: numberReviewSource(content) }) },
     ], {
       name: "submit_production_plan", label: "Reconcile the unwritten story",
@@ -267,31 +307,66 @@ export class PlannerAgent extends BaseAgent {
         if (ids.some(id => !knownHookIds.has(id)) || new Set(ids).size !== ids.length) {
           throw new Error("Future hook updates require distinct existing pending hook IDs.");
         }
-        const evidence = plan.completed.map(({ event, startLine, endLine }) => ({
-          code: "completed-event", summary: event, evidence: [], sourceRefs: [{ sourceId: source, startLine, endLine }],
-        }));
-        const excerpts = resolveObservationSources(evidence, new Map([[source, content]]));
-        // Count prose independently of paragraph spacing, but persist the exact source.
-        const oversized = excerpts.flatMap((item, index) => {
-          const size = item.sourceRefs[0]!.quote.replace(/\s+/gu, "").length;
-          const { startLine, endLine } = plan.completed[index]!;
-          return size > EVENT_QUOTE_LIMIT ? [`completed[${index}] lines ${startLine}-${endLine}: ${size}`] : [];
-        });
-        if (oversized.length) throw new Error(
-          `${oversized.join(", ")} non-whitespace characters (maximum ${EVENT_QUOTE_LIMIT} per event). Narrow those startLine/endLine ranges to the lines proving the result. Resubmit the complete plan with all other fields unchanged.`,
-        );
+        quotes = quotesFor(plan.completed);
         return plan;
       },
     // A reasoning model spends part of this budget before it writes the tool call, and a full
     // remaining stage alone may approach 5000 characters; recover a truncated call with a larger budget.
     }, { professionalGuidance: false, maxTokens: Math.min(16_384, this.ctx.client.defaults.maxTokens), recoverOutputLimit: true });
-    const sources = new Map([[source, content]]);
-    const completed = result.completed.map(({ startLine, endLine, ...event }) => {
-      const [excerpt] = resolveObservationSources([{ code: "completed-event", summary: event.event, evidence: [],
-        sourceRefs: [{ sourceId: source, startLine, endLine }] }], sources);
-      return { ...event, quote: excerpt!.sourceRefs[0]!.quote };
+
+    const completed = result.completed.map(({ startLine, endLine, ...event }, index) => {
+      const quote = quotes[index]!;
+      const narrowed = quoteSize(quote) > EVENT_QUOTE_LIMIT ? narrowResultQuote(event.event, quote) : undefined;
+      return { ...event, quote: narrowed ?? quote };
     });
-    return { plan: { ...result, completed, origin: "model-proposal", contentHash: chapterReviewContentHash(content, input.chapterNumber) }, usage };
+    // Keep the proposal local. A citation correction needs only the chapter and
+    // affected events, never a second generation of the entire remaining stage.
+    const oversized = completed.flatMap(({ quote, event }, index) => {
+      const size = quoteSize(quote);
+      const { startLine, endLine } = result.completed[index]!;
+      return size > EVENT_QUOTE_LIMIT ? [{ index, event, startLine, endLine, size }] : [];
+    });
+    let totalUsage = usage;
+    if (oversized.length) {
+      const repair = await this.submitStructured([
+        { role: "system", content: `Narrow each listed event citation to the shortest numbered passage proving the result, usually one to three lines within its original range. Maximum ${EVENT_QUOTE_LIMIT} non-whitespace characters per citation. Return only the listed indices and their corrected line numbers.` },
+        { role: "user", content: JSON.stringify({ oversized, numberedChapter: numberReviewSource(content) }) },
+      ], {
+        name: "submit_event_citations", label: "Correct event citations",
+        description: "Submit one shorter citation per listed event using its original index.",
+        parameters: Type.Object({
+          ranges: Type.Array(Type.Object({
+            index: Type.Integer({ minimum: 0 }), startLine: Type.Integer({ minimum: 1 }), endLine: Type.Integer({ minimum: 1 }),
+          }, { additionalProperties: false }), { minItems: oversized.length, maxItems: oversized.length }),
+        }, { additionalProperties: false }),
+        validate: patch => {
+          const pending = new Map(oversized.map(item => [item.index, item]));
+          const replacements = new Map<number, string>();
+          for (const range of patch.ranges) {
+            const original = pending.get(range.index);
+            if (!original || range.startLine < original.startLine || range.endLine > original.endLine) {
+              throw new Error("Use each listed index once and stay inside its original line range.");
+            }
+            const quote = quotesFor([{ ...range, event: original.event }])[0]!;
+            const size = quoteSize(quote);
+            if (size > EVENT_QUOTE_LIMIT) throw new Error(
+              `completed[${range.index}] lines ${range.startLine}-${range.endLine}: ${size} non-whitespace characters (maximum ${EVENT_QUOTE_LIMIT} per event). Select fewer lines.`,
+            );
+            pending.delete(range.index);
+            replacements.set(range.index, quote);
+          }
+          if (pending.size) throw new Error("Submit every listed citation.");
+          for (const [index, quote] of replacements) completed[index]!.quote = quote;
+          return patch;
+        },
+      }, { professionalGuidance: false, includeAuthorRequest: false, maxTokens: Math.min(4096, this.ctx.client.defaults.maxTokens), recoverOutputLimit: true });
+      totalUsage = {
+        promptTokens: usage.promptTokens + repair.usage.promptTokens,
+        completionTokens: usage.completionTokens + repair.usage.completionTokens,
+        totalTokens: usage.totalTokens + repair.usage.totalTokens,
+      };
+    }
+    return { plan: { ...result, completed, origin: "model-proposal", contentHash: chapterReviewContentHash(content, input.chapterNumber) }, usage: totalUsage };
   }
 
   /** Compile the governed context into a typed semantic chapter memo. */

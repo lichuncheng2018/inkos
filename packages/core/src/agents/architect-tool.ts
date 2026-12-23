@@ -1,29 +1,38 @@
 import { Type, type Static } from "@sinclair/typebox";
 
-const PlannedVolume = Type.Object({
-  title: Type.String({minLength:1,pattern:"\\S"}),
-  sections: Type.Array(Type.Object({
+const Section = Type.Object({
     firstChapter: Type.Integer({minimum:1}),
     lastChapter: Type.Integer({minimum:1}),
     heading: Type.Optional(Type.String({minLength:1,pattern:"\\S"})),
     direction: Type.String({minLength:1,pattern:"\\S",description:"A brief, readable plan for the selected chapter or span."}),
-  }, {additionalProperties:false}), {minItems:1}),
+}, {additionalProperties:false});
+
+const PlannedVolume = Type.Object({
+  title: Type.String({minLength:1,pattern:"\\S",description:"Title without a volume number."}),
+  sections: Type.Array(Section, {minItems:1}),
 }, {additionalProperties:false});
 
 export const FoundationOutlineToolSchema = Type.Object({
   storyFrame: Type.String({minLength:1,pattern:"\\S",description:"Concise readable foundation: premise, central conflict, motives, constraints and causal resolution."}),
-  volumes: Type.Array(PlannedVolume,{minItems:1,description:"All requested volumes in reading order. Cover the entire target span. Use one section per chapter for a requested chapter-by-chapter plan; broader consecutive spans are appropriate for a volume-level plan."}),
+  volumes: Type.Array(PlannedVolume,{minItems:1,description:"Ordered, contiguous overview of all volumes. Use concise spans for the macro plan. Detailed chapter cards follow separately."}),
 }, {additionalProperties:false});
 
-type Volume = Static<typeof PlannedVolume>;
+export type Volume = Static<typeof PlannedVolume> & {summary?: string};
+export const VolumeArcsSchema = Type.Object({arcs:Type.Array(Section,{minItems:1})},{additionalProperties:false});
+const Line = Type.String({minLength:1,pattern:"^[^\\r\\n]*\\S[^\\r\\n]*$"});
+export const ChapterCardsSchema = Type.Object({
+  chapters: Type.Array(Type.Object({
+    chapter: Type.Integer({minimum:1}), title:Line, action:Line, outcome:Line,
+  },{additionalProperties:false}),{minItems:1}),
+},{additionalProperties:false});
 
-export function validateFoundationSpan(volumes:readonly Volume[],targetChapters:number) {
-  let next=1;
+export function validateFoundationSpan(volumes:readonly Volume[],targetChapters:number,first=1,maxSpan=Infinity) {
+  let next=first;
   for(const volume of volumes) {
     for(const section of volume.sections) {
-      if(section.firstChapter!==next || section.lastChapter<section.firstChapter || section.lastChapter>targetChapters) {
+      if(section.firstChapter!==next || section.lastChapter<section.firstChapter || section.lastChapter>targetChapters || section.lastChapter-next+1>maxSpan) {
         const gap={code:'FOUNDATION_OUTLINE_RANGE_INVALID',expectedFirst:next,firstChapter:section.firstChapter,
-          lastChapter:section.lastChapter,targetChapters};
+          lastChapter:section.lastChapter,targetChapters,maxSpan:Number.isFinite(maxSpan)?maxSpan:undefined};
         throw Object.assign(new Error(JSON.stringify(gap)),gap);
       }
       next=section.lastChapter+1;
@@ -38,7 +47,9 @@ export function validateFoundationSpan(volumes:readonly Volume[],targetChapters:
 export function renderFoundationVolumes(volumes:readonly Volume[],language:'zh'|'en'):string {
   return volumes.map((volume,i)=>{
     const label=language==='zh'?`第${i+1}卷`:`Volume ${i+1}`;
-    const parts=[`## ${label} · ${volume.title.trim()}`];
+    const title=volume.title.trim().replace(/^(?:第[一二三四五六七八九十百零〇两\d]+卷|Volume\s+\d+)[\s·：:.-]+/iu,"") || volume.title.trim();
+    const parts=[`## ${label} · ${title}`];
+    if(volume.summary) parts.push(volume.summary.trim());
     for(const {firstChapter,lastChapter,heading,direction} of volume.sections){
       const span=firstChapter===lastChapter?String(firstChapter):`${firstChapter}–${lastChapter}`;
       const chapters=language==='zh'?`第${span}章`:`${firstChapter===lastChapter?'Chapter':'Chapters'} ${span}`;

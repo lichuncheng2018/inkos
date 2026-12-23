@@ -59,7 +59,7 @@ describe("long-form harness mini-flow", () => {
     // execution, the Work registry and its reader remain real modules.
     vi.spyOn(WriterAgent.prototype,'writeChapter').mockResolvedValueOnce(chapterOutput(1))
       .mockRejectedValueOnce(Object.assign(new Error('Second chapter provider unavailable'),{code:'MODEL_UNAVAILABLE'}));
-    vi.spyOn(ReviserAgent.prototype,'polishChapter').mockImplementation(async ({content})=>({revisedContent:content,wordCount:10}));
+    const polish = vi.spyOn(ReviserAgent.prototype,'polishChapter').mockRejectedValue(new Error('Unexpected automatic polish'));
     vi.spyOn(ContinuityAuditor.prototype,'auditChapter').mockImplementation(async (_dir, content, chapter) =>
       ({ summary:'', observations:[], reviewedContentHash:chapterReviewContentHash(content, chapter) }));
     vi.spyOn(StateValidatorAgent.prototype,'validate').mockResolvedValue({consistent:true,reconciliationRequired:false,observations:[]});
@@ -74,9 +74,10 @@ describe("long-form harness mini-flow", () => {
     await expect(createWriteChaptersTool(pipeline,id).execute('batch',{
       instruction:'',startChapterNumber:1,chapterCount:2,
     },undefined,updates)).rejects.toMatchObject({code:'MODEL_UNAVAILABLE'});
+    expect(polish).not.toHaveBeenCalled();
     expect(updates).toHaveBeenLastCalledWith(expect.objectContaining({ details: { chapterProduction: {
       startChapterNumber:1,requestedCount:2,completedCount:1,chapters:[
-        {chapterNumber:1,stages:expect.objectContaining({review:'completed',cleanup:'unchanged',polish:'unchanged','polish-check':'completed',save:'completed'}),
+        {chapterNumber:1,stages:{prepare:'completed',draft:'completed',review:'completed',cleanup:'unchanged','final-check':'completed',save:'completed'},
           completion:{qualityStatus:'checks_passed',stateProjection:'applied'}},
         {chapterNumber:2,stages:{prepare:'completed',draft:'running'}},
       ],

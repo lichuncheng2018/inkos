@@ -67,6 +67,15 @@ describe("planning context", () => {
     expect(rendered).not.toContain("柳承阳");
   });
 
+  it.each(["第222章 · 账单", "Chapter 222 · Invoice"])("selects only the assigned card %s", async heading => {
+    const {root,bookDir} = await tempBook();
+    await createInitialRuntimeState({bookDir,language:"en"});
+    await writeStory(bookDir, {"outline/volume_map.md": "## Volume 1\n\n### Chapter 22\nOther.\n### "+heading+"\nPaid.\n### Chapter 223\nFuture."});
+    const selected = await new ComposerAgent({client,model:"fixture",projectRoot:root})
+      .selectTaskContext({bookDir,chapterNumber:222,goal:"Check.",language:"en"});
+    expect(selected.selectedContext.filter(row=>row.source.includes("volume_map")).map(row=>row.excerpt)).toEqual(["### "+heading+"\nPaid."]);
+  });
+
   it("sends the task goal to each selector and the memo entry exactly once", async () => {
     const { root, bookDir } = await tempBook();
     await createInitialRuntimeState({ bookDir, language: "en" });

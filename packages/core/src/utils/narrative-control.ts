@@ -1,4 +1,5 @@
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
+import { distinctLongformReferences } from "./longform-context.js";
 
 /**
  * Separate the planner's Notes section for the writer only. The persisted
@@ -102,7 +103,7 @@ export function renderNarrativeSelectedContext(
   const reasonLabel = language === "en" ? "reason" : "原因";
   const detailLabel = language === "en" ? "detail" : "细节";
 
-  return entries
+  return entries.map(distinctLongformReferences())
     .map((entry, index) => {
       const lines = [
         `### ${heading} ${index + 1}`,

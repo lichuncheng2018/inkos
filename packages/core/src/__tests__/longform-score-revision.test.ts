@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hydrateActivatedSkillGuidance } from "../agent/skill-tool.js";
 import { DEFAULT_REVISE_MODE } from "../agents/reviser.js";
 import { getPlannerMemoSystemPrompt } from "../agents/planner-prompts.js";
+import { longformPromptContract } from "../agents/longform-prompt-contract.js";
 import { createBuiltInWorkProfileRegistry } from "../harness/builtin-profiles.js";
 import { buildHarnessSystemPrompt } from "../harness/system-prompt.js";
 import { createReviseChapterTool, createWriteChaptersTool } from "../harness/tools/longform-production.js";
@@ -21,6 +22,17 @@ describe("longform high-score generation and revision path", () => {
     const en = getPlannerMemoSystemPrompt("en");
     expect(zh.split("## 二、场次")[0]).toMatch(/读者最想看[\s\S]+首场第一拍[\s\S]+当章结果/);
     expect(en.split("## 2. Scenes")[0]).toMatch(/reader most wants to see[\s\S]+first beat of the first scene[\s\S]+result in this chapter/);
+    expect(zh).toContain("第一场从人物已经拿到的具体结果开始");
+    expect(zh).toContain("随后倒回结果发生的那一刻");
+    expect(zh).toContain("只有既有关系或记忆确实能接住这个念头时才用");
+    expect(zh).toContain("不为了增加趣味临时编旧事");
+    expect(zh).not.toContain("一个有画面的出生记忆");
+    expect(longformPromptContract("reviewer", "zh")).toContain("同一结果若先展示、又解释、再换句话说一遍，应标出两处");
+    expect(longformPromptContract("writer", "zh")).toContain("生活场景、人物心里话、普通动作和买卖往来，优先用今天仍会自然说出口的词");
+    expect(longformPromptContract("writer", "zh")).toContain("像“排头一个、其一、遂、欲、乃知”这类仿古或过分书面的说法");
+    expect(longformPromptContract("reviewer", "zh")).toContain("且换成“最先、第一样收的、于是、想、才知道”会更像人物当下说话");
+    expect(longformPromptContract("reviewer", "zh")).toContain("专名、古籍原文、正式文书和人物故意端着说话不因古雅而报错");
+    expect(en).toContain("begin with the concrete gain already in hand");
   });
 
   it("plans concrete events and delegates prose cleanup to the writing pipeline without extra revision calls", () => {

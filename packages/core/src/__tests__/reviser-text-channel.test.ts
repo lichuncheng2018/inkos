@@ -76,17 +76,68 @@ describe("reviser plain-text prose channel", () => {
     });
     await expect(polish()).rejects.toMatchObject({ code: "CHAPTER_APPROVED_OPENING_CHANGED" });
     expect(requests).toHaveLength(1);
-    await expect(polish()).rejects.toMatchObject({ code: "CHAPTER_LENGTH_OUT_OF_RANGE" });
-    expect(requests).toHaveLength(2);
     const result = await polish();
+    expect(requests[2]!.messages.at(-1)!.content).toContain("至少删减46字");
     expect(result.revisedContent).toBe(polished);
     expect(requests).toHaveLength(3);
     const prompt = requests[0]!.messages.map(m => m.content).join("\n");
-    for (const phrase of ["网文精修编辑", "付费读者", "市井口吻，保留小动作。", "本章结清赊账。", "结账后又解释一遍。", original]) {
+    for (const phrase of ["网文精修编辑", "付费读者", "删改后对照原稿", "市井口吻，保留小动作。", "本章结清赊账。", "结账后又解释一遍。", original]) {
       expect(prompt).toContain(phrase);
     }
     expect(prompt).not.toContain("张椿承");
     expect(userText(requests[1]!)).not.toContain("门早就开了。");
+  });
+
+  const polishInput = {
+    language:"zh" as const, chapterNumber:1, title:"三个涨停板", content:"甲".repeat(2240),
+    lengthSpec:buildLengthSpec(2000,"zh",{minChapterLength:1800,maxChapterLength:2500}),
+    chapterMemo:"收款",contextPackage:context,findings:[],
+  };
+
+  it("measures the 2240 to 2737 case, corrects only length and retains the full ending",async()=>{
+    const ending = "他收下四千八百元。";
+    const corrected = "钱".repeat(2500-ending.length)+"\n\n"+ending;
+    const requests = serve([text("# 第1章 三个涨停板\n\n"+"钱".repeat(2737)),text(corrected)]);
+    const result = await reviser().polishChapter(polishInput);
+    expect(userText(requests[0]!)).toContain("上限只剩260字");
+    expect(requests[1]!.messages.at(-1)!.content).toContain("2737字，至少删减237字，建议删减约497字");
+    expect(result.revisedContent).toBe(corrected);
+    expect(result.wordCount).toBe(2500);
+    expect(result.revertedPolishCounts).toBeUndefined();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("retains an in-range original only after two length misses, never by cutting the ending",async()=>{
+    const requests=serve([text("乙".repeat(2737)),text("丙".repeat(2501))]);
+    const result=await reviser().polishChapter(polishInput);
+    expect(requests).toHaveLength(2);
+    expect(result).toMatchObject({revisedContent:polishInput.content,wordCount:2240,revertedPolishCounts:[2737,2501]});
+  });
+
+  it("does not fall back to an invalid original or hide a damaged correction",async()=>{
+    serve([text("乙".repeat(2510)),text("丙".repeat(1799))]);
+    await expect(reviser().polishChapter({...polishInput,content:"甲".repeat(2650)}))
+      .rejects.toMatchObject({code:"CHAPTER_LENGTH_OUT_OF_RANGE"});
+    serve([text("乙".repeat(2510)),text("\uFFFD"+"丙".repeat(1900))]);
+    await expect(reviser().polishChapter(polishInput)).rejects.toMatchObject({code:"CHAPTER_REPAIR_TEXT_DAMAGED"});
+  });
+
+  it("protects the approved opening throughout correction",async()=>{
+    const opening="这个字不能动。";
+    serve([text(opening+"\n\n"+"乙".repeat(2600)),text("丙".repeat(2100))]);
+    await expect(reviser().polishChapter({...polishInput,approvedOpening:opening,content:opening+"\n\n"+polishInput.content}))
+      .rejects.toMatchObject({code:"CHAPTER_APPROVED_OPENING_CHANGED"});
+  });
+
+  it("uses word counts for an English shortfall and treats a target alone as advisory",async()=>{
+    const input={...polishInput,language:"en" as const,content:"I came in too soon.",
+      lengthSpec:buildLengthSpec(5,"en",{minChapterLength:4,maxChapterLength:6})};
+    const requests=serve([text("I came."),text("I came in early.")]);
+    expect((await reviser().polishChapter(input)).wordCount).toBe(4);
+    expect(requests[1]!.messages.at(-1)!.content).toContain("2 words. Add at least 2");
+    const unbounded=serve([text("I came in far too early today.")]);
+    expect((await reviser().polishChapter({...input,lengthSpec:buildLengthSpec(5,"en")})).wordCount).toBe(7);
+    expect(unbounded).toHaveLength(1);
   });
 
   it("resolves the previous review against its chapter and retries a formerly empty scope with those findings", async () => {
@@ -148,6 +199,16 @@ describe("reviser plain-text prose channel", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it("asks for only the replacement budget when a spot fix overflows",async()=>{
+    const requests=serve([text("钱".repeat(16)),text("钱已付清。")]);
+    const result=await reviser().reviseChapter("/tmp","开头。\n\n原段。\n\n结尾。",1,[],"spot-fix",undefined,{
+      language:"zh",contextPackage:context,targetText:"原段。",proseChannel:"text",
+      lengthSpec:buildLengthSpec(10,"zh",{maxChapterLength:12}),
+    });
+    expect(requests[1]!.messages.at(-1)!.content).toContain("合计最多6字");
+    expect(result.revisedContent).toBe("开头。\n\n钱已付清。\n\n结尾。");
+  });
+
   it("answers a selected passage as plain text and keeps every byte around it", async () => {
     const selected = "他把三枚铜钱排在桌上，先数一遍，再数一遍，待确认无误，便收入袖中。";
     const original = `掌柜的把秤一撂。\n\n“就这些？”\n\n${selected}\n\n门外有人咳了一声。\n`;
@@ -161,6 +222,7 @@ describe("reviser plain-text prose channel", () => {
     expect(requests[0]!.temperature).toBe(0.7);
     const system = requests[0]!.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
     expect(system).toContain("先按已激活 Skill 的修订方法找出每一处读着像机器写的具体原因");
+    expect(system).toContain("让惊喜或疑虑落在新变化上");
     expect(system).toContain("不放进工具参数");
     expect(system).not.toContain("通过指定结果工具提交");
     const request = userText(requests[0]!);

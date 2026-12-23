@@ -1,5 +1,6 @@
 import type { BookConfig } from "../models/book.js";
 import type { BookRules } from "../models/book-rules.js";
+import { longformPromptContract } from "./longform-prompt-contract.js";
 
 export function buildSettlerSystemPrompt(
   book: BookConfig,
@@ -9,7 +10,7 @@ export function buildSettlerSystemPrompt(
   const fullCast = bookRules?.enableFullCastTracking
     ? "在提交的状态变更中追踪本章出场或明确被提及的角色。"
     : "";
-  return `只把正文明确事实投影为增量运行时 truth。发生了什么以正文为证；写作要求、大纲目标和审稿建议本身不是已发生事件。保留无关状态和稳定 id，区分意图、开始执行和已经完成。不要为达到写作标准而完善故事或补造缺失场面。${fullCast}\n作品：${book.title}。`;
+  return `${longformPromptContract("settler", language)}\n\n只把正文明确事实投影为增量运行时 truth。发生了什么以正文为证；写作要求、大纲目标和审稿建议本身不是已发生事件。保留无关状态和稳定 id，区分意图、开始执行和已经完成。不要为达到写作标准而完善故事或补造缺失场面。${fullCast}\n作品：${book.title}。`;
 }
 
 export function buildSettlerUserPrompt(params: {

@@ -15,6 +15,7 @@ export const ObservationSchema = z.object({
   sourceRefs: z.array(z.object({
     sourceId: z.string().min(1),
     quote: z.string().min(1),
+    purpose: z.enum(["repair", "context", "conflict"]).optional(),
     // Kept when the host resolved the reference from numbered lines, so a repeated
     // quote can still be bound to the passage the reviewer actually cited.
     startLine: z.number().int().min(1).optional(),
@@ -29,12 +30,13 @@ export function numberReviewSource(source: string): string {
   return numberSourceLines(source);
 }
 
+type SourceReference = NonNullable<Observation["sourceRefs"]>[number];
 type ReviewSourceSubmission = Omit<Observation,"sourceRefs"> & {
-  sourceRefs?: ReadonlyArray<{sourceId:string;quote?:string;startLine?:number;endLine?:number}>;
+  sourceRefs?: ReadonlyArray<Omit<SourceReference, "quote"> & { quote?: string }>;
 };
 
 /** Resolve model-selected addresses into exact host-owned source excerpts. */
-export function resolveObservationSources<T extends ReviewSourceSubmission>(observations: ReadonlyArray<T>, sources: ReadonlyMap<string,string>): Array<Omit<T,"sourceRefs"> & {sourceRefs:Array<{sourceId:string;quote:string}>}> {
+export function resolveObservationSources<T extends ReviewSourceSubmission>(observations: ReadonlyArray<T>, sources: ReadonlyMap<string,string>): Array<Omit<T,"sourceRefs"> & {sourceRefs:SourceReference[]}> {
   const resolved = observations.map((observation,index) => ({...observation,sourceRefs:(observation.sourceRefs ?? []).map((reference,referenceIndex)=>{
     if (reference.quote !== undefined) return {sourceId:reference.sourceId,quote:reference.quote};
     const source = sources.get(reference.sourceId);
@@ -50,7 +52,8 @@ export function resolveObservationSources<T extends ReviewSourceSubmission>(obse
       const details={code:"REVIEW_SOURCE_REQUIRED",path:`/observations/${index}/sourceRefs/${referenceIndex}`,sourceId:reference.sourceId,startLine:start,endLine:end,lineCount:lines!.length,nearbyLines,instruction:"This selection contains only blank lines. Select the numbered source lines that actually support this finding, or withdraw it. Preserve other valid references."};
       throw Object.assign(new Error(JSON.stringify(details)),details);
     }
-    return {sourceId:reference.sourceId,quote};
+    return reference.purpose ? { sourceId: reference.sourceId, quote, purpose: reference.purpose, startLine: start, endLine: end }
+      : {sourceId:reference.sourceId,quote};
   })}));
   validateObservationSources(resolved,sources);
   return resolved;

@@ -1,4 +1,4 @@
-import { CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, PROCEDURE_DISPLACES_SCENE, PROSE_READABILITY, SCENE_STRUCTURE_ISSUE, type AuditResult, type PublicationReview } from "../agents/continuity.js";
+import { CHARACTER_REACTION, CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, PROCEDURE_DISPLACES_SCENE, PROSE_READABILITY, SCENE_STRUCTURE_ISSUE, type AuditResult, type PublicationReview } from "../agents/continuity.js";
 import type { Observation } from "../models/observation.js";
 import type { WriteChapterOutput } from "../agents/writer.js";
 import type { ChapterMemo, ContextPackage } from "../models/input-governance.js";
@@ -26,6 +26,17 @@ export interface ChapterReviewResult {
   readonly totalUsage: ChapterReviewUsage;
 }
 
+/** Older reviews and measured lint findings have only unlabelled excerpts. */
+export function chapterEditRefs(item: Pick<Observation, "sourceRefs">) {
+  const refs = item.sourceRefs ?? [];
+  return refs.some(ref => ref.purpose) ? refs.filter(ref => ref.purpose === "repair") : refs;
+}
+
+export function chapterEditFinding(item: Observation): Observation {
+  const refs = chapterEditRefs(item);
+  return item.sourceRefs && refs !== item.sourceRefs ? { ...item, sourceRefs: refs } : item;
+}
+
 export function selectProseCleanupTargets(content: string, chapterNumber: number, review: AuditResult) {
   const sourceId = `chapter-${chapterNumber}`;
   const contentHash = chapterReviewContentHash(content, chapterNumber);
@@ -34,7 +45,7 @@ export function selectProseCleanupTargets(content: string, chapterNumber: number
     const { code, assessment, category, targetHash } = observation;
     const isLocalIssue = code === PROCEDURE_DISPLACES_SCENE || code === PROSE_READABILITY || code.startsWith(`${PROSE_READABILITY}-`);
     if (!isLocalIssue || assessment !== "issue" || (category && category !== "quality") || (targetHash && targetHash !== contentHash)) return [];
-    const evidence = (observation.sourceRefs ?? []).flatMap(({ sourceId: id, quote }) => {
+    const evidence = chapterEditRefs(observation).flatMap(({ sourceId: id, quote }) => {
       if (id !== sourceId || !quote.trim()) return [];
       const start = content.indexOf(quote);
       // The stored quote has no line number. If it has several matches, we cannot bind the intended passage.
@@ -49,6 +60,39 @@ export function selectProseCleanupTargets(content: string, chapterNumber: number
 }
 
 export type ChapterReviewRoute = "local" | "structural" | "canon" | "execution" | "subjective" | "ignore";
+
+const DIALOGUE_ENDING = `${PROSE_READABILITY}-dialogue-ending`;
+const OPENING_SPEAKER = `${PROSE_READABILITY}-opening-speaker`;
+const LINT_DIALOGUE_ENDING = `${PROSE_LINT_ISSUE_PREFIX}dialogue-ending`;
+
+/**
+ * Broken character reactions, clarity, voice and punctuation stay local edits, but
+ * they still block save. Wording nits, payoff polish and reply taste do not.
+ */
+export function isPublicationBlockingProse(code: string): boolean {
+  if (code === CHARACTER_REACTION || code === DIALOGUE_ENDING || code === LINT_DIALOGUE_ENDING || code === OPENING_SPEAKER) return true;
+  if (code === `${PROSE_READABILITY}-clarity` || code.startsWith(`${PROSE_READABILITY}-clarity-`)) return true;
+  if (code === `${PROSE_READABILITY}-voice` || code.startsWith(`${PROSE_READABILITY}-voice-`)) return true;
+  return false;
+}
+
+/** A blocker cited only inside the approved opening cannot be repaired in place. */
+export function isLockedOpeningProseAdvice(
+  observation: Pick<Observation, "code" | "sourceRefs">,
+  content: string,
+  chapter: number,
+  approvedOpening?: string,
+): boolean {
+  if (!approvedOpening || !content.startsWith(approvedOpening) || (!isPublicationBlockingProse(observation.code) && observation.code !== PROCEDURE_DISPLACES_SCENE)) {
+    return false;
+  }
+  const source = `chapter-${chapter}`;
+  const refs = chapterEditRefs(observation).filter((ref) =>
+    (ref.sourceId === source || ref.sourceId === `${source}-opening`) && ref.quote.trim());
+  if (!refs.length) return false;
+  const rest = content.slice(approvedOpening.length);
+  return refs.every((ref) => approvedOpening.includes(ref.quote) && !rest.includes(ref.quote));
+}
 
 /** Route evidence-backed review findings without allowing one class to impersonate another. */
 export function routeChapterReviewFinding(observation: Observation): ChapterReviewRoute {
@@ -99,7 +143,7 @@ export function selectStructuralReviewFindings(content: string, chapterNumber: n
   const contentHash = chapterReviewContentHash(content, chapterNumber);
   const findings = review.observations.flatMap((observation) => {
     if (routeChapterReviewFinding(observation) !== "structural" || observation.assessment !== "issue" || (observation.targetHash && observation.targetHash !== contentHash)) return [];
-    const evidence = (observation.sourceRefs ?? []).flatMap(({ sourceId: id, quote }) => {
+    const evidence = chapterEditRefs(observation).flatMap(({ sourceId: id, quote }) => {
       const start = content.indexOf(quote);
       if (id !== sourceId || !quote.trim() || start < 0 || start !== content.lastIndexOf(quote)) return [];
       return [quote];
@@ -116,7 +160,7 @@ export function selectStructuralReviewIssues(content: string, chapterNumber: num
   return review.observations.flatMap((observation) => {
     if (routeChapterReviewFinding(observation) !== "structural" || observation.assessment !== "issue"
       || (observation.targetHash && observation.targetHash !== contentHash)) return [];
-    const evidence = (observation.sourceRefs ?? []).flatMap(({ sourceId: id, quote }) =>
+    const evidence = chapterEditRefs(observation).flatMap(({ sourceId: id, quote }) =>
       id === sourceId && quote.trim() && content.includes(quote) ? [quote] : []);
     return evidence.length ? [{ ...observation, evidence: [...new Set(evidence)] }] : [];
   });

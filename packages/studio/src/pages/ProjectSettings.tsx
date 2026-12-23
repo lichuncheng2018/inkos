@@ -67,7 +67,6 @@ const MODEL_ROUTE_AGENTS = [
   ["writer", "写手"],
   ["auditor", "审稿员"],
   ["reviser", "修订员"],
-  ["chapter-polisher", "整章精修"],
   [CHAPTER_LOCAL_WRITE_AGENT, "局部编写"],
   [SIGNING_EDITOR_AGENT, "模拟签约编辑审稿"],
   ["chapter-plan-reviewer", "章策读者审查"],
@@ -411,7 +410,9 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
             <ul role="list" className="divide-y divide-border/50">
               {overrideRows.map((row, i) => {
                 const agentEntry = MODEL_ROUTE_AGENTS.find(([agent]) => agent === row.agent);
-                const agentLabel = isZh ? agentEntry?.[1] : undefined;
+                const agentLabel = row.agent === "chapter-polisher"
+                  ? (isZh ? "整章精修（已停用）" : "Editorial polish (inactive)")
+                  : isZh ? agentEntry?.[1] : undefined;
                 const selectedService = routeServices.find((service) => service.id === row.service);
                 const models = selectedService?.models ?? [];
                 const modelListId = `agent-route-models-${i}`;
@@ -439,8 +440,7 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                         {MODEL_ROUTE_AGENTS.map(([agent, zhLabel]) => (
                           <option key={agent} value={agent} disabled={agent !== row.agent && selectedAgents.has(agent)}>
                             {agent}（{agent === CHAPTER_LOCAL_WRITE_AGENT ? t("reader.localWrite")
-                            : !isZh && agent === SIGNING_EDITOR_AGENT ? "Simulated signing editor review"
-                            : !isZh && agent === "chapter-polisher" ? "Editorial polish" : zhLabel}）
+                            : !isZh && agent === SIGNING_EDITOR_AGENT ? "Simulated signing editor review" : zhLabel}）
                           </option>
                         ))}
                       </select>
@@ -471,8 +471,6 @@ export function ProjectSettings({ nav, theme, t }: { nav: Nav; theme: Theme; t: 
                         list={models.length ? modelListId : undefined}
                         placeholder={row.agent === "chapter-plan-reviewer" && !row.model.trim()
                           ? (isZh ? "未单独设置时继承读者模拟器" : "Inherits reader-simulator when unset")
-                          : row.agent === "chapter-polisher" && !row.model.trim() && !row.reasoningEffort
-                          ? (isZh ? "未单独设置时继承修订员" : "Inherits reviser when unset")
                           : t("settings.modelId")}
                         className={`${routeFieldClass} font-mono text-ellipsis`}
                       />

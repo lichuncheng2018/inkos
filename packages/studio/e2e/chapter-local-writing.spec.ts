@@ -137,6 +137,30 @@ test("does not carry a pending suggestion into another chapter", async ({ page }
   }
 });
 
+test("keeps manual spot fixes and wording edits in chapter actions", async ({ page }) => {
+  await mockBook(page);
+  await page.route(`**${booksUrl}/revise/1`, route => route.fulfill({ json: { ok: true } }));
+  await page.goto(`/#/book/${bookId}/settings`);
+  const row = page.getByRole("row").filter({ hasText: "雨夜" });
+  for (const [label, mode] of [["精修", "spot-fix"], ["打磨", "polish"]]) {
+    await row.getByRole("button", { name: "操作", exact: true }).click();
+    const request = page.waitForRequest(req => req.url().endsWith(`${booksUrl}/revise/1`));
+    page.once("dialog", dialog => dialog.accept("她走进雨里。"));
+    await page.getByRole("menuitem").filter({ has: page.getByText(label, { exact: true }) }).click();
+    expect((await request).postDataJSON()).toEqual({ mode, brief: "她走进雨里。" });
+  }
+});
+
+test("labels an existing automatic polish route as inactive", async ({ page }) => {
+  await mockBook(page);
+  await page.route("**/api/v1/project/model-overrides", route =>
+    route.fulfill({ json: { overrides: { "chapter-polisher": "old-model" } } }));
+  await page.goto("/#/settings");
+  await expect(page.getByText("整章精修（已停用）", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "选择 Agent" })).toHaveValue("chapter-polisher");
+  await expect(page.locator('input[value="old-model"]')).toBeVisible();
+});
+
 test("disables agents selected in other routes until they are changed or removed", async ({ page }) => {
   await mockBook(page);
   await page.route("**/api/v1/project/model-overrides", route =>
@@ -150,11 +174,12 @@ test("disables agents selected in other routes until they are changed or removed
   const added = agents.nth(1);
   await expect(saved.locator('option[value="reviser"]')).toBeEnabled();
   await expect(added.locator('option[value="reviser"]')).toBeDisabled();
-  await added.selectOption("chapter-polisher");
-  await expect(added.locator('option[value="chapter-polisher"]')).toBeEnabled();
-  await expect(saved.locator('option[value="chapter-polisher"]')).toBeDisabled();
+  await expect(added.locator('option[value="chapter-polisher"]')).toHaveCount(0);
+  await added.selectOption("auditor");
+  await expect(added.locator('option[value="auditor"]')).toBeEnabled();
+  await expect(saved.locator('option[value="auditor"]')).toBeDisabled();
   await added.selectOption("writer");
-  await expect(saved.locator('option[value="chapter-polisher"]')).toBeEnabled();
+  await expect(saved.locator('option[value="auditor"]')).toBeEnabled();
   await expect(saved.locator('option[value="writer"]')).toBeDisabled();
   await routing.getByRole("button", { name: "删除路由" }).last().click();
   await expect(saved.locator('option[value="writer"]')).toBeEnabled();
@@ -185,7 +210,7 @@ test("saves and removes the local-writing route in project settings", async ({ p
   await expect(localRoute.getByText("局部编写", { exact: true })).toBeVisible();
   await expect(localRoute.getByText("chapter-local-write", { exact: true })).toBeVisible();
   await localRoute.getByPlaceholder("模型 ID").fill("local-editor-model");
-  const save = routing.getByRole("button", { name: "保存", exact: true }).last();
+  const save = routing.getByRole("button", { name: "添加路由" }).locator("..").getByRole("button", { name: "保存", exact: true });
   await save.click();
   await expect.poll(() => overrides).toEqual({ reviser: "whole-chapter-model", "chapter-local-write": "local-editor-model" });
 

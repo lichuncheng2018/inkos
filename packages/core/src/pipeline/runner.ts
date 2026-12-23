@@ -1,4 +1,5 @@
-import { FOCUSED_REPAIR_SHARE, editorialRepairRanges, produceAutonomousChapter, publicationChecks, publicationIssueRank } from "./autonomous-chapter.js";
+import { beginChapterSteps, chapterStep, previousChapterRequest, withChapterSteps } from "./chapter-steps.js";
+import { FOCUSED_REPAIR_SHARE, PUBLICATION_REVIEW_VERSION, substantialChapterEdit, chapterReviewBaseline, editorialRepairRanges, produceAutonomousChapter, publicationChecks, publicationIssueRank } from "./autonomous-chapter.js";
 import { productionPlanPath, productionStateHash, readProductionPlan, type ProductionPlan } from "./production-plan.js";
 import {withWorkMutationScope} from "../utils/work-mutation-scope.js";
 import {resolveChapterLengthRequest} from '../agents/chapter-length-request.js';
@@ -25,7 +26,7 @@ import { WriterAgent, type WriteChapterInput, type WriteChapterOutput } from "..
 import { readBookRules } from "../agents/rules-reader.js";
 import { loadPlanningSeedMaterials } from "../utils/planning-materials.js";
 import { productionAuthority } from "../utils/production-authority.js";
-import { CHAPTER_LENGTH_FIT, CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, ContinuityAuditor, DIALOGUE_REPLY, type PublicationReview } from "../agents/continuity.js";
+import { PROCEDURE_DISPLACES_SCENE, CHAPTER_LENGTH_FIT, CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, ContinuityAuditor, DIALOGUE_REPLY, type PublicationReview } from "../agents/continuity.js";
 import { ChapterPlanReviewerAgent } from "../agents/chapter-plan-reviewer.js";
 import { mergeReaderIssues, readerAdvice, readerCheckpoint, readerPath, readReaderHistory, type SerialReading } from "./serial-reader.js";
 import { ReaderSimulatorAgent } from "../agents/reader-simulator.js";
@@ -73,7 +74,7 @@ import { persistChapterArtifacts } from "./chapter-persistence.js";
 import { createWorkManifest, loadWorkManifest, saveWorkManifest } from "../harness/work-store.js";
 import { WorkManifestSchema, type WorkManifest } from "../harness/contracts.js";
 import { syncWorkSourceArtifacts, captureWorkSourceState, changedWorkSourcePaths } from "../harness/source-sync.js";
-import { reviewChapterDraft, routeChapterReviewFinding, selectChapterCleanupTargets, selectStructuralReviewIssues } from "./chapter-review.js";
+import { chapterEditFinding, isLockedOpeningProseAdvice, isPublicationBlockingProse, reviewChapterDraft, routeChapterReviewFinding, selectChapterCleanupTargets, selectStructuralReviewIssues } from "./chapter-review.js";
 import { readChapterHeading } from "../utils/chapter-splitter.js";
 import { openingBody } from "../utils/chapter-opening.js";
 import type { ChapterProductionStage, ChapterProductionStageStatus } from "./chapter-production-progress.js";
@@ -1268,7 +1269,12 @@ export class PipelineRunner {
         authorRequest:currentExecutionAuthorRequest()??revisionIntent,lengthSpec});
       const revisionAuthority=JSON.stringify({version:1,scopeSelectorVersion:2,title:chapterMeta.title,language,baselineSnapshot,authorityContext,
         explicitOperation:currentExecutionAuthorRequest()?undefined:{mode,targetText:editScope?.targetText}});
-      const savedRevision=revisionCandidate.readyForSettlement(revisionAuthority);
+      const strictEdit = mode === "spot-fix" || mode === "polish";
+      const stagedRevision=revisionCandidate.readyForSettlement(revisionAuthority);
+      // A previous version may have staged an out-of-bounds edit for settlement.
+      const savedRevision = strictEdit && stagedRevision &&
+        chapterLengthDelivery(countChapterLength(stagedRevision.revisedContent, lengthSpec.countingMode),lengthSpec)?.issues.length
+        ? undefined : stagedRevision;
       this.logStage(stageLanguage, {
         zh: savedRevision?`沿用第${targetChapter}章已保存的修订，继续核对故事状态`:`修订第${targetChapter}章`,
         en: savedRevision?`resuming story-state checks for the saved chapter ${targetChapter} revision`:`revising chapter ${targetChapter}`,
@@ -1290,9 +1296,9 @@ export class PipelineRunner {
           onCandidate:async candidate=>revisionCandidate.record(candidate),
           contextPackage: reviseControlInput.contextPackage,
           lengthSpec,
-          // The returned delivery reports any remaining gap as needs_revision,
-          // as for newly written chapters.
-          keepNearestLength: true,
+          // A polish or a scoped fix may keep a candidate for retry, never
+          // replace a chapter with the closest out-of-bounds submission.
+          keepNearestLength: !strictEdit,
           // Revised chapter prose leaves the model the way the first draft does.
           proseChannel: "text",
         },
@@ -1300,6 +1306,7 @@ export class PipelineRunner {
         if (output.degraded) {
           throw Object.assign(new Error(output.degraded), { code: "WORKER_RESULT_INVALID" });
         }
+        if (strictEdit && output.revisedContent !== content) assertChapterLength(output.revisedContent, lengthSpec);
         return output;
       }).catch(error=>{
         const candidate=revisionCandidate.current();
@@ -1780,7 +1787,7 @@ export class PipelineRunner {
       throw Object.assign(new Error("The work has reached its conclusion."), { code: "WORK_ALREADY_COMPLETED", pauseProduction: true });
     }
     const sourceBefore = book.autonomousLongform ? undefined : await captureWorkSourceState(this.config.projectRoot, bookId);
-    const result = await this._executeNextChapterLocked(
+    const execute = () => this._executeNextChapterLocked(
       bookId,
       wordCount,
       temperatureOverride,
@@ -1789,6 +1796,8 @@ export class PipelineRunner {
       undefined,
       approvedOpening,
     );
+    const result = book.autonomousLongform
+      ? await withChapterSteps(this.config.projectRoot, bookId, chapterNumber, execute) : await execute();
     const chapterFile = (await readdir(join(bookDir, "chapters")))
       .find((file) => file.startsWith(`${paddedChapter}_`) && file.endsWith(".md"));
     if (!chapterFile) {
@@ -1826,7 +1835,7 @@ export class PipelineRunner {
     const checkpoint = autonomous || stored?.editorial ? stored : undefined;
     const mode = autonomous || checkpoint ? chapterRequestMode(request, chapterNumber) : "update";
     const pending = mode === "restart" ? undefined : checkpoint;
-    const autonomousRequest = mode === "continue" ? pending?.writingRequest ?? request : request;
+    const autonomousRequest = mode === "continue" ? pending?.writingRequest ?? previousChapterRequest() ?? request : request;
     approvedOpening = chapterNumber === 1 ? approvedOpening ?? checkpoint?.approvedOpening : undefined;
     const writingDirection = book.autonomousLongform && autonomousRequest ? autonomousRequest : externalContext;
     const recentStory = book.autonomousLongform && chapterNumber > 1 ? {
@@ -1890,7 +1899,9 @@ export class PipelineRunner {
     const savedInput = (acceptedDraft?.writeInput ?? resumable?.current()?.planInput) as Awaited<ReturnType<typeof prepare>> | undefined;
     const restoredInput = savedInput && resumable?.current()?.lengthSpec?.target === requestedLength.target && typeof savedInput.chapterMemo?.body === "string"
       && Array.isArray(savedInput.contextPackage?.selectedContext) ? savedInput : undefined;
-    let writeInput = restoredInput ?? await prepare();
+    if (resumable) await beginChapterSteps([resumable.identity, requestedLength, temperatureOverride, readerFeedback],
+      autonomousRequest, mode === "restart");
+    let writeInput = restoredInput ?? await chapterStep(["prepare", writingDirection], () => prepare());
     let lengthSpec = writeInput.lengthSpec ?? requestedLength;
     let replanCount = 0;
     const maxReplans = configuredAttemptLimit(this.config.chapterQualityLimits?.maxReplans, 1, 3);
@@ -1937,10 +1948,10 @@ export class PipelineRunner {
       }
     };
     let reading: SerialReading | undefined;
-    let readerAttempted = false;
-    const readOnce = async (content: string, title: string) => {
-      if (readerAttempted) return;
-      readerAttempted = true;
+    let attemptedReading: { content: string; title: string } | undefined;
+    const readOnce = async (content: string, title: string, final = false) => {
+      if (attemptedReading && (!final || (attemptedReading.content === content && attemptedReading.title === title))) return;
+      attemptedReading = { content, title };
       this.logStage(stageLanguage, { zh: "追更读者盲读", en: "reading as a returning reader" });
       try {
         // The worker already guards stalled streams and non-streaming requests.
@@ -1963,7 +1974,7 @@ export class PipelineRunner {
     };
     let readerSnapshot: ReturnType<typeof readerCheckpoint> | undefined;
     const snapshotFor = async (content: string, title: string) => {
-      if (!readerAttempted) await readOnce(content, title);
+      if (!attemptedReading) await readOnce(content, title);
       this.throwIfOperationAborted();
       return readerCheckpoint(history, chapterNumber, title, content, pipelineLang, reading);
     };
@@ -1996,23 +2007,24 @@ export class PipelineRunner {
       .catch(error=>{const candidate=draftCandidate.current();if(candidate)Object.assign(error,{candidatePreserved:true,candidateLength:candidate.count});throw error;});
     this.throwIfOperationAborted();
     const auditor = new ContinuityAuditor(this.agentCtxFor("auditor", bookId));
-    const reviewDraft = (content: string, initialUsage: TokenUsageSummary, priorFindings?: readonly Observation[], publication?: PublicationReview, reviewControl = controlInput()) => reviewChapterDraft({
-      book: { genre: book.genre },
-      bookDir,
-      chapterNumber,
-      output: { content },
-      approvedOpening: reviewedOpening,
-      controlInput: reviewControl,
-      chapterMemo: writeInput.chapterMemo,
-      autonomous: book.autonomousLongform,
-      publication,
-      priorFindings,
-      lengthSpec,
-      initialUsage,
-      auditor,
-      assertNotEmpty: (content) => this.assertChapterContentNotEmpty(content, chapterNumber, "draft generation"),
-      addUsage: PipelineRunner.addUsage,
-    });
+    const reviewDraft = (content: string, initialUsage: TokenUsageSummary, priorFindings?: readonly Observation[], publication?: PublicationReview, reviewControl = controlInput()) =>
+      chapterStep(["review", PUBLICATION_REVIEW_VERSION, content, priorFindings, publication, reviewControl, writeInput.chapterMemo], () => reviewChapterDraft({
+        book: { genre: book.genre },
+        bookDir,
+        chapterNumber,
+        output: { content },
+        approvedOpening: reviewedOpening,
+        controlInput: reviewControl,
+        chapterMemo: writeInput.chapterMemo,
+        autonomous: book.autonomousLongform,
+        publication,
+        priorFindings,
+        lengthSpec,
+        initialUsage,
+        auditor,
+        assertNotEmpty: (content) => this.assertChapterContentNotEmpty(content, chapterNumber, "draft generation"),
+        addUsage: PipelineRunner.addUsage,
+      }));
     const reviewWithReader = async (content: string, title: string, usage: TokenUsageSummary,
       prior?: readonly Observation[], publication?: PublicationReview, control = controlInput()) => {
       const [checked, blind] = await Promise.all([
@@ -2025,59 +2037,35 @@ export class PipelineRunner {
       .filter((item) => item.code === CHAPTER_PLAN_DEVIATION && item.assessment === "issue")
       .map((item) => item.summary).join("\n");
 
-    // A changed authority invalidates review, not the completed editorial pass.
+    // A changed authority requires another review of the saved candidate.
     const previousDraft = draftCandidate.current() ?? pending;
     const savedProgress = editorialState(previousDraft);
     const progress = savedProgress && !restoredInput
       ? { ...savedProgress, prior: [], followUp: false } : savedProgress;
-    const polish = async (title: string, original: string, audit: AuditResult, usage: TokenUsageSummary,
+    const finalCheck = async (title: string, original: string, audit: AuditResult, usage: TokenUsageSummary,
       control: ReturnType<typeof controlInput>, writerCount: number, previousChapter?: string, resume?: EditorialState) => {
       await assertApprovedOpening(original, title);
       let content = original;
       let state: EditorialState = resume ?? { writerCount, revisionApplied: false, followUp: false, prior: [] };
       let needsReview = !!resume;
-      const saveEdit = async (next: string, prior: Observation[], followUp: boolean) => {
-        this.assertChapterContentNotEmpty(next, chapterNumber, "editorial revision");
-        assertChapterLength(next, lengthSpec);
-        await assertApprovedOpening(next, title);
-        state = { writerCount, revisionApplied: state.revisionApplied || next !== content, prior, followUp };
-        await draftCandidate.saveEditorial(next, title, state);
-        needsReview = next !== content;
-        content = next;
-      };
+      let baseline: PublicationReview["baseline"];
       try {
         this.throwIfOperationAborted();
-        if (!resume) {
-          await draftCandidate.record(original, title);
-          report("polish", "running");
-          this.logStage(stageLanguage, { zh: "结合审读意见精修整章", en: "editing the reviewed chapter" });
-          const editor = new ReviserAgent(this.agentCtxFor("chapter-polisher", bookId));
-          const hash = chapterReviewContentHash(content, chapterNumber);
-          const findings = audit.observations.filter(item => item.category !== "execution"
-            && (item.assessment === "issue" || item.assessment === "observation")
-            && !(item.code === DIALOGUE_REPLY && item.assessment === "observation")
-            && (!item.targetHash || item.targetHash === hash));
-          const prior = findings.filter(item => item.assessment === "issue");
-          const edit = await withoutExecutionAuthorRequest(() => editor.polishChapter({
-            language: pipelineLang, chapterNumber, title, content, lengthSpec, chapterMemo: writeInput.chapterMemo.body,
-            contextPackage: control.contextPackage, authorDirection: writeInput.externalContext,
-            previousEnding: history.previousEnding, approvedOpening: reviewedOpening,
-            findings: [...findings, ...proseLintObservations(content, pipelineLang, `chapter-${chapterNumber}`, findings, { approvedOpening: reviewedOpening })],
-          }));
-          usage = PipelineRunner.addUsage(usage, edit.tokenUsage);
-          await saveEdit(edit.revisedContent, prior, false);
+        assertChapterLength(content, lengthSpec);
+        if (resume) {
+          this.logStage(stageLanguage, { zh: "接着复核已保存的候选稿", en: "resuming review of the saved draft" });
         } else {
-          assertChapterLength(content, lengthSpec);
-          this.logStage(stageLanguage, { zh: "接着复核已精修的候选稿", en: "resuming review of the edited chapter" });
+          await draftCandidate.saveEditorial(content, title, state);
         }
-        report("polish", !resume && content === original ? "unchanged" : "completed");
-        report("polish-check", "running");
-        // One bounded repair per attempt. Never re-enter full editing.
+        // Reuse the audit for unchanged prose. Only a cited repair or a resumed draft needs another review.
         for (let pass = 0; ; pass++) {
           this.throwIfOperationAborted();
           const checks = book.autonomousLongform ? publicationChecks(chapterNumber, lengthSpec, content, previousChapter) : undefined;
           if (needsReview) {
-            const checked = await reviewDraft(content, usage, state.prior, { ...checks?.publication, polishFollowUp: state.followUp }, control);
+            const checked = await reviewDraft(content, usage, state.prior, {
+              ...checks?.publication, baseline, polishFollowUp: state.followUp,
+              polishComparison: state.polishComparison !== content ? state.polishComparison : undefined,
+            }, control);
             this.throwIfOperationAborted();
             usage = checked.totalUsage;
             const notes = audit.observations.filter(item => item.category === "execution" || item.code === "chapter-plan-revision-rejected");
@@ -2085,34 +2073,41 @@ export class PipelineRunner {
           }
           const missing = checks?.missingChecks(audit) ?? [];
           const currentHash = checks?.hash ?? chapterReviewContentHash(content, chapterNumber);
+          // Blind read the actual final text. Only the regular auditor receives
+          // the previous draft and findings. Never carry a superseded reader note into a repair.
+          const blind = !audit.unavailable && !missing.length ? await readOnce(content, title, true) : undefined;
+          if (blind) audit = mergeReaderIssues(audit, blind, chapterNumber, reviewedOpening);
           const contentFindings = audit.observations.filter(item => item.category !== "execution");
           if (audit.unavailable || audit.reviewedContentHash !== currentHash || missing.length
             || contentFindings.some(item => item.assessment === "unavailable" || (item.targetHash && item.targetHash !== currentHash))) {
             throw Object.assign(new Error(this.localize(pipelineLang, {
-              zh: "精修复核未完成，保留候选稿。" + (missing.join(", ") || audit.summary),
-              en: "The editorial review is incomplete. Candidate kept. " + (missing.join(", ") || audit.summary),
+              zh: "正文复核未完成，保留候选稿。" + (missing.join(", ") || audit.summary),
+              en: "The final review is incomplete. Candidate kept. " + (missing.join(", ") || audit.summary),
             })), { code: "CHAPTER_QUALITY_REVIEW_UNAVAILABLE" });
           }
           await assertApprovedOpening(content, title);
           const issues = contentFindings.filter(item => item.assessment === "issue");
-          const advisory = new Set(issues.filter(item => routeChapterReviewFinding(item) === "local"));
+          const advisory = new Set(issues.filter(item => routeChapterReviewFinding(item) === "local"
+            && ((!isPublicationBlockingProse(item.code) && item.code !== PROCEDURE_DISPLACES_SCENE)
+              || isLockedOpeningProseAdvice(item, content, chapterNumber, reviewedOpening))));
           const remaining = issues.filter(item => !advisory.has(item));
           audit = { ...audit, publicationReviewKey: checks?.publicationReviewKey,
             observations: audit.observations.map(item => advisory.has(item) ? { ...item, assessment: "observation" } : item) };
           const { rank } = publicationIssueRank(remaining, checks?.required ?? []);
           const reviewedState = remaining.length ? { ...state, prior: remaining, followUp: true } : state;
           await draftCandidate.saveEditorial(content, title, reviewedState, rank, audit);
-          // A changed polish can introduce a new broken reply. Give it the existing
-          // targeted pass only when no blocker needs that pass. Never loop on style.
+          // Spend the one local pass on blockers first, otherwise on a new
+          // broken reply or a uniquely cited obstacle from the final reader.
           const repairIssues = remaining.length ? remaining
-            : needsReview && !state.followUp ? issues.filter(item => item.code === DIALOGUE_REPLY) : [];
+            : !state.followUp ? issues.filter(item => (needsReview && item.code === DIALOGUE_REPLY)
+              || (blind && item.code === "prose-readability-reader")) : [];
           const targetLines = pass === 0 && repairIssues.length
             ? editorialRepairRanges(content, repairIssues, chapterNumber, reviewedOpening) : undefined;
           if (targetLines) {
             this.throwIfOperationAborted();
             this.logStage(stageLanguage, { zh: "局部修订复核指出的段落", en: "repairing cited passages only" });
             const repair = await withoutExecutionAuthorRequest(() => new ReviserAgent(this.agentCtxFor("reviser", bookId)).reviseChapter(
-              bookDir, content, chapterNumber, repairIssues, "spot-fix", book.genre, {
+              bookDir, content, chapterNumber, repairIssues.map(chapterEditFinding), "spot-fix", book.genre, {
                 language: pipelineLang, chapterTitle: title, contextPackage: control.contextPackage, lengthSpec,
                 targetLines, proseChannel: "text", maxRangeShare: FOCUSED_REPAIR_SHARE,
                 instruction: pipelineLang === "zh" ? "只处理复核指出的实质问题，保留其余原文和人物口吻。"
@@ -2120,22 +2115,30 @@ export class PipelineRunner {
               }));
             usage = PipelineRunner.addUsage(usage, repair.tokenUsage);
             if (!repair.degraded && repair.revisedContent !== content) {
-              await saveEdit(repair.revisedContent, repairIssues, true);
+              const next = repair.revisedContent;
+              this.assertChapterContentNotEmpty(next, chapterNumber, "focused revision");
+              assertChapterLength(next, lengthSpec);
+              await assertApprovedOpening(next, title);
+              state = { writerCount, revisionApplied: true, prior: repairIssues, followUp: true,
+                polishComparison: state.polishComparison ?? content };
+              await draftCandidate.saveEditorial(next, title, state);
+              baseline = book.autonomousLongform && !substantialChapterEdit(content, next)
+                ? chapterReviewBaseline(content, chapterNumber, audit) : undefined;
+              content = next;
+              needsReview = true;
               continue;
             }
           }
-          if (!remaining.length) {
-            report("polish-check", "completed");
-            return { content, audit, usage };
-          }
+          if (!remaining.length) return { content, audit, usage };
           throw Object.assign(new Error(this.localize(pipelineLang, {
-            zh: `第${chapterNumber}章精修后仍有未解决的问题，已保留候选稿。\n`,
-            en: `Chapter ${chapterNumber} still has unresolved issues after editing. Candidate kept.\n`,
+            zh: `第${chapterNumber}章复核后仍有未解决的问题，已保留候选稿。\n`,
+            en: `Chapter ${chapterNumber} still has unresolved issues after review. Candidate kept.\n`,
           }) + remaining.map(item => item.summary).join("\n")), { code: "CHAPTER_QUALITY_UNRESOLVED", observations: remaining });
         }
       } catch (error) {
         this.throwIfOperationAborted();
-        const candidate = draftCandidate.current();
+        // Changed source inputs invalidate the old review, but the saved draft is still on disk.
+        const candidate = draftCandidate.current() ?? (resume ? previousDraft : undefined);
         if (candidate && error instanceof Error && error.name !== "AbortError") Object.assign(error, {
           candidatePreserved: true, candidateLength: candidate.count, pauseProduction: true,
         });
@@ -2164,13 +2167,16 @@ export class PipelineRunner {
         const planner = new PlannerAgent(this.agentCtxFor("planner", bookId));
         let repairPlanningUsage: TokenUsageSummary | undefined;
         let revisedContent: string | undefined;
-        const resumedAcceptance = restoredInput && !repairOpening ? acceptedDraft : undefined;
+        const acceptedChecks = acceptedDraft && publicationChecks(chapterNumber, lengthSpec, acceptedDraft.content, previousChapter);
+        const resumedAcceptance = restoredInput && !repairOpening && acceptedDraft && acceptedChecks
+          && acceptedDraft.review.publicationReviewKey === acceptedChecks.publicationReviewKey
+          && !acceptedChecks.missingChecks(acceptedDraft.review).length ? acceptedDraft : undefined;
         if (resumedAcceptance) {
           recordExecutionEvidence("chapter-candidate-resumed", { chapterNumber, stage: "accepted",
             reviewedContentHash: resumedAcceptance.review.reviewedContentHash });
           this.logStage(stageLanguage, { zh: "复用已通过终检的候选稿，跳过规划、写稿和审稿",
             en: "reusing the candidate that passed the final check; skipping planning, drafting and review" });
-          for (const stage of ["draft", "review", "final-check", "polish", "polish-check"] as const) report(stage, "completed");
+          for (const stage of ["draft", "review", "final-check"] as const) report(stage, "completed");
         }
         const resumeEdit = progress && !repairOpening && resumed ? progress : undefined;
         const result = resumedAcceptance ? {
@@ -2287,9 +2293,10 @@ export class PipelineRunner {
             result.draft.title, result.draft.content, pipelineLang).lineage) readerSnapshot = saved;
         } else {
           report("review", "completed");
-          report("final-check", "completed");
           if (revisedContent !== undefined && revisedContent !== result.draft.content) report("cleanup", "reverted");
-          const edited = await polish(result.draft.title, result.draft.content, result.audit, result.usage, reducedControlInput, result.writerCount, previousChapter, resumeEdit);
+          report("final-check", "running");
+          const edited = await finalCheck(result.draft.title, result.draft.content, result.audit, result.usage, reducedControlInput, result.writerCount, previousChapter, resumeEdit);
+          report("final-check", "completed");
           revisionApplied = !!resumeEdit?.revisionApplied || edited.content !== result.draft.content || revisedContent === result.draft.content
             || result.writerCount !== countChapterLength(result.draft.content, lengthSpec.countingMode);
           result.draft = { ...result.draft, content: edited.content };
@@ -2303,13 +2310,28 @@ export class PipelineRunner {
               en: "Could not checkpoint the candidate that passed the final check: " + String(error),
             }));
         }
-        const { plan, usage } = await planner.reconcileProductionPlan({
+        const reconciliation = {
           chapterNumber, content: result.draft.content, memo: writeInput.chapterMemo,
           context: baselineContext, storyFrame: authorityStoryFrame, bookRules: authorityBookRules,
           pendingHooks: runtimeSnapshot.hooks.hooks,
+        };
+        const { plan, usage } = await chapterStep(["reconcile", reconciliation],
+          () => planner.reconcileProductionPlan(reconciliation)).catch(error => {
+          const candidate = draftCandidate.current();
+          const upstream = error?.code === "MODEL_UPSTREAM_ERROR";
+          if ((upstream || error?.code === "MODEL_EMPTY_RESPONSE") && candidate?.accepted && candidate.content === result.draft.content) {
+            const citing = error.resultTool === "submit_event_citations";
+            error.message = this.localize(pipelineLang, {
+              zh: `第${chapterNumber}章已通过终检，已保留 ${candidate.count} 字候选稿。${citing ? "核对事件原文引用" : "同步剧情进度"}时${upstream ? "模型服务重试后仍报错（upstream_error）" : "模型连续返回空内容"}。继续写本章可从这里重试。`,
+              en: `Chapter ${chapterNumber} passed the final check. The candidate was saved. ${upstream ? "The provider failed after retries (upstream_error)" : "The model returned no result"} while ${citing ? "checking event citations" : "updating story progress"}. Resume this chapter to retry.`,
+            });
+          }
+          throw error;
         });
-        const settled = await writer.settleChapterState({ ...draftInput, title: result.draft.title,
-          content: result.draft.content, contextPackage: protectedContext, baselineSnapshot: runtimeSnapshot });
+        const settlement = { ...draftInput, title: result.draft.title,
+          content: result.draft.content, contextPackage: protectedContext, baselineSnapshot: runtimeSnapshot };
+        const settled = await chapterStep(["settle", result.draft.title, result.draft.content, protectedContext],
+          () => writer.settleChapterState(settlement));
         const usageWithPlan = PipelineRunner.addUsage(PipelineRunner.addUsage(result.usage, usage), repairPlanningUsage);
         const saved = await persist({ output: settled, finalContent: result.draft.content, auditResult: result.audit,
           writerCount: result.writerCount, totalUsage: PipelineRunner.addUsage(usageWithPlan, settled.tokenUsage),
@@ -2318,9 +2340,16 @@ export class PipelineRunner {
         return saved;
       } catch (error) {
         const candidate = draftCandidate.current();
-        if (candidate && error instanceof Error) Object.assign(error, {
-          candidatePreserved: true, candidateLength: candidate.count, pauseProduction: true,
-        });
+        if (candidate && error instanceof Error) {
+          Object.assign(error, { candidatePreserved: true, candidateLength: candidate.count, pauseProduction: true });
+          const failure = error as Error & { code?: string; resultTool?: string };
+          if (candidate.accepted && failure.code === "MODEL_TOOL_ARGUMENTS_INVALID" && failure.resultTool === "submit_runtime_state_delta") {
+            error.message = this.localize(pipelineLang, {
+              zh: `第${chapterNumber}章同步剧情状态时，模型返回的数据格式有误。已保留通过终检的 ${candidate.count} 字正文。继续写本章可从剧情状态同步重试。`,
+              en: `Chapter ${chapterNumber} received invalid story state data. The approved draft was saved. Continue this chapter to retry state synchronization.`,
+            });
+          }
+        }
         throw error;
       }
     }
@@ -2330,8 +2359,10 @@ export class PipelineRunner {
       const control = controlInput();
       report("draft", "completed");
       report("review", "completed");
-      const edited = await polish(title, content, { summary: "", observations: [] },
+      report("final-check", "running");
+      const edited = await finalCheck(title, content, { summary: "", observations: [] },
         { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, control, progress.writerCount, undefined, progress);
+      report("final-check", "completed");
       const settled = await writer.settleChapterState({ book, bookDir, chapterNumber, title, content: edited.content,
         chapterIntent: writeInput.chapterIntent, contextPackage: control.contextPackage });
       return persist({ output: settled, finalContent: edited.content, auditResult: edited.audit,
@@ -2484,8 +2515,9 @@ export class PipelineRunner {
       }
 
       this.throwIfOperationAborted();
-      if (finalContent !== reviewResult.content) {
-        report("final-check", "running");
+      report("final-check", "running");
+      const cleanupChanged = finalContent !== reviewResult.content;
+      if (cleanupChanged) {
         const revised = await reviewDraft(finalContent, totalUsage);
         this.throwIfOperationAborted();
         totalUsage = revised.totalUsage;
@@ -2506,13 +2538,14 @@ export class PipelineRunner {
           const executionNotes = auditResult.observations.filter((finding) => finding.category === "execution");
           auditResult = { ...revised.review, observations: [...revised.review.observations, ...executionNotes] };
         }
-        report("final-check", rejectCleanup ? "reverted" : "completed");
       }
       const unresolvedStructure = currentStructuralFindings(finalContent, auditResult);
       const unresolvedChapter = unresolvedStructure.filter((finding) => finding.code === CHAPTER_STRUCTURE_ISSUE);
       if (unresolvedChapter.length && await replan(unresolvedChapter.map((finding) => finding.summary).join("\n"))) continue;
       if (unresolvedStructure.length) await qualityFailure(finalContent, output.title, unresolvedStructure);
-      const edited = await polish(output.title, finalContent, auditResult, totalUsage, reducedControlInput, writerCount);
+      const reverted = cleanupChanged && finalContent === reviewResult.content;
+      const edited = await finalCheck(output.title, finalContent, auditResult, totalUsage, reducedControlInput, writerCount);
+      report("final-check", reverted ? "reverted" : "completed");
       finalContent = edited.content;
       auditResult = edited.audit;
       totalUsage = edited.usage;

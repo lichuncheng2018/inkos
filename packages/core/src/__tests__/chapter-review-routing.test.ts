@@ -1,5 +1,8 @@
+import { describe, expect, it } from "vitest";
 import { CHAPTER_PLAN_DEVIATION, CHAPTER_STRUCTURE_ISSUE, PROSE_READABILITY, SCENE_STRUCTURE_ISSUE } from "../agents/continuity.js";
-import { routeChapterReviewFinding, selectChapterCleanupTargets, selectStructuralReviewFindings, selectStructuralReviewIssues, selectStructuralReviewTargets } from "../pipeline/chapter-review.js";
+import { publicationIssueRank } from "../pipeline/autonomous-chapter.js";
+import { isLockedOpeningProseAdvice, isPublicationBlockingProse, routeChapterReviewFinding, selectChapterCleanupTargets, selectStructuralReviewFindings, selectStructuralReviewIssues, selectStructuralReviewTargets } from "../pipeline/chapter-review.js";
+import { PROSE_LINT_ISSUE_PREFIX } from "../utils/prose-lint.js";
 import type { AuditResult } from "../agents/continuity.js";
 
 describe("chapter review finding routing", () => {
@@ -9,6 +12,36 @@ describe("chapter review finding routing", () => {
     expect(routeChapterReviewFinding({ code: PROSE_READABILITY, summary: "unclear", evidence: [], category: "quality", assessment: "issue" })).toBe("local");
     expect(routeChapterReviewFinding({ code: CHAPTER_PLAN_DEVIATION, summary: "omission", evidence: [], category: "quality", assessment: "issue" })).toBe("canon");
     expect(routeChapterReviewFinding({ code: "taste", summary: "quiet", evidence: [], category: "quality", assessment: "observation" })).toBe("subjective");
+  });
+
+  it("blocks unclear action, voice drift and unpunctuated dialogue, not wording nits", () => {
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-clarity`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-clarity-speaker`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-opening-speaker`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-voice`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-voice-ledger`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-dialogue-ending`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_LINT_ISSUE_PREFIX}dialogue-ending`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-character-reaction`)).toBe(true);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-payoff`)).toBe(false);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-dialogue-reply`)).toBe(false);
+    expect(isPublicationBlockingProse(`${PROSE_READABILITY}-wording`)).toBe(false);
+    const unclear = { code: `${PROSE_READABILITY}-clarity`, summary: "谁在说话不清楚", evidence: [], category: "quality" as const, assessment: "issue" as const };
+    expect(publicationIssueRank([unclear], []).blockingIssues).toEqual([unclear]);
+    expect(publicationIssueRank([unclear], []).rank).toBe(100);
+  });
+
+  it.each(["clarity", "character-reaction"])("keeps approved opening %s findings advisory", suffix => {
+    const opening = "潮水已经淹到窗沿。";
+    const content = `${opening}\n\n后文。`;
+    expect(isLockedOpeningProseAdvice({
+      code: `${PROSE_READABILITY}-${suffix}`,
+      sourceRefs: [{ sourceId: "chapter-1", quote: opening }],
+    }, content, 1, opening)).toBe(true);
+    expect(isLockedOpeningProseAdvice({
+      code: `${PROSE_READABILITY}-${suffix}`,
+      sourceRefs: [{ sourceId: "chapter-1", quote: "后文。" }],
+    }, content, 1, opening)).toBe(false);
   });
 
   it("selects only uniquely cited structural issues from the current chapter", () => {
@@ -47,5 +80,3 @@ describe("chapter review finding routing", () => {
     expect(targets.targetLines).toEqual([{ startLine: 3, endLine: 3 }]);
   });
 });
-
-import { describe, expect, it } from "vitest";

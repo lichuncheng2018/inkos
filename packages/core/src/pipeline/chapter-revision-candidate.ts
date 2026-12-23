@@ -17,12 +17,14 @@ const SettlementInput=z.object({authorityHash:z.string(),contentHash:z.string(),
 const CandidateReview = z.object({ summary: z.string(), reviewedContentHash: z.string(), publicationReviewKey: z.string().optional(), observations: z.array(ObservationSchema) }).strict();
 /** The kept prose passed every publication check under this plan. Later phases
  * (plan reconciliation, state settlement, publication) resume from here. */
-const AcceptedChapter=z.object({contentHash:z.string(),writerCount:z.number().int().nonnegative(),revisionApplied:z.boolean(),polished:z.boolean().optional(),
+const AcceptedChapter=z.object({contentHash:z.string(),writerCount:z.number().int().nonnegative(),revisionApplied:z.boolean(),
+  // Existing checkpoints used the automatic polish flag to mark the final check.
+  finalChecked:z.boolean().optional(),polished:z.boolean().optional(),
   readerSnapshot:ReaderSnapshot.optional(),writeInput:z.record(z.string(),z.unknown())}).strict();
 // A valid edit is durable before its audit. It is not permission to publish.
 const EditorialProgress = z.object({
   contentHash: z.string(), writerCount: z.number(), revisionApplied: z.boolean(),
-  followUp: z.boolean(), prior: z.array(ObservationSchema),
+  followUp: z.boolean(), prior: z.array(ObservationSchema), polishComparison: z.string().optional(),
 }).strict();
 export type EditorialState = Omit<z.infer<typeof EditorialProgress>, "contentHash">;
 
@@ -31,10 +33,10 @@ const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 export function editorialState(draft: z.infer<typeof SavedCandidate> | undefined): EditorialState | undefined {
   if (!draft) return;
-  const progress = draft.editorial ?? (draft.accepted?.polished ? draft.accepted : undefined);
+  const progress = draft.editorial ?? ((draft.accepted?.finalChecked ?? draft.accepted?.polished) ? draft.accepted : undefined);
   if (!progress || progress.contentHash !== hash(draft.content)) return;
   return { writerCount: progress.writerCount, revisionApplied: progress.revisionApplied,
-    followUp: draft.editorial?.followUp ?? false, prior: draft.editorial?.prior ?? [] };
+    polishComparison: draft.editorial?.polishComparison, followUp: draft.editorial?.followUp ?? false, prior: draft.editorial?.prior ?? [] };
 }
 
 function candidatePath(bookId:string,chapterNumber:number){
@@ -132,6 +134,7 @@ export async function chapterRevisionCandidate(input:{projectRoot:string;bookId:
       await persist(next);
   };
   return{
+    identity,
     current:()=>saved,
     bindPlan(input: Record<string, unknown>) { planInput = input; },
     record,
@@ -157,7 +160,7 @@ export async function chapterRevisionCandidate(input:{projectRoot:string;bookId:
      * drafting and review; only the phases after acceptance run again. */
     accepted(){
       const accepted=saved?.accepted;
-      if(!saved||!accepted?.polished||!saved.review||accepted.contentHash!==hash(saved.content))return undefined;
+      if(!saved||!(accepted?.finalChecked ?? accepted?.polished)||!saved.review||accepted.contentHash!==hash(saved.content))return undefined;
       return{title:saved.title??'',content:saved.content,review:saved.review,writerCount:accepted.writerCount,
         revisionApplied:accepted.revisionApplied,readerSnapshot:accepted.readerSnapshot,writeInput:accepted.writeInput};
     },
@@ -169,7 +172,7 @@ export async function chapterRevisionCandidate(input:{projectRoot:string;bookId:
       await persist(SavedCandidate.parse({version:2,identity,...writing,lengthSpec:input.lengthSpec,...(draft.title?{title:draft.title}:{}),content:draft.content,count,distance,reviewRank:0,
         review:{summary:audit.summary,reviewedContentHash:audit.reviewedContentHash,
           ...(audit.publicationReviewKey?{publicationReviewKey:audit.publicationReviewKey}:{}),observations:audit.observations},
-        accepted:{contentHash:hash(draft.content),writerCount:details.writerCount,revisionApplied:details.revisionApplied,polished:true,
+        accepted:{contentHash:hash(draft.content),writerCount:details.writerCount,revisionApplied:details.revisionApplied,finalChecked:true,
           readerSnapshot:details.readerSnapshot,writeInput:JSON.parse(JSON.stringify(details.writeInput))}}));
     },
     async complete(){await rm(path,{force:true});},

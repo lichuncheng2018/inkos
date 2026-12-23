@@ -138,6 +138,8 @@ export {
   createCurrentArtifact,
 } from "./artifact-revisions.js";
 export { syncWorkSourceArtifacts, createInitialWorkManifestWrite } from "./source-sync.js";
+export { importBookOutline } from "./outline-import.js";
+export { importOpeningRevision } from "./opening-revision.js";
 export { migrateLegacyWorks, type LegacyMigrationItem } from "./legacy-migration.js";
 
 export { createShortProductionStageTools } from "./tools/short-production.js";

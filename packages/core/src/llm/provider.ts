@@ -170,7 +170,8 @@ export function guardAssistantMessageStream<TApi extends PiApi>(
           if (("delta" in event && event.delta.length > 0)
             || event.type === "toolcall_start" || event.type === "toolcall_end"
             || event.type === "done" || event.type === "error") deadline.activity();
-          if (event.type === "error" && externallyVisibleEvents === 0
+          if (event.type === "error" && event.error.stopReason !== "aborted" && externallyVisibleEvents === 0
+            && !event.error.content.some(part => part.type === "toolCall" || (part.type === "text" && part.text.trim()))
             && isTransientLLMHttpError(new Error(event.error.errorMessage ?? ""))) {
             throw new Error(event.error.errorMessage);
           }
@@ -217,7 +218,8 @@ export function guardAssistantMessageStream<TApi extends PiApi>(
     }
     const errorCode = lastError instanceof LLMStreamInactivityError
       ? "MODEL_STREAM_INACTIVITY"
-      : isUnsupportedTemperatureError(String(lastError)) ? MODEL_TEMPERATURE_UNSUPPORTED : undefined;
+      : isUnsupportedTemperatureError(String(lastError)) ? MODEL_TEMPERATURE_UNSUPPORTED
+      : !callerSignal?.aborted && isUpstreamError(lastError) ? "MODEL_UPSTREAM_ERROR" : undefined;
     const message: AssistantMessage & {errorCode?: string} = {
       role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
@@ -874,8 +876,13 @@ function isTransientLLMTransportError(error: unknown): boolean {
   ].some((needle) => text.includes(needle));
 }
 
+// Responses can terminate an HTTP 200 stream with a provider error event.
+function isUpstreamError(error: unknown): boolean {
+  return /\bupstream_error\b/i.test(collectErrorText(error));
+}
+
 /**
- * Transient *HTTP-level* upstream failures worth retrying: 429 (rate limit),
+ * Transient upstream failures worth retrying: 429 (rate limit), upstream_error,
  * 502/503/504 (gateway / temporarily unavailable / overloaded). These are the
  * aggregator blips that previously aborted whole architect/writer/short runs
  * because only transport-level errors were retried.
@@ -891,6 +898,7 @@ export function isTransientLLMHttpError(error: unknown): boolean {
   }
   const status = providerHttpStatus(error);
   if (status !== undefined) return [429, 502, 503, 504].includes(status);
+  if (isUpstreamError(error)) return true;
   const statusHit = /\b(429|502|503|504)\b/.test(text);
   const phraseHit = [
     "temporarily unavailable",

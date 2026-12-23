@@ -1,3 +1,4 @@
+import { proseFocus } from "./story-focus.js";
 import {authorTextScopeContract,authorEditPermission,type RetainedLineOperation} from './author-edit-scope.js';
 import {SourceLocatorAgent} from './source-locator.js';
 import type {RevisionPassage} from './revision-evidence.js';
@@ -26,6 +27,7 @@ import { splitAuthorIntent } from "../utils/writer-context.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
 import type { LLMMessage, LLMResponse } from "../llm/provider.js";
 import { parseChapterDraftText } from "./writer.js";
+import { longformPromptContract } from "./longform-prompt-contract.js";
 
 export type ReviseMode = "polish" | "rewrite" | "rework" | "anti-detect" | "spot-fix";
 
@@ -43,6 +45,8 @@ const PROSE_ATTEMPTS = 3;
 
 export interface ReviseOutput {
   readonly revisedContent: string;
+  /** Unpublished editorial pass only. The input survived both length misses. */
+  readonly revertedPolishCounts?: readonly number[];
   readonly retainedOperation?:RetainedLineOperation;
   readonly wordCount: number;
   readonly editPermission?: ReturnType<typeof authorEditPermission>;
@@ -68,6 +72,8 @@ export class ReviserAgent extends BaseAgent {
   }): Promise<ReviseOutput> {
     const { language, chapterNumber, title, content, lengthSpec, approvedOpening } = input;
     const en = language === "en";
+    const originalCount = countChapterLength(content, lengthSpec.countingMode);
+    const budget = polishLengthBudget(lengthSpec, originalCount, approvedOpening, language);
     const brief = splitAuthorIntent(this.ctx, input.contextPackage.selectedContext.filter(entry =>
       entry.source !== "runtime/chapter_memo" && !entry.source.endsWith("/production_plan.json")), language);
     const findings = input.findings.map(({ assessment, code, summary, sourceRefs, evidence }) => ({
@@ -81,18 +87,28 @@ export class ReviserAgent extends BaseAgent {
       input.previousEnding && (en ? "Previous ending, for continuity and voice only" : "前章结尾，只用来衔接情节和口吻") + "\n" + input.previousEnding,
       (en ? "Chapter plan" : "本章章纲") + "\n" + input.chapterMemo,
       (en ? "Length in words, excluding the title" : "正文篇幅，按非空白字符计，含标点、不含标题") + "\n" +
-        JSON.stringify({ ...lengthSpec, currentCount: countChapterLength(content, lengthSpec.countingMode) }),
+        JSON.stringify({ ...lengthSpec, currentCount: originalCount }),
       approvedOpening && (en ? "Keep this opening verbatim" : "以下开篇已经认可，逐字保留") + "\n" + approvedOpening,
       (en ? "Findings on this draft" : "本稿审读意见") + "\n" + JSON.stringify(findings),
       (en ? "Complete draft" : "待精修的整章正文") + "\n" + content,
+      budget.instruction,
     ].filter(Boolean).join("\n\n");
     const maxTokens = Math.min(this.ctx.client.defaults.maxTokens, Math.ceil(Math.max(content.length, lengthSpec.target) * 4) + 8192);
-    const output = await this.writeRewrite([
-      { role: "system", content: chapterPolishPrompt(language) },
+    const misses: number[] = [];
+    const { result, usage } = await this.writeProse([
+      { role: "system", content: [chapterPolishPrompt(language), proseFocus(en)].join("\n\n") },
       ...brief.prefix,
       { role: "user", content: task },
-    ], maxTokens, language, lengthSpec, text => chapterDocumentBody(text, chapterNumber, title, language),
-    undefined, 0.3, async text => {
+    ], {
+      temperature: 0.3, maxTokens, language, attempts: 2,
+      // Retry length alone. A damaged or unapproved edit must still fail immediately.
+      retryNotice: error => {
+        if ((error as {code?: string}).code !== "CHAPTER_LENGTH_OUT_OF_RANGE") throw error;
+        return budget.correction(misses.at(-1)!);
+      },
+    }, (reply, attempt) => {
+      const text = chapterDocumentBody(parseChapterDraftText(reply).content, chapterNumber, title, language);
+      if (!text.trim()) throw proseRejection("CHAPTER_BODY_EMPTY", language, "missing chapter prose", "回复里没有正文");
       if (approvedOpening) {
         const body = openingBody(text, language);
         if (body !== approvedOpening && !body.startsWith(approvedOpening + "\n")) {
@@ -103,8 +119,22 @@ export class ReviserAgent extends BaseAgent {
       if (text.split("\uFFFD").length > content.split("\uFFFD").length) {
         throw proseRejection("CHAPTER_REPAIR_TEXT_DAMAGED", language, "restore damaged characters", "照原文恢复乱码处");
       }
-    }, 1);
-    return { ...output, wordCount: countChapterLength(output.revisedContent, lengthSpec.countingMode) };
+      const count = countChapterLength(text, lengthSpec.countingMode);
+      if (!chapterLengthGap(count, lengthSpec)) return text;
+      misses.push(count);
+      // No clipping, no invented padding. Only the already reviewed original can
+      // substitute for a failed correction; the runner still enforces its audit.
+      if (attempt.last && originalCount > 0 && !chapterLengthGap(originalCount, lengthSpec)) {
+        this.ctx.signal?.throwIfAborted();
+        return content;
+      }
+      assertChapterLength(text, lengthSpec);
+      return text;
+    });
+    return {
+      revisedContent: result, wordCount: countChapterLength(result, lengthSpec.countingMode), tokenUsage: usage,
+      ...(misses.length === 2 ? { revertedPolishCounts: misses } : {}),
+    };
   }
 
   async reviseChapter(
@@ -354,7 +384,7 @@ export class ReviserAgent extends BaseAgent {
         throw Object.assign(new Error(JSON.stringify({code:failure.code,...failure.delivery,scope:"selected_ranges",replacementBudget,
           fieldLengths:fieldLengths(result),candidateCommitted:false,
           instruction:"Adjust only the named replacement fields to meet the shared chapter length range. Preserve the current facts and all protected text."})),
-          {code:failure.code,delivery:failure.delivery,adjustment:failure.adjustment});
+          {code:failure.code,delivery:failure.delivery,adjustment:failure.adjustment,replacementBudget});
       }
       return result;
     };
@@ -446,10 +476,9 @@ export class ReviserAgent extends BaseAgent {
     nearestSpec: LengthSpec | undefined,
     temperature: number,
     onCandidate?: (content: string) => Promise<void>,
-    attempts = PROSE_ATTEMPTS,
   ): Promise<ReviseOutput> {
     const nearest = nearestLengthAttempt<string>(nearestSpec);
-    const { result, usage } = await this.writeProse(messages, { temperature, maxTokens, language, attempts }, async (reply) => {
+    const { result, usage } = await this.writeProse(messages, { temperature, maxTokens, language }, async (reply) => {
       const revisedContent = normalizeContent(parseChapterDraftText(reply).content);
       if (!revisedContent.trim()) throw proseRejection("CHAPTER_BODY_EMPTY", language, "the reply contained no chapter prose", "回复里没有正文");
       nearest.observe(revisedContent, revisedContent);
@@ -488,7 +517,8 @@ export class ReviserAgent extends BaseAgent {
   /** Plain-text prose turns. A rejected draft goes back with the reason, as a rejected tool result would. */
   private async writeProse<T>(
     messages: ReadonlyArray<LLMMessage>,
-    options: { readonly temperature: number; readonly maxTokens: number; readonly language: "zh" | "en"; readonly attempts?: number },
+    options: { readonly temperature: number; readonly maxTokens: number; readonly language: "zh" | "en"; readonly attempts?: number;
+      readonly retryNotice?: (failure: unknown) => string },
     accept: (reply: string, attempt: { readonly index: number; readonly last: boolean }) => T | Promise<T>,
   ): Promise<{ readonly result: T; readonly usage: LLMResponse["usage"] }> {
     const turns: LLMMessage[] = [...messages];
@@ -511,8 +541,9 @@ export class ReviserAgent extends BaseAgent {
         const code = (error as { code?: string }).code;
         if (code === "CHAPTER_LENGTH_OUT_OF_RANGE") lengthFailure = error;
         recordExecutionEvidence("worker-result-invalid", { code: code ?? "WORKER_DOMAIN_INVALID", worker: this.name, channel: "text", attempt: attempt + 1 });
+        const notice = options.retryNotice?.(error) ?? rejectionNotice(error, options.language);
         if (response.content.trim()) turns.push({ role: "assistant", content: response.content });
-        turns.push({ role: "user", content: rejectionNotice(error, options.language) });
+        turns.push({ role: "user", content: notice });
       }
     }
     // A complete draft that missed only on length is the one a caller may still keep.
@@ -754,6 +785,13 @@ function rejectionNotice(error: unknown, language: "zh" | "en"): string {
     reason = english
       ? `with it the chapter would come to ${count} ${words ? "words" : "characters"}; write at least ${failure.adjustment.atLeast} ${shorter ? "fewer" : "more"}`
       : `用上它全章是${count}${words ? "词" : "字"}，至少要${shorter ? "少" : "多"}写${failure.adjustment.atLeast}${words ? "词" : "字"}`;
+    if (failure.replacementBudget) {
+      const { minimum, maximum } = failure.replacementBudget;
+      const bound = shorter ? maximum : minimum;
+      return english
+        ? `That edit was not used: ${reason}. Return only the marked replacements, ${shorter ? "at most" : "at least"} ${bound} ${words ? "words" : "characters"} combined. Keep the original markers.`
+        : `这版未采用，${reason}。只交指定段落的替换文字，合计${shorter ? "最多" : "至少"}${bound}${words ? "词" : "字"}，保留原标记，不要交整章。`;
+    }
   }
   return english
     ? `That draft was not used and the chapter is unchanged: ${reason}. Write it again in full under the same requirements.`
@@ -776,20 +814,55 @@ function nearestLengthAttempt<T>(spec: LengthSpec | undefined) {
   };
 }
 
+/** Aim near the source, with room for estimation error at either hard limit.
+ * This is guidance only. A good edit anywhere inside the author's range passes. */
+function polishLengthBudget(spec: LengthSpec, original: number, opening: string | undefined, language: "zh" | "en") {
+  const min = spec.minChapterLength ?? 0;
+  const max = spec.maxChapterLength ?? Infinity;
+  const locked = opening ? countChapterLength(opening, spec.countingMode) : 0;
+  if (locked > max) throw Object.assign(new Error(language === "en"
+    ? "The approved opening alone exceeds the chapter maximum." : "已认可的开篇本身已超过章节上限。"),
+    { code: "CHAPTER_EDIT_SCOPE_CONFLICT" });
+  const margin = Math.min(Math.floor((max - min) / 4), Math.round(spec.target * 0.05));
+  const floor = spec.minChapterLength === undefined ? 0 : min + margin;
+  const aim = Math.min(max, Math.max(locked, floor, Math.min(max - margin, original)));
+  const en = language === "en";
+  const unit = spec.countingMode === "en_words" ? (en ? "words" : "词") : (en ? "characters" : "字");
+  const instruction = [
+    en ? `Keep the edit about the same length. Aim for ${aim} ${unit} in total. Offset additions by cutting repetition. Keep the ending and payoff.`
+      : `尽量等长精修，全章争取控制在${aim}${unit}左右。新增几句就从重复解释里省回相应篇幅。保留关键动作、收益和完整结尾。`,
+    locked && (en ? `The fixed opening takes ${locked} of these. Aim for ${aim-locked} after it.`
+      : `已确认的开篇占${locked}${unit}，余下正文约${aim-locked}${unit}。`),
+    spec.maxChapterLength !== undefined && original <= max && (en
+      ? `Only ${max-original} ${unit} of headroom. Do not fill it deliberately.`
+      : `原稿离上限只剩${max-original}${unit}，无须用满。`),
+  ].filter(Boolean).join(en ? " " : "");
+  return { instruction, correction(count: number) {
+    const excess = count > max;
+    const gap = chapterLengthGap(count, spec);
+    const change = Math.abs(count - aim);
+    return en
+      ? `The edited body measures ${count} ${unit}. ${excess ? "Cut" : "Add"} at least ${gap}, preferably about ${change}, to reach ${aim}. Adjust only the length of your last edit. ${excess ? "Trim redundant explanations and routine transitions." : "Restore necessary details and reactions from the original."} Preserve the approved opening verbatim, facts, numbers, fixes and ending. Return the whole chapter body only.`
+      : `刚才精修稿实测${count}${unit}，至少${excess ? "删减" : "补回"}${gap}${unit}，建议${excess ? "删减" : "补回"}约${change}${unit}，目标${aim}${unit}。只调整刚才这版的篇幅。${excess ? "优先压缩复述、解释和过场。" : "从原稿恢复有用的动作、细节和人物反应，不添新剧情。"}逐字保留已认可的开篇，保留事实、数字、已经修好的问题和完整结尾。只交调整后的完整正文。`;
+  }};
+}
+
 function chapterPolishPrompt(language: "zh" | "en"): string {
   return language === "zh" ? [
+    longformPromptContract("reviser", language),
     "你是这本连载的网文精修编辑。初稿已经写完。先像一路追更的付费读者一样从头读到尾，找出哪里看不懂、想跳过，哪里最值得多停一会儿，读到章末还惦记什么。再按本书作者的口吻直接把这一章修到能发表。",
     "先读作者意图、书规、前文、当前状态和本章章纲。沿用本书的视角、用词、标点和分段习惯。用自然、平实、好懂的大白话，去掉机械句式、刻意对仗、翻译腔和旁白替人下的结论。原来顺口、有趣、有温度的句段照留。必要时可以局部重写。",
     "逐条对照本稿审读意见和原文。issue 要找到根因并修到读者能看懂。observation 供判断，里面也可能有值得保留的长处。字词频次、段落统计只帮你定位，别为了压数字换近义词或乱改标点。即使没有报错，也要通读全章，自行找出影响阅读的地方。",
     "人物各有在意的事。留住主角的小算盘、喜好和下意识的反应。配角也有自己的目的，按交情和眼下的处境开口。答话缺了前提，先看这个人实际听到了什么，只修接不上的那几句，不编新事实替他圆话。保留有来由的回避、误会、玩笑和日常短答，不为突出个性改掉顺口的话。别让配角轮流捧场，别为了交代设定安排一问一答。",
-    "把篇幅让给关键选择、当场结果和人物反应。读者已经看见的收益，别再解释一遍。能力到底好不好用，可以从以前费劲的事眼下怎么做、日子有了什么变化写出来。合并重复操作、例行交接和流水账，留下影响决定的条件、必要的数字和生活细节。章末接住已埋的细节，在结果落地或人物有了下一步打算的地方自然收住，不硬添冲突、打脸、危机或悬念。",
+    "把篇幅让给关键选择、当场结果和人物反应。读者已经看见的收益，别再解释一遍。能力到底好不好用，可以从以前费劲的事眼下怎么做、日子有了什么变化写出来。合并重复操作、例行交接和流水账。删改后对照原稿，读者还能看出他为什么犹豫、为什么这回敢做吗？留下影响决定的条件、必要的数字和生活细节，别删掉人的反应只剩算式。章末接住已埋的细节，在结果落地或人物有了下一步打算的地方自然收住，不硬添冲突、打脸、危机或悬念。",
     "交稿前逐场核对时间先后、人物能知道什么、资源从哪来到哪去，按本书实际设定核算收支、成长进度、能力次数和持续效果。保留核心事件、因果、人物关系、系统原文和已定结果。没有依据的地方不编新规则、不替作者决定后续剧情、不提前兑现下一章。遵守本章字数上下限，不灌水。",
     "只交精修后的完整正文，从第一句写到章末。不要章名、审稿报告、改动说明、对比、代码块或保存回执。若确实无需改动，照交原文。",
   ].join("\n\n") : [
+    longformPromptContract("reviser", language),
     "You are the line and story editor of this serial. Read the whole finished draft as a paying reader returning for the next installment. Find where attention slips, a choice is unclear, a payoff feels thin or the ending rings false. Edit the chapter directly in this author's voice.",
     "Use the author's intent, established rules, previous ending, current state and chapter plan. Keep the viewpoint, diction, punctuation, paragraph rhythm, good lines, humor and warmth. Use plain idiomatic prose. Rewrite passages where necessary. Remove mechanical phrasing and explanations of things the reader has already seen.",
     "Check each finding against the draft. Fix the cause of each issue. Observations can identify strengths or possible friction. Treat counts as clues, never quotas. Read and edit the whole chapter even when there are no findings.",
-    "Give each speaker their own purpose and let familiarity shape dialogue. Repair a broken reply from what the speaker actually heard, without inventing facts. Keep plausible evasions, jokes, misunderstandings and ordinary short answers. Keep small personal calculations and spontaneous reactions. Compress routine steps and make room for meaningful choices and consequences. Show how an ability changes an everyday task. Let the ending follow from what just happened without inventing danger or a cliffhanger.",
+    "Give each speaker their own purpose and let familiarity shape dialogue. Repair a broken reply from what the speaker actually heard, without inventing facts. Keep plausible evasions, jokes, misunderstandings and ordinary short answers. Keep small personal calculations and spontaneous reactions. Compress routine steps. Compare the edit to the original: keep what explains a hesitation or change of mind, not just the arithmetic. Show abilities through the difference they make when relevant. Let the ending follow from what just happened without inventing danger or a cliffhanger.",
     "Verify chronology, knowledge, balances, resources, progression, uses and lasting effects where relevant. Preserve canon, causality, relationships, events, outcomes and any required verbatim text. Do not invent rules or borrow future events. Respect the length bounds without padding.",
     "Return only the complete edited prose from first sentence to last. Omit the title, commentary, markup and edit report. If no changes are warranted, return the original prose.",
   ].join("\n\n");
@@ -824,9 +897,9 @@ function buildRevisionProtocol(
     },
   } as const;
   const expressionContract = language === "en"
-    ? "Use the author’s current style direction first, then the Work’s stated intent, style guide and book rules, then the active voice Skill and general writing defaults. Judge the cited passage in the full scene. Repair the cause, keeping the living detail, humor or direct feeling that already works. A repeated explanation can simply go when the scene already carries the fact. Keep the story and respect the authorized edit scope."
-    : "采用作者当次要求的文风，再依次参考作品的作者意图、文风指南、书规文风条款、已激活的文风 Skill 和通用默认。把指出的问题放回整场戏修。指代不清就点明人或物，因果缺了一步就从已有事实里接上，不编新规则。口吻跑偏时按本书约定和人物眼下的打算重述，保留必要的数目与条件。只缺对白句末标点时按语气补在引号内，原话不动。留住原来有用的生活细节、合口气的玩笑和直接的情感。读者已经知道的事，删掉重复说明就可以。保持剧情事实，在本次授权范围内改。";
+    ? "Use the author’s current style direction first, then the Work’s stated intent, style guide and book rules, then the active voice Skill and general writing defaults. Judge the cited passage in the full scene. Repair the cause, keeping the living detail, humor or direct feeling that already works. When a reaction rings false, preserve familiar knowledge and direct surprise or doubt at the actual change. Do not invent a memory to justify it. A repeated explanation can simply go when the scene already carries the fact. Keep the story and respect the authorized edit scope."
+    : "采用作者当次要求的文风，再依次参考作品的作者意图、文风指南、书规文风条款、已激活的文风 Skill 和通用默认。把指出的问题放回整场戏修。修人物反应时保留他本来就懂的事，让惊喜或疑虑落在新变化上。保留合情的反问、试探和直抒胸臆，不编往事，不把章纲评语抄进心声。指代不清就点明人或物，因果缺了一步就从已有事实里接上，不编新规则。口吻跑偏时按本书约定和人物眼下的打算重述，保留必要的数目与条件。只缺对白句末标点时按语气补在引号内，原话不动。留住原来有用的生活细节、合口气的玩笑和直接的情感，也保留能说明人物为何这样选择的有效反应、判断依据和行动。读者已经知道的事，删掉重复说明就可以。保持剧情事实，在本次授权范围内改。";
   return language === "en"
-    ? `Revise with the activated professional Skill and governed context. ${modes[mode].en}\n\n${expressionContract}\n\n${deliveries[delivery].en}`
-    : `按已激活的专业 Skill 和 governed context 修订。${modes[mode].zh}\n\n${expressionContract}\n\n${deliveries[delivery].zh}`;
+    ? `${longformPromptContract("reviser", language)}\n\nRevise with the activated professional Skill and governed context. ${modes[mode].en}\n\n${expressionContract}\n\n${deliveries[delivery].en}`
+    : `${longformPromptContract("reviser", language)}\n\n按已激活的专业 Skill 和 governed context 修订。${modes[mode].zh}\n\n${expressionContract}\n\n${deliveries[delivery].zh}`;
 }

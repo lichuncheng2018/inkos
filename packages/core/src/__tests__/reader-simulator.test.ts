@@ -49,6 +49,7 @@ it.each([
   expect(options).toMatchObject({ professionalGuidance: false, includeAuthorRequest: false });
   expect(messages).toHaveLength(2);
   expect(messages[0]!.content).toContain(comprehensionCheck);
+  expect(messages[0]!.content).toContain(language === "zh" ? "别把惊喜的反问当成无知" : "ignorance of a familiar fact");
   expect(messages[0]!.content).toContain(evidenceCheck);
   expect(messages[0]!.content).toContain(readabilityCheck);
   expect(messages[0]!.content).toContain(language === "zh" ? "能从动作或对白看明白，就算交代清楚" : "If what people do or say makes the point clear, it is clear enough");

@@ -133,6 +133,8 @@ describe("built-in long-form skills by audience", () => {
     expect(writerVoice).toContain("## 作者原文");
     expect(writerVoice).toContain("### 我的个人文风要求");
     expect(writerVoice).toContain("我没有什么小说写作经验");
+    expect(writerVoice).toContain("旁人先顾自己那摊事");
+    expect(writerVoice).not.toContain("谁看见了主角的变化，就给谁一个反应");
     expect(writerVoice).not.toContain("## 审稿与修订");
     // Settlement records facts plainly; the author voice has nothing to tell it.
     expect(skillBodyForAudience(voice.body, "settler")).not.toContain("## 作者原文");
@@ -159,6 +161,7 @@ describe("built-in long-form skills by audience", () => {
     expect(plannerVoice).toContain("普通事情简要交代，关键变化和它带来的收益要充分兑现");
     expect(plannerVoice).toContain("章尾留盼头");
     expect(plannerVoice).toContain("有人在场的事排成戏");
+    expect(plannerVoice).toContain("取决于眼力和线索");
     expect(plannerVoice).not.toContain("普通正文每段最多80字");
     expect(plannerVoice).not.toContain("半角直双引号");
     expect(plannerVoice).not.toContain("## 作者原文");

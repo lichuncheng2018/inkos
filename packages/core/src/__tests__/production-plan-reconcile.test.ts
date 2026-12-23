@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beginChapterSteps, withChapterSteps } from "../pipeline/chapter-steps.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BaseAgent } from "../agents/base.js";
 import { PlannerAgent, reconciliationContext } from "../agents/planner.js";
@@ -29,11 +33,13 @@ function reconcile(maxTokens: number, prose = content, endLine = 1) {
   const calls: Array<{ messages: Array<{ role: string; content: string }>; options: Record<string, unknown> }> = [];
   vi.spyOn(BaseAgent.prototype as never, "submitStructured" as never).mockImplementation((async (
     messages: Array<{ role: string; content: string }>,
-    tool: { validate: (value: unknown) => unknown },
+    tool: { name: string; validate: (value: unknown) => unknown },
     options: Record<string, unknown>,
   ) => {
     calls.push({ messages, options });
-    const result = tool.validate({
+    const result = tool.validate(tool.name === "submit_event_citations" ? {
+      ranges: [{ index: 0, startLine: 1, endLine }],
+    } : {
       completed: [{ event: "九枚合格成丹，拿到六块", startLine: 1, endLine }],
       dramaticTurn: { pressure: "", choice: "", consequence: "手艺能换灵石", nextQuestion: "" },
       nextChapter: "同炉丹药卖出高价", remainingStage: "在家开炉，接更多代炼",
@@ -49,11 +55,110 @@ function reconcile(maxTokens: number, prose = content, endLine = 1) {
 }
 
 describe("production plan reconciliation", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it("identifies the exact completed event and range when its prose exceeds the citation budget", async () => {
     const { run } = reconcile(8192, "丹".repeat(300) + "\n\n" + "药".repeat(301), 3);
     await expect(run).rejects.toThrow(/completed\[0\].*1-3.*601.*600/);
+  });
+
+  it("keeps an exact full-line ending with a unique result without calling a second model", async () => {
+    const ending = "九枚合格成丹都已装瓶。\n\n他收了六块灵石。";
+    const { run, calls } = reconcile(8192, "风".repeat(590) + "\n\n" + ending, 5);
+    expect((await run).plan.completed[0]?.quote).toBe(ending);
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["六块", "六块"], ["", "十六块"], ["九枚合格", "六块"],
+  ])("asks for clarification if the outcome is ambiguous or loses evidence (%s / %s)", async (prefix, payment) => {
+    const ending = prefix === "九枚合格" ? "合格成丹" : "九枚合格成丹";
+    const { run, calls } = reconcile(8192, prefix + "风".repeat(600) + "\n" + ending + "\n实收" + payment, 3);
+    await expect(run).rejects.toThrow(/maximum 600/);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("bounds upstream_error retries and reports the failed tool after repeated Responses errors", async () => {
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+      apiKey: "fixture", baseUrl: "https://example.test/v1", apiFormat: "responses", stream: true, thinkingBudget: 0 });
+    const request = vi.fn(async () => new Response(
+      'data: {"type":"error","code":"upstream_error","message":"upstream_error"}\n\n',
+      { headers: { "Content-Type": "text/event-stream" } }));
+    vi.stubGlobal("fetch", request);
+    const run = new PlannerAgent({ client, model: "fixture", projectRoot: "." }).reconcileProductionPlan({
+      chapterNumber: 4, content, memo: { chapter: 4, goal: "交付", body: "交货", threadRefs: [] },
+      context, storyFrame: "框架", bookRules: "规则", pendingHooks: [],
+    });
+    await expect(run).rejects.toMatchObject({ code: "MODEL_UPSTREAM_ERROR", resultTool: "submit_production_plan" });
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["correct", "empty", "invalid", "resume"] as const)("repairs only oversized citations after an empty Responses turn (%s)", async outcome => {
+    const client = createLLMClient({ service: "custom", provider: "openai", configSource: "studio", model: "fixture",
+      apiKey: "fixture", baseUrl: "https://example.test/v1", apiFormat: "responses", stream: true, thinkingBudget: 0 });
+    const plan = {
+      completed: [{ event: "交付", startLine: 1, endLine: 1 },
+        { event: "收款", startLine: 2, endLine: 5, storyTime: "午后" }],
+      dramaticTurn: { pressure: "", choice: "", consequence: "拿到钱", nextQuestion: "" },
+      nextChapter: "接新单", remainingStage: "只在原计划中出现",
+    };
+    const requests: Array<{ tools: { name: string }[]; input: unknown[]; tool_choice?: string }> = [];
+    vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const body = await new Request(input, init).json() as (typeof requests)[number];
+      requests.push(body);
+      const n = requests.length;
+      const events: unknown[] = [];
+      if (n === 1 || (n >= (outcome === "resume" ? 6 : 3) && outcome !== "empty")) {
+        const args = n === 1 ? plan : { ranges: [{ index: outcome === "invalid" ? 0 : 1, startLine: 5, endLine: 5 }] };
+        const item = { type: "function_call", id: "fc_" + n, call_id: "call_" + n, name: body.tools[0]!.name, arguments: JSON.stringify(args) };
+        events.push({ type: "response.output_item.added", item: { ...item, arguments: "" } },
+          { type: "response.function_call_arguments.delta", delta: item.arguments }, { type: "response.output_item.done", item });
+      }
+      events.push({ type: "response.completed", response: { status: "completed" } });
+      return new Response(events.map(event => "data: " + JSON.stringify(event) + "\n\n").join(""),
+        { headers: { "Content-Type": "text/event-stream" } });
+    });
+    const reconcile = () => new PlannerAgent({ client, model: "fixture", projectRoot: "." }).reconcileProductionPlan({
+      chapterNumber: 4, content: ["交货。", "丹".repeat(510), "药".repeat(512), "", "他收了六块灵石。"].join("\n"),
+      memo: { chapter: 4, goal: "交付", body: "交货", threadRefs: [] }, context, storyFrame: "框架", bookRules: "规则", pendingHooks: [],
+    });
+    if (outcome === "resume") {
+      const root = await mkdtemp(join(tmpdir(), "inkos-steps-"));
+      const attempt = () => withChapterSteps(root, "fixture", 4, async () => {
+        await beginChapterSteps("same-source", "continue", false);
+        return reconcile();
+      });
+      try {
+        await expect(attempt()).rejects.toMatchObject({ code: "MODEL_EMPTY_RESPONSE" });
+        expect(requests).toHaveLength(5);
+        const recovered = await attempt();
+        expect(recovered.plan.completed[1]?.quote).toBe("他收了六块灵石。");
+        expect(requests.map(r => r.tools[0]!.name)).toEqual(["submit_production_plan", ...Array(5).fill("submit_event_citations")]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+      return;
+    }
+    const run = reconcile();
+    if (outcome === "empty") {
+      await expect(run).rejects.toMatchObject({ code: "MODEL_EMPTY_RESPONSE", resultTool: "submit_event_citations" });
+      expect(requests).toHaveLength(3);
+    } else if (outcome === "invalid") {
+      await expect(run).rejects.toThrow(/listed index/);
+    } else {
+      const { plan: accepted } = await run;
+      expect(accepted).toMatchObject({ ...plan, completed: [
+        { event: "交付", quote: "交货。" }, { event: "收款", storyTime: "午后", quote: "他收了六块灵石。" },
+      ] });
+      expect(requests).toHaveLength(3);
+    }
+    expect(requests.slice(0, 3).map(r => r.tool_choice)).toEqual([undefined, undefined, "required"]);
+    expect(requests[0]!.tools[0]!.name).toBe("submit_production_plan");
+    for (const request of requests.slice(1)) {
+      expect(request.tools[0]!.name).toBe("submit_event_citations");
+      expect(JSON.stringify(request.input)).not.toContain(plan.remainingStage);
+    }
+    expect(JSON.stringify(requests[2]!.input)).toContain("Execution feedback");
   });
 
   it("still rejects citations beyond the numbered chapter", async () => {

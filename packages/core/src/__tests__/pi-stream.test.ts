@@ -152,7 +152,7 @@ describe("guardedPiNonStreaming", () => {
         const body=JSON.parse(String(init.body)),worker=body.tools?.[0]?.function?.name;
         let name:string,args:unknown;
         if(worker==='identify_requested_chapter_prose'){name=worker;args={authorQuote:'',ranges:[]};}
-        else if(worker==='submit_foundation_outline'){name=worker;args={storyFrame:'One receipt, one unresolved signature.',volumes:[{title:'Crossing',sections:[{firstChapter:1,lastChapter:2,direction:'Arrival and return.'}]}]};}
+        else if(worker==='submit_foundation_outline'){name=worker;args={storyFrame:'One receipt, one unresolved signature.',volumes:[{title:'Crossing',sections:[{firstChapter:1,lastChapter:1,direction:'Arrival.'},{firstChapter:2,lastChapter:2,direction:'Return.'}]}]};}
         else if(worker==='submit_foundation_details'){name=worker;args={bookRules:'Receipts are physical objects.',bookRulesData:{prohibitions:[],enableFullCastTracking:false,allowedDeviations:[]},pendingHooks:[]};}
         else if(worker==='submit_foundation_cast_index'){name=worker;args={roles:[{tier:'major',name:'Mara'}]};}
         else if(worker==='submit_foundation_cast_documents'){name=worker;args={role_1_content:'Mara returns a borrowed receipt.'};}
@@ -679,9 +679,9 @@ describe("guardedPiNonStreaming", () => {
     const card='An adult clerk says "Wait."\nThe witness keeps the original receipt.';
     const source='Mara is the clerk. She keeps the receipt; the witness has only seen it.';
     const called:string[]=[], outlineRequests:Array<{max_tokens:number;messages:unknown[]}>=[];
-    const firstVolume={title:'Handover',sections:[{firstChapter:1,lastChapter:2,direction:'Deliver the receipt.'}]};
+    const firstVolume={title:'Handover',sections:[{firstChapter:1,lastChapter:1,direction:'Find the receipt.'},{firstChapter:2,lastChapter:2,direction:'Deliver the receipt.'}]};
     const lastVolume={title:'Return',sections:[{firstChapter:3,lastChapter:3,direction:'Resolve the disputed delivery.'}]};
-    const volumeMap=language==='zh'?'## 第1卷 · Handover\n\n### 第1–2章\n\nDeliver the receipt.\n\n## 第2卷 · Return\n\n### 第3章\n\nResolve the disputed delivery.':'## Volume 1 · Handover\n\n### Chapters 1–2\n\nDeliver the receipt.\n\n## Volume 2 · Return\n\n### Chapter 3\n\nResolve the disputed delivery.';
+    const volumeMap=language==='zh'?'## 第1卷 · Handover\n\n### 第1章\n\nFind the receipt.\n\n### 第2章\n\nDeliver the receipt.\n\n## 第2卷 · Return\n\n### 第3章\n\nResolve the disputed delivery.':'## Volume 1 · Handover\n\n### Chapter 1\n\nFind the receipt.\n\n### Chapter 2\n\nDeliver the receipt.\n\n## Volume 2 · Return\n\n### Chapter 3\n\nResolve the disputed delivery.';
     const committed:Array<{storyFrame:string;volumeMap:string}>=[];
     const skillApplications:Array<{skills:unknown[]}>=[];
     fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
@@ -716,6 +716,36 @@ describe("guardedPiNonStreaming", () => {
     expect(outlinePrompts.join('\n')).toContain(opening);
     expect(outlinePrompts.join('\n')).toContain(payoff);
     expect(result.roles).toEqual([{tier:'major',name:'Mara',content:card},{tier:'minor',name:'Witness',content:'Knows who signed the receipt.'}]);
+  });
+  it("retries only the bad chapter batch and publishes one complete outline",async()=>{
+    const calls:string[]=[];
+    const published:string[]=[];
+    let secondAttempts=0;
+    fetchWithProxyMock.mockImplementation(async(_url:string,init:RequestInit)=>{
+      const body=JSON.parse(String(init.body)),name=body.tools[0].function.name;
+      calls.push(name);
+      const section=(firstChapter:number,lastChapter:number)=>({firstChapter,lastChapter,direction:"Follow the receipts."});
+      let args:unknown;
+      if(name==="submit_foundation_outline")args={storyFrame:"Frame",volumes:[{title:"Tracking",sections:[section(1,21)]}]};
+      else if(name==="submit_volume_arcs")args={arcs:[section(1,5),section(6,10),section(11,15),section(16,20),section(21,21)]};
+      else if(name==="submit_chapter_cards"){
+        const request=body.messages.find((m:{role:string})=>m.role==="user").content as string;
+        const {first,last}=JSON.parse(request.split("\n").at(-1)!);
+        const chapters=Array.from({length:last-first+1},(_,i)=>({chapter:first+i,title:"Receipt",action:"Find the records.",outcome:"Recover record "+(first+i)+"."}));
+        if(first===21 && secondAttempts++===0)chapters[0]!.outcome="Recover record 20.";
+        args={chapters};
+      } else if(name==="submit_foundation_details")args={bookRules:"Keep the receipt",bookRulesData:{prohibitions:[],enableFullCastTracking:false,allowedDeviations:[]},pendingHooks:[]};
+      else if(name==="submit_foundation_cast_index")args={roles:[{tier:"major",name:"Mara"}]};
+      else args={role_1_content:"Mara holds the record."};
+      return new Response(JSON.stringify({choices:[{finish_reason:"tool_calls",message:{tool_calls:fixtureToolCalls(name,args,name,body.messages)}}]}));
+    });
+    const transport=createLLMClient({provider:"openai",service:"custom",configSource:"studio",baseUrl:model.baseUrl,model:model.id,apiKey:"fixture",apiFormat:"chat",stream:false,temperature:0,thinkingBudget:0});
+    const client={...transport,defaults:{...transport.defaults,maxTokens:8192}};
+    const output=await new ArchitectAgent({client,model:model.id,projectRoot:"/tmp"}).generateFoundation({id:"fixture",title:"Receipt",genre:"other",platform:"other",language:"en",status:"outlining",targetChapters:21,chapterWordCount:300,createdAt:"2026-01-01",updatedAt:"2026-01-01"},undefined,undefined,{onOutline:o=>{published.push(o.volumeMap);}});
+    expect(calls.filter(c=>c==="submit_volume_arcs")).toHaveLength(1);
+    expect(calls.filter(c=>c==="submit_chapter_cards")).toHaveLength(3);
+    expect(published).toEqual([output.volumeMap]);
+    expect(output.volumeMap).toContain("Recover record 21.");
   });
   it('preserves improving candidates without accepting them and completes only the invalid chapter',async()=>{
     const words=(n:number)=>Array(n).fill('word').join(' ');

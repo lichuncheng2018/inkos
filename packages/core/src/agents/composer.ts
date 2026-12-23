@@ -34,6 +34,7 @@ import type {
 import { Type } from "@sinclair/typebox";
 import { loadRuntimeStateSnapshot, loadRuntimeStateSnapshotAtChapter } from "../state/runtime-state-store.js";
 import { recordExecutionEvidence } from "../harness/execution-evidence.js";
+import { distinctLongformReferences } from "../utils/longform-context.js";
 
 export interface ComposeChapterInput {
   readonly book: BookConfig;
@@ -716,7 +717,12 @@ async function collectSelectedContext(
         .join(" | "),
       protection: "compressible" as const,
     }));
-    const hookEntries = memorySelection.hooks.map((hook) => ({
+    // Retrieval may find many unresolved hooks. Only hooks explicitly named by
+    // this chapter's memo are allowed into the governed package. The writer
+    // cannot use an unreferenced future hook, and the planner should not have
+    // to rank a pile of unrelated promises.
+    const referencedHookIds = new Set(plan.memo.threadRefs);
+    const hookEntries = memorySelection.hooks.filter((hook) => referencedHookIds.has(hook.hookId)).map((hook) => ({
       source: `story/pending_hooks.md#${hook.hookId}`,
       reason: "Carry forward unresolved hooks that match the chapter focus.",
       excerpt: [hook.type, hook.status, hook.expectedPayoff, hook.notes]
@@ -731,8 +737,7 @@ async function collectSelectedContext(
       protection: "compressible" as const,
     }));
 
-    return {
-      entries: [
+    const selectedEntries = [
         ...chapterMemoEntry,
         ...entries.filter((entry): entry is NonNullable<typeof entry> => entry !== null),
         ...currentStateEntries,
@@ -743,7 +748,9 @@ async function collectSelectedContext(
         ...summaryEntries,
         ...volumeSummaryEntries,
         ...hookEntries,
-      ],
+      ].map(distinctLongformReferences());
+    return {
+      entries: selectedEntries,
       retrievalTrace: memorySelection.retrievalTrace,
     };
 }
@@ -967,6 +974,18 @@ async function selectOutlineSectionEntries(params: {
   readonly outlineSectionSelector?: OutlineSectionSelector;
 }): Promise<ContextPackage["selectedContext"]> {
   const sections = splitMarkdownSections(params.content);
+  // A numbered chapter card is an explicit assignment. Do not ask the model
+  // to select it from hundreds of unrelated chapters, even with a large budget.
+  if (params.kind === "volume-map") {
+    const exact = sections.filter(({heading}) => {
+      const number = /^(?:第\s*(\d+)\s*章|Chapter\s+(\d+)(?!\d|\s*[-–—~]\s*\d))(?=\s|[·:：]|$)/iu.exec(heading);
+      return number && Number(number[1] ?? number[2]) === params.plan.intent.chapter;
+    });
+    if (exact.length) return exact.map(section => ({
+      source: `story/${params.fileName}#${slugifyAnchor(section.heading)}`,
+      reason: params.reason, excerpt: section.raw.trim(), protection: "protected" as const,
+    }));
+  }
   const candidates = sections.length > 0
     ? sections.map((section) => ({
       source: `story/${params.fileName}#${slugifyAnchor(section.heading)}`,

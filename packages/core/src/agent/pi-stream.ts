@@ -32,9 +32,9 @@ import { fetchWithProxy } from "../utils/proxy-fetch.js";
 import { applyModelRequestCapabilities } from "../llm/model-request-capabilities.js";
 
 type ResultStreamOptions = SimpleStreamOptions & {toolChoice?:unknown; requireToolAfterTruncation?:boolean; recoverCoordinatorLimit?:boolean;recoverOutputLimit?:boolean; retryWithoutTemperature?:boolean};
-type PiRequestOptions = ResultStreamOptions;
+type PiRequestOptions = ResultStreamOptions & { responsesToolChoice?: "on-missing" | "required" };
 
-type RetryReason = "missing_tool" | "length_without_tool" | "increase_output_budget";
+type RetryReason = "empty" | "missing_tool" | "length_without_tool" | "increase_output_budget";
 type OutputBudget = {current:number; next:number; requiresToolResult:boolean};
 
 function retryOutputBudget(model:Model<Api>, inputTokens:number, current:number, options?:ResultStreamOptions):OutputBudget|undefined{
@@ -46,8 +46,8 @@ function retryOutputBudget(model:Model<Api>, inputTokens:number, current:number,
   return {current,next:Math.min(2*current,model.maxTokens,remaining),requiresToolResult};
 }
 
-function prepareResultRequest(payload:unknown,model:Model<Api>,options?:ResultStreamOptions){
-  const body=applyModelRequestCapabilities(payload,model,options?.toolChoice);
+function prepareResultRequest(payload: unknown, model: Model<Api>, options?: PiRequestOptions) {
+  const body = applyModelRequestCapabilities(payload, model, options?.toolChoice, options?.responsesToolChoice === "required");
   if(options?.requireToolAfterTruncation && body && typeof body==="object" && "tool_choice" in body && body.tool_choice==="required"){
     const {tool_choice:_required,...automatic}=body;
     return {body:automatic,canRecoverTruncation:true};
@@ -158,10 +158,21 @@ export function guardedPiStream<TApi extends Api>(
     const isRequiredTool = reason === "missing_tool";
     if ((isRequiredTool ? retryBudget.requiredTool : retryBudget.transport) <= 0) return undefined;
     if (isRequiredTool) retryBudget.requiredTool -= 1; else retryBudget.transport -= 1;
+    let retryOptions = options;
+    // An empty completion also missed the result tool. Change the wire request
+    // on the transport retry without spending the separate wrong-tool retry.
+    const retryEmptyTool = reason === "empty" && model.api === "openai-responses"
+      && options?.toolChoice === "required" && options.responsesToolChoice === "on-missing" && !!context.tools?.length;
+    if ((isRequiredTool || retryEmptyTool) && options?.responsesToolChoice === "on-missing") {
+      retryOptions = { ...options, responsesToolChoice: "required" };
+    } else if (reason === "increase_output_budget") {
+      retryOptions = { ...options, maxTokens: budget!.next };
+    } else if (reason === "length_without_tool") {
+      retryOptions = { ...options, requireToolAfterTruncation: false };
+    }
     return guardedPiStream(model,
-      isRequiredTool ? requiredToolRetryContext(context, options?.toolChoice) : context,
-      reason==="increase_output_budget"?{...options,maxTokens:budget!.next}:reason==="length_without_tool"?{...options,requireToolAfterTruncation:false}:options,
-      retryBudget.transport, deadlineOptions, retryBudget.requiredTool);
+      isRequiredTool || retryEmptyTool ? requiredToolRetryContext(context, options?.toolChoice) : context,
+      retryOptions, retryBudget.transport, deadlineOptions, retryBudget.requiredTool);
   };
   return observeModelStream(model, modelCall?.modelCallId, checked, retryStream,
   options?.toolChoice,context.tools,()=>canRecoverTruncation&&!options?.signal?.aborted,budget,temperatureFallback);
@@ -458,7 +469,7 @@ function observeModelStream(model: Model<Api>, modelCallId: string | undefined, 
           && !lastPartial?.content.some(part => part.type === "toolCall")
           && !event.message.content.some(part => part.type === "toolCall" || (part.type === "text" && part.text.trim().length > 0))) {
           recordExecutionEvidence("model-call-completed", { modelCallId, status: "empty", response: event.message });
-          const retried = retry?.();
+          const retried = retry?.(event.message.stopReason === "stop" ? "empty" : undefined);
           if (retried) {
             recordExecutionEvidence("model-call-retry", { modelCallId, reason: "MODEL_EMPTY_RESPONSE" });
             for await (const retriedEvent of retried) forward(retriedEvent);

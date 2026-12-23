@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { isTransientLLMHttpError } from "../llm/provider.js";
 
 describe("isTransientLLMHttpError", () => {
+  it("recognizes Responses upstream errors without overriding permanent failures", () => {
+    expect(isTransientLLMHttpError(new Error("Error Code upstream_error: upstream_error"))).toBe(true);
+    expect(isTransientLLMHttpError({ code: "upstream_error" })).toBe(true);
+    expect(isTransientLLMHttpError(new Error("401 Unauthorized: upstream_error"))).toBe(false);
+    expect(isTransientLLMHttpError(new Error("upstream_error: MODEL_NOT_AVAILABLE"))).toBe(false);
+    expect(isTransientLLMHttpError(new Error("not_an_upstream_error"))).toBe(false);
+  });
+
   it("retries transient upstream HTTP failures (429/502/503/504)", () => {
     expect(isTransientLLMHttpError(new Error("Request failed with status code 503"))).toBe(true);
     expect(isTransientLLMHttpError(new Error("502 Bad Gateway"))).toBe(true);

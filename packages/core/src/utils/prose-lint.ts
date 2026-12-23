@@ -31,6 +31,12 @@ const VERY_LONG_PARAGRAPH = 150;
 const SENTENCE = /[^。！？!?…\n]+[。！？!?…]*/g;
 /** Someone speaks. “” is the author's default for dialogue; 【】 carries system prompts and panels, so it is not speech. */
 const QUOTATION = /[“「"]/;
+/** A complete spoken paragraph that never received its closing punctuation. */
+const UNPUNCTUATED_DIALOGUE = /^(?:“[^“”]*[\p{L}\p{N}]\s*”|「[^「」]*[\p{L}\p{N}]\s*」)$/u;
+
+export function isUnpunctuatedDialogue(text: string): boolean {
+  return UNPUNCTUATED_DIALOGUE.test(text.trim());
+}
 /** The old panel mark: the author's system prompts and panels now go in 【】. */
 const OLD_PANEL_MARK = /『/u;
 /** A full stop inside narration or dialogue, excluding the punctuation closing a quote. */
@@ -160,6 +166,11 @@ export function lintChineseProse(content: string, approvedOpening?: string): Pro
       `系统提示或面板用了『』的 ${oldPanels.length} 段。作者文风里系统提示和面板用【】，对白用“”。`);
   }
 
+  const unpunctuated = paragraphs.filter((paragraph) => isUnpunctuatedDialogue(paragraph.text)).map((paragraph) => paragraph.text);
+  if (unpunctuated.length) {
+    add("dialogue-ending", unpunctuated, `独立成段的完整对白缺句末标点 ${unpunctuated.length} 处。`);
+  }
+
   // Keep every affected line for the repair pass. A sample would leave later lines out of scope.
   const opening = approvedOpening ? splitParagraphs(approvedOpening) : [];
   const protectedCount = opening.every(({ text }, index) => paragraphs[index]?.text === text) ? opening.length : 0;
@@ -267,6 +278,7 @@ export const PROSE_LINT_ISSUE_PREFIX = "prose-readability-lint-";
  */
 const REPAIR_GUIDANCE: Readonly<Record<string, string>> = {
   "mid-paragraph-stop": "逐段按意思修，同一件事用逗号接，换话头就另起一段，段末才用句号。保留对白收尾的标点、问号、感叹号和系统原文。",
+  "dialogue-ending": "只补引号内句末标点，按语气用句号、问号或感叹号。原话、说话人、打断和省略号不动。",
   "planning-register": "把日序编号、期初期末、本章这类规划用语换成人物在场景里会用的说法。",
   "ledger-recital": "进账、原有和合计逐项重报读起来像记账。只留读者看懂眼前这笔交易要用的那个数，其余不报。",
   "narrator-verdict": "把替读者下的结论换成人物当下的具体反应或下一步动作。",

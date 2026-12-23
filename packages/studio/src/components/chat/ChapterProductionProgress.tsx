@@ -10,7 +10,7 @@ const stages: ReadonlyArray<[ChapterProductionStage, string, string]> = [
   ["draft-revision", "重写正文", "Redraft"],
   ["review", "审稿", "Review"],
   ["cleanup", "去 AI 味", "Prose cleanup"],
-  ["final-check", "章纲复核", "Plan recheck"],
+  ["final-check", "正文复核", "Final review"],
   ["polish", "整章精修", "Editorial polish"],
   ["polish-check", "精修复核", "Review polished prose"],
   ["save", "保存正文", "Save prose"],
@@ -102,6 +102,8 @@ export function ChapterProductionProgress({ execution, progress, isZh }: {
       <ol className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
         {stages.map(([stage, zh, en]) => {
           const recorded = selected?.stages[stage];
+          // Only historical runs can have an automatic polish stage.
+          if (!recorded && (stage === "polish" || stage === "polish-check")) return null;
           const state = recorded === "running" && !running ? "interrupted" : recorded
             ?? (selected?.stages.save ? "skipped" : interrupted ? "unstarted" : "pending");
           const [Icon, statusZh, statusEn, color, animation] = stageStatus[state];

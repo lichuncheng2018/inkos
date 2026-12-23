@@ -47,7 +47,7 @@ describe("guardAssistantMessageStream", () => {
     expect(result.stopReason).toBe("length");
     expect(result.content.some(part => part.type === "toolCall")).toBe(false);
   });
-  it("retries HTTP 503 before visible output but preserves a failure after partial output", async () => {
+  it.each(["HTTP 503", "Error Code upstream_error: upstream_error"])("retries %s only before visible output", async errorMessage => {
     async function run(partial: boolean) {
       let attempts = 0;
       const guarded = guardAssistantMessageStream(MODEL, () => {
@@ -56,7 +56,7 @@ describe("guardAssistantMessageStream", () => {
         const message = {
           role:"assistant" as const,content:[],api:MODEL.api,provider:MODEL.provider,model:MODEL.id,
           usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},
-          stopReason:"error" as const,errorMessage:"HTTP 503",timestamp:Date.now(),
+          stopReason:"error" as const,errorMessage,timestamp:Date.now(),
         };
         if (attempts === 1) {
           if(partial) stream.push({type:"text_delta",contentIndex:0,delta:"x",partial:message});
@@ -70,6 +70,24 @@ describe("guardAssistantMessageStream", () => {
     expect(await run(false)).toEqual({attempts:2,events:["done"]});
     expect(await run(true)).toEqual({attempts:1,events:["text_delta","error"]});
   });
+  it("does not replay an upstream failure after the caller cancels during backoff", async () => {
+    const caller = new AbortController();
+    let attempts = 0;
+    const guarded = guardAssistantMessageStream(MODEL, () => {
+      attempts++;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "error", reason: "error", error: {
+        role: "assistant", api: MODEL.api, provider: MODEL.provider, model: MODEL.id, content: [],
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "error", timestamp: Date.now(), errorMessage: "Error Code upstream_error: upstream_error",
+      } });
+      setTimeout(() => caller.abort(), 10);
+      return stream;
+    }, caller.signal);
+    expect((await guarded.result()).stopReason).toBe("aborted");
+    expect(attempts).toBe(1);
+  });
+
   afterEach(() => {
     delete process.env.INKOS_LLM_FIRST_EVENT_TIMEOUT_MS;
     delete process.env.INKOS_LLM_STREAM_IDLE_TIMEOUT_MS;

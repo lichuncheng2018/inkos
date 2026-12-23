@@ -11,6 +11,8 @@ import type { ChatAttachmentPayload, StudioCompletionStatus, StudioChatRequestSn
 import {
   StateManager,
   inspectPackageSources,
+  importBookOutline,
+  importOpeningRevision,
   isWorkPackagePath,
   recoverAtomicFileSets,
   commitAtomicFileSet,
@@ -6136,6 +6138,46 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   // --- Truth file edit ---
+
+  app.put("/api/v1/books/:id/opening-revision", async (c) => {
+    const id = c.req.param("id");
+    if (!isSafeBookId(id)) throw new ApiError(400, "INVALID_BOOK_ID", "Invalid book ID");
+    const payload = await c.req.json<unknown>().catch(() => null);
+    try {
+      const result = await importOpeningRevision(root, id, payload);
+      queueStudioPhoneSync(id);
+      return c.json(result);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (code === "ENOENT") throw new ApiError(404, "BOOK_NOT_FOUND", "Book not found");
+      if (error instanceof Error) {
+        if (code === "ARTIFACT_REVISION_CONFLICT" || error.name === "BookWriteLockError")
+          throw new ApiError(409, code || "BOOK_BUSY", error.message);
+        if (code.startsWith("FOUNDATION_") || code === "CHAPTER_LENGTH_OUT_OF_RANGE" || error.name === "ZodError")
+          throw new ApiError(400, code || "INVALID_OPENING", error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.put("/api/v1/books/:id/outline", async (c) => {
+    const id = c.req.param("id");
+    if (!isSafeBookId(id)) throw new ApiError(400,"INVALID_BOOK_ID","Invalid book ID");
+    const payload = await c.req.json<unknown>().catch(()=>null);
+    try {
+      return c.json(await importBookOutline(root,id,payload));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (code === "ENOENT") throw new ApiError(404,"BOOK_NOT_FOUND","Book not found");
+      if (error instanceof Error) {
+        if (code === "ARTIFACT_REVISION_CONFLICT" || error.name === "BookWriteLockError")
+          throw new ApiError(409,code || "BOOK_BUSY",error.message);
+        if (code.startsWith("FOUNDATION_") || error.name === "ZodError")
+          throw new ApiError(400,code || "INVALID_OUTLINE",error.message);
+      }
+      throw error;
+    }
+  });
 
   app.put("/api/v1/books/:id/truth/:file{.+}", async (c) => {
     const id = c.req.param("id");

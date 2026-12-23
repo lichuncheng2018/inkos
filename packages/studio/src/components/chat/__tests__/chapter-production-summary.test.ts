@@ -56,6 +56,18 @@ describe("ChapterProductionSummary", () => {
     expect(html).toContain("最终正文经过自动修订");
   });
 
+  it("shows the final check without automatic polish for new chapters", () => {
+    const html = renderToStaticMarkup(React.createElement(ChapterProductionProgress, {
+      execution:exec(undefined), isZh:true,
+      progress:{startChapterNumber:1, requestedCount:1, completedCount:1, chapters:[{
+        chapterNumber:1, stages:{review:"completed","final-check":"completed",save:"completed"},
+      }]},
+    }));
+    expect(html).toContain("正文复核 · 已完成");
+    expect(html).not.toContain("整章精修");
+    expect(html).not.toContain("精修复核");
+  });
+
   it("shows pending state separately in a namespaced result and in interrupted batch progress", () => {
     const details = {kind:"chapter_written", qualityStatus:"checks_passed", stateProjection:"pending"};
     const summary = renderToStaticMarkup(React.createElement(ChapterProductionSummary, {

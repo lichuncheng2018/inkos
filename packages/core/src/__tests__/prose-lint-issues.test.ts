@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { lintChineseProse, lintNoteEcho, PROSE_LINT_ISSUE_PREFIX, proseLintIssues, proseLintObservations } from "../utils/prose-lint.js";
 import { partitionMemoNotes, renderMemoAsNarrativeBlock } from "../utils/narrative-control.js";
-import { reviewChapterDraft, routeChapterReviewFinding, selectProseCleanupTargets } from "../pipeline/chapter-review.js";
+import { isPublicationBlockingProse, reviewChapterDraft, routeChapterReviewFinding, selectProseCleanupTargets } from "../pipeline/chapter-review.js";
 import { chapterReviewContentHash } from "../utils/chapter-review-hash.js";
 import { ObservationSchema } from "../models/observation.js";
 
@@ -55,6 +55,19 @@ describe("measured prose issues in the repair loop", () => {
       .toEqual([{ startLine: 3, endLine: 3 }]);
     expect(proseLintIssues(draft.replace("。这", "，这"), options)).toEqual([]);
     expect(proseLintIssues(draft.replace("。这", "。\n\n这"), options)).toEqual([]);
+  });
+
+  it("routes a complete spoken line that never received its ending punctuation", () => {
+    const spoken = "“师姐，您瞧”";
+    const draft = `# 第1章 交差\n\n${spoken}\n\n“哪儿？”\n\n“我……”\n\n他写下“东边”。`;
+    const issues = proseLintIssues(draft, { language: "zh", sourceId: "chapter-1" });
+    expect(issues).toMatchObject([{ code: `${PROSE_LINT_ISSUE_PREFIX}dialogue-ending`, assessment: "issue" }]);
+    expect(issues[0]?.sourceRefs?.map(ref => ref.quote)).toEqual([spoken]);
+    expect(selectProseCleanupTargets(draft, 1, { summary: "", observations: issues }).targetLines)
+      .toEqual([{ startLine: 3, endLine: 3 }]);
+    expect(proseLintIssues(draft.replace("您瞧”", "您瞧。”"), { language: "zh", sourceId: "chapter-1" })).toEqual([]);
+    expect(routeChapterReviewFinding(issues[0]!)).toBe("local");
+    expect(isPublicationBlockingProse(issues[0]!.code)).toBe(true);
   });
 
   it("cites every affected line for repair, including dialogue past the first five excerpts", () => {

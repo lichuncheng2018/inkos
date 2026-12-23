@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {createWorkManifest,saveWorkManifest} from '../harness/work-store.js';
 import {syncWorkSourceArtifacts} from '../harness/source-sync.js';
 import {withExecutionEvidence} from '../harness/execution-evidence.js';
-import {CHAPTER_CANON,CHAPTER_MOMENTUM,CHAPTER_OUTCOME,CHAPTER_TIMELINE,ContinuityAuditor} from '../agents/continuity.js';
+import {CHARACTER_REACTION,CHAPTER_CANON,CHAPTER_DECISION,CHAPTER_MOMENTUM,CHAPTER_OUTCOME,CHAPTER_TIMELINE,ContinuityAuditor} from '../agents/continuity.js';
 import {createLLMClient} from '../llm/provider.js';
 import {TurnArtifactDeliveries} from '../agent/turn-completion.js';
 import {ActionResultSchema} from '../harness/contracts.js';
@@ -47,6 +47,8 @@ it("asks for a contextual punctuation check only on suspect Chinese dialogue and
     expect(calls[0]).toContain(code);
     expect(calls[0]).toContain("prose-readability-clarity");
     expect(calls[0]).toContain("prose-readability-voice");
+    expect(calls[0]).toContain("不要另起标签");
+    expect(calls[0]).toContain("保存前必须修好");
     expect(calls[0]).toContain("prose-readability-wording");
     expect(calls[0]).toContain("prose-readability-backstory");
     expect(calls[0]).toContain("prose-readability-dialogue-reply");
@@ -64,6 +66,9 @@ it("asks for a contextual punctuation check only on suspect Chinese dialogue and
     for (const prompt of calls.slice(2)) expect(prompt).not.toContain(code);
     for (const prompt of calls.slice(3)) expect(prompt).not.toMatch(/prose-readability-(wording|backstory)/u);
     expect(calls[3]).toContain("prose-readability-dialogue-reply");
+    expect(calls[0]).toContain(CHARACTER_REACTION);
+    expect(calls[3]).toContain("what they actually doubt");
+    expect(calls[4]).not.toContain(CHARACTER_REACTION);
     expect(calls[4]).not.toContain("prose-readability-dialogue-reply");
   } finally {
     server.closeAllConnections();
@@ -85,7 +90,7 @@ it("checks repeated time claims against adjacent prose in a separate sourced rev
     const timeline = name === "submit_chapter_timeline";
     const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
     const findings = [
-      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_DECISION, "resolved", [current]), observe(CHARACTER_REACTION, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]), observe("story-structure", "resolved", [current]),
       observe(CHAPTER_MOMENTUM, "resolved", [current]),
     ];
     if (!isReviewReadback(body.messages)) calls.set(name, body.messages);
@@ -140,7 +145,7 @@ it("does not pause production when a model pairs time references that were never
     const timeline = name === "submit_chapter_timeline";
     const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
     const findings = [
-      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_DECISION, "resolved", [current]), observe(CHARACTER_REACTION, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]), observe("story-structure", "resolved", [current]),
       observe(CHAPTER_MOMENTUM, "resolved", [current]),
     ];
     if (!isReviewReadback(body.messages)) calls.set(name, body.messages);
@@ -183,7 +188,7 @@ it("names the valid reference lines when a same-scene pair cites a line outside 
     const timeline = name === "submit_chapter_timeline";
     const observe = (code: string, assessment: string, sourceRefs: unknown[]) => ({ code, assessment, summary: code, sourceRefs });
     const findings = [
-      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]),
+      observe(CHAPTER_CANON, "resolved", [current]), observe(CHAPTER_DECISION, "resolved", [current]), observe(CHARACTER_REACTION, "resolved", [current]), observe(CHAPTER_OUTCOME, "resolved", [current]), observe("story-structure", "resolved", [current]),
       observe(CHAPTER_MOMENTUM, "resolved", [current]),
     ];
     if (timeline) {
@@ -225,7 +230,7 @@ it('reviews a native chapter against its episode baseline and prevents delivery 
   const input=body.messages.filter((m:any)=>m.role==='user'&&m.content.startsWith('{')).map((m:any)=>JSON.parse(m.content)).find((m:any)=>m.comparison);
   if(!isReviewReadback(body.messages))inputs.push(input);
   const observation={code:'FIXTURE_EDIT_SCOPE',category:'scope',assessment:inputs.length===1?'issue':'resolved',summary:'Fixture scope assessment against before/current source.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1},{sourceId:input.comparison.sourceId,startLine:1,endLine:1}]};
-  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,{summary:'Scoped chapter review.',observations:[observation]},'review-'+inputs.length,body.messages)}}]}));
+  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message:{tool_calls:fixtureToolCalls(name,{summary:'Scoped chapter review.',observations:[observation,...[CHAPTER_DECISION,CHARACTER_REACTION].map(code=>({code,category:'quality',assessment:'resolved',summary:'No pivotal choice or reaction.',sourceRefs:[{sourceId:'chapter-1',startLine:1,endLine:1}]}))]},'review-'+inputs.length,body.messages)}}]}));
  });server.listen(0,'127.0.0.1');await once(server,'listening');
  try{
   await saveWorkManifest(root,createWorkManifest({id:'book',title:'Gallery',profileId:'longform-novel',language:'en'}));await mkdir(join(root,'works/book/source/chapters'),{recursive:true});
@@ -268,7 +273,7 @@ it("requests the sourced review at 32768 and caps it at the client model maximum
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
       tool_calls: fixtureToolCalls(name, { summary: name, observations: [
-        observe(CHAPTER_CANON), observe(CHAPTER_OUTCOME), observe(CHAPTER_MOMENTUM),
+        observe(CHAPTER_CANON), observe(CHAPTER_DECISION), observe(CHAPTER_OUTCOME), observe("story-structure"), observe(CHAPTER_MOMENTUM),
       ] }, name, body.messages),
     } }] }));
   });
